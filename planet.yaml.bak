@@ -1,0 +1,33 @@
+database:
+  url: postgresql://lfsplanet:lfsplanet@localhost:5432/lfsplanet
+  connect_timeout_seconds: 5
+  acquire_timeout_seconds: 5
+  statement_timeout_seconds: 30
+web:
+  session_key: 71b2026a42e729ae24b15cc0309449de73a967682de3fbfc63960c1ceaa996fa375ba803aba741731d0444b206c8c0c8d7643fc2e7a99e606c24efefb7eb0e61
+  listen: 0.0.0.0:8000
+  public_base_url: http://localhost:5173/
+  cookie_secure: false
+  http_request_timeout_seconds: 30
+lfs:
+  installation_root: /srv/lfs
+  wine_prefix: /srv/lfs/.wine
+  wine_executable: /usr/bin/wine
+  bubblewrap_executable: /usr/bin/bwrap
+  oauth:
+    client_id: 8i4A79fVLfnbbs2VwS1qiNlg
+    client_secret: yY-XYpSGryfSMtROSzgs4SDSRRr7B9gH
+  outbound_http_timeout_seconds: 15
+hotlaps:
+  enforce_replay_username: true
+  max_queued_per_player: 10
+  max_spr_upload_bytes: 2097152
+  allow_test_validation: true
+storage:
+  object_store_root: data/storage
+worker:
+  hlvc:
+    poll_interval_seconds: 2
+    timeout_seconds: 300
+  webhooks:
+    workers: 3

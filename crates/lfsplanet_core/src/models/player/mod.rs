@@ -129,6 +129,38 @@ impl Model {
         Ok(player)
     }
 
+    /// Upsert a player seen in game, such as on a ZINC server, without
+    /// authenticating. The display name follows the latest one seen.
+    pub async fn record_seen(
+        database: &impl ConnectionTrait,
+        username: &str,
+        display_name: &str,
+    ) -> Result<Self, DbErr> {
+        use sea_orm::ActiveValue::{NotSet, Set};
+        use sea_orm::sea_query::OnConflict;
+        Entity::insert(ActiveModel {
+            id: NotSet,
+            lfs_username: Set(username.to_owned()),
+            display_name: Set(display_name.to_owned()),
+            deny_auth: NotSet,
+            deny_uploads: NotSet,
+            country_code: NotSet,
+            flag_code: NotSet,
+            profile_links: NotSet,
+            created_at: NotSet,
+            last_authenticated_at: NotSet,
+            lfsworld_id: NotSet,
+        })
+        .on_conflict(
+            OnConflict::new()
+                .expr(Func::lower(Expr::col(Column::LfsUsername)))
+                .update_column(Column::DisplayName)
+                .to_owned(),
+        )
+        .exec_with_returning(database)
+        .await
+    }
+
     pub async fn update_preferences(
         self,
         database: &impl ConnectionTrait,

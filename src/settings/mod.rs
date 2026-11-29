@@ -7,6 +7,7 @@ mod web;
 use lfsplanet_core::settings::StorageLocation;
 pub use lfsplanet_core::settings::{DatabaseSettings, StorageSettings};
 pub use lfsplanet_hotlaps::settings::HotlapSettings;
+pub use lfsplanet_zinc::ZincSettings;
 pub(crate) use types::PublicBaseUrl;
 pub use web::WebSettings;
 
@@ -36,6 +37,9 @@ pub struct Settings {
     /// Where replay files and cached catalogue images are kept.
     #[serde(default)]
     pub storage: StorageSettings,
+    /// What `lfsplanet zinc run` races, and where. Only that command needs it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub zinc: Option<ZincSettings>,
 }
 
 impl Settings {

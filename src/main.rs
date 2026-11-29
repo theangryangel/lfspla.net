@@ -10,7 +10,7 @@ mod settings;
 use clap::Parser;
 use cli::Args;
 use tracing_subscriber::EnvFilter;
-const DEFAULT_LOG_FILTER: &str = "warn,lfsplanet=info";
+const DEFAULT_LOG_FILTER: &str = "warn,lfsplanet=info,insim_extra=info";
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {

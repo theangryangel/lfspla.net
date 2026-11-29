@@ -19,6 +19,7 @@ mod storage;
 mod track_locations;
 mod vehicles;
 mod worker;
+mod zinc;
 
 /// lfspla.net command-line arguments.
 #[derive(Debug, Parser)]
@@ -86,6 +87,11 @@ pub enum Command {
         #[command(subcommand)]
         action: vehicles::VehiclesCommand,
     },
+    /// ZINC Is Not CTRA: points, licences and a race rotation on an LFS server.
+    Zinc {
+        #[command(subcommand)]
+        action: zinc::ZincCommand,
+    },
     /// Delete expired sessions, stale access tokens and unreferenced storage.
     Gc(gc::GcArgs),
 }
@@ -108,6 +114,7 @@ pub(crate) async fn run(args: &Args) -> anyhow::Result<()> {
         Command::TrackLocations { action } => track_locations::run(args, action).await,
         Command::Players { action } => players::run(args, action).await,
         Command::Gc(options) => gc::run(args, options).await,
+        Command::Zinc { action } => zinc::run(args, action).await,
     }
 }
 

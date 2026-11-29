@@ -14,6 +14,7 @@ pub mod teams;
 pub mod track_locations;
 pub mod tracks;
 pub mod vehicles;
+pub mod zinc;
 
 use crate::api::ApiState;
 use serde::Serialize;
@@ -63,4 +64,5 @@ pub(crate) fn router(max_spr_upload_bytes: usize) -> OpenApiRouter<ApiState> {
         .merge(tracks::router())
         .merge(vehicles::router())
         .merge(player_comparison::router())
+        .merge(zinc::router())
 }

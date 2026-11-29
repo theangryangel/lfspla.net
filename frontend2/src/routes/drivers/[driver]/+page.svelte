@@ -14,6 +14,7 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import BrandIcon from '#lib/components/app/BrandIcon.svelte';
 	import DriverMedia from '#lib/components/app/DriverMedia.svelte';
+	import ZincRecord from '#lib/components/app/zinc/ZincRecord.svelte';
 	import { useSession } from '#lib/session.svelte.js';
 	import Play from '@lucide/svelte/icons/play';
 	import Pencil from '@lucide/svelte/icons/pencil';
@@ -48,8 +49,10 @@
 			{#if ownProfile}<Button
 					href="/account/personal"
 					variant="outline"
-					size="sm"><Pencil /> Edit profile</Button
-				>{/if}
+					size="sm"
+				>
+					<Pencil /> Edit profile
+				</Button>{/if}
 			<CompareButton driver={player} showLabel />
 		</div>
 	</div>
@@ -127,8 +130,9 @@
 								variant="ghost"
 								size="sm"
 								class="rounded-none text-inherit"
-								><BrandIcon name="twitch" /> Twitch</Button
 							>
+								<BrandIcon name="twitch" /> Twitch
+							</Button>
 							<Button
 								variant="ghost"
 								size="sm"
@@ -140,8 +144,9 @@
 									selectedMedia === 'twitch'
 										? (media = null)
 										: selectMedia('twitch')}
-								><Play class="size-3" /> Watch</Button
 							>
+								<Play class="size-3" /> Watch
+							</Button>
 						</div>
 					{/if}
 					{#if links.youtube_channel || links.youtube_video_id}
@@ -155,8 +160,9 @@
 									variant="ghost"
 									size="sm"
 									class="rounded-none text-inherit"
-									><BrandIcon name="youtube" /> YouTube</Button
-								>{/if}
+								>
+									<BrandIcon name="youtube" /> YouTube
+								</Button>{/if}
 							{#if links.youtube_video_id}<Button
 									variant="ghost"
 									size="sm"
@@ -170,8 +176,9 @@
 										selectedMedia === 'youtube'
 											? (media = null)
 											: selectMedia('youtube')}
-									><Play class="size-3" /> Featured video</Button
-								>{/if}
+								>
+									<Play class="size-3" /> Featured video
+								</Button>{/if}
 						</div>
 					{/if}
 					{#if links.website_url}<Button
@@ -179,8 +186,10 @@
 							target="_blank"
 							rel="ugc nofollow noopener noreferrer"
 							variant="outline"
-							size="sm">Website</Button
-						>{/if}
+							size="sm"
+						>
+							Website
+						</Button>{/if}
 				</div>
 			{/if}
 		</div>
@@ -227,24 +236,26 @@
 											<Table.Cell class="font-medium">
 												<a
 													class="hover:underline"
-													href="/hotlaps/{era.id}/rankings">{era.title}</a
+													href="/hotlaps/{era.id}/rankings"
 												>
+													{era.title}
+												</a>
 											</Table.Cell>
-											<Table.Cell class="text-right tabular-nums"
-												>{era.hotlaps.toLocaleString()}</Table.Cell
-											>
-											<Table.Cell class="text-right tabular-nums"
-												>{era.personal_bests.toLocaleString()}</Table.Cell
-											>
-											<Table.Cell class="text-right tabular-nums"
-												>{era.firsts.toLocaleString()}</Table.Cell
-											>
-											<Table.Cell class="text-right tabular-nums"
-												>{era.seconds.toLocaleString()}</Table.Cell
-											>
-											<Table.Cell class="text-right tabular-nums"
-												>{era.thirds.toLocaleString()}</Table.Cell
-											>
+											<Table.Cell class="text-right tabular-nums">
+												{era.hotlaps.toLocaleString()}
+											</Table.Cell>
+											<Table.Cell class="text-right tabular-nums">
+												{era.personal_bests.toLocaleString()}
+											</Table.Cell>
+											<Table.Cell class="text-right tabular-nums">
+												{era.firsts.toLocaleString()}
+											</Table.Cell>
+											<Table.Cell class="text-right tabular-nums">
+												{era.seconds.toLocaleString()}
+											</Table.Cell>
+											<Table.Cell class="text-right tabular-nums">
+												{era.thirds.toLocaleString()}
+											</Table.Cell>
 											<Table.Cell>
 												{#each era.badges as playerBadge, i (i)}
 													<PlayerBadge badge={playerBadge} class="mr-2" />
@@ -262,12 +273,15 @@
 						</TableFrame>
 					</section>
 				{:else}
-					<Empty title="No hotlap record yet"
-						><p>This driver has no recorded hotlaps.</p></Empty
-					>
+					<Empty title="No hotlap record yet">
+						<p>This driver has no recorded hotlaps.</p>
+					</Empty>
 				{/if}
 			{/snippet}
 		</HotlapActivity>
+		{#if data.zinc?.totals}
+			<ZincRecord record={data.zinc} totals={data.zinc.totals} />
+		{/if}
 	</div>
 </main>
 
