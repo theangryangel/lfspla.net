@@ -3,9 +3,24 @@
 	import Empty from '#lib/components/app/Empty.svelte';
 	import StandingsTable from '#lib/components/app/zinc/StandingsTable.svelte';
 	import RacesTable from '#lib/components/app/zinc/RacesTable.svelte';
+	import ZincStats from '#lib/components/app/zinc/ZincStats.svelte';
+	import ZincSpotlight from '#lib/components/app/zinc/ZincSpotlight.svelte';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
+
+	const figures = $derived([
+		{ label: 'Racers', value: data.standings.pagination.total_items },
+		{ label: 'Races', value: data.races.pagination.total_items },
+		// Placeholder until the API reports it.
+		{ label: 'Points earned', value: null },
+	]);
+	// Placeholders: how each is chosen is still to be decided.
+	const spotlights = [
+		'Driver of the moment',
+		'Team of the moment',
+		'Country of the moment',
+	];
 </script>
 
 <svelte:head><title>ZINC | lfspla.net</title></svelte:head>
@@ -21,6 +36,20 @@
 			</p>
 		</div>
 	</ZincHeader>
+	<section aria-label="ZINC in numbers" class="mx-auto w-full max-w-screen-2xl">
+		<ZincStats {figures} />
+	</section>
+	<section
+		aria-labelledby="zinc-spotlights"
+		class="mx-auto w-full max-w-screen-2xl space-y-3 px-4 pt-6 md:px-6"
+	>
+		<h2 id="zinc-spotlights" class="racing-section-title">Of the moment</h2>
+		<div class="grid gap-4 md:grid-cols-3">
+			{#each spotlights as label, index (label)}
+				<ZincSpotlight number={index + 1} {label} />
+			{/each}
+		</div>
+	</section>
 	<div
 		class="mx-auto grid w-full max-w-screen-2xl gap-8 p-4 md:p-6 lg:grid-cols-2"
 	>

@@ -11,9 +11,7 @@
 <svelte:head><title>Standings | ZINC | lfspla.net</title></svelte:head>
 
 <main id="main" class="w-full min-w-0 flex-1">
-	<ZincHeader title="Standings">
-		Points, then wins. Every race counts.
-	</ZincHeader>
+	<ZincHeader title="Standings" />
 	<div class="mx-auto w-full max-w-screen-2xl space-y-4 p-4 md:p-6">
 		{#if data.standings.items.length}
 			<StandingsTable standings={data.standings.items} />

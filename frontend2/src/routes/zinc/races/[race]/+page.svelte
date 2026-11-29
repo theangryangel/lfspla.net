@@ -34,12 +34,18 @@
 <svelte:head><title>{venue(data.race)} | ZINC | lfspla.net</title></svelte:head>
 
 <main id="main" class="w-full min-w-0 flex-1">
-	<ZincHeader title={venue(data.race)}>
-		<DateTime value={data.race.started_at} /> · {raceLength(data.race.length)}
-		· {data.race.drivers}
-		{data.race.drivers === 1 ? 'driver' : 'drivers'}
-	</ZincHeader>
+	<ZincHeader />
 	<div class="mx-auto w-full max-w-screen-2xl space-y-4 p-4 md:p-6">
+		<div class="space-y-1">
+			<h1 class="racing-page-title">{venue(data.race)}</h1>
+			<p class="text-sm text-white/70">
+				<DateTime value={data.race.started_at} /> · {raceLength(
+					data.race.length,
+				)}
+				· {data.race.drivers}
+				{data.race.drivers === 1 ? 'driver' : 'drivers'}
+			</p>
+		</div>
 		<TableFrame appearance="data">
 			<Table.Root
 				class="[&_th:first-child]:pl-4 [&_td:first-child]:pl-4 [&_th:last-child]:pr-4 [&_td:last-child]:pr-4"

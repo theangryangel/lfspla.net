@@ -1,34 +1,39 @@
 <script lang="ts">
-	/** ZINC's mark: zinc's periodic table tile, set at a slight tilt. */
-	let { size = 'large' }: { size?: 'large' | 'small' } = $props();
+	/**
+	 * ZINC's mark: zinc's periodic table tile, set at a slight tilt. `mini`
+	 * fits a navigation bar: just the number and symbol.
+	 */
+	let { size = 'large' }: { size?: 'large' | 'mini' } = $props();
 </script>
 
 <div
 	class={[
 		'zinc-element border-2 border-brand-yellow bg-[#111113]/80 text-brand-yellow',
-		size === 'large' ? 'w-52 p-5' : 'w-24 p-2',
+		size === 'large' ? 'w-52 p-5' : 'w-10 px-1 py-0.5',
 	]}
 	aria-hidden="true"
 >
-	<span class={['block font-mono', size === 'large' ? 'text-lg' : 'text-xs']}>
+	<span
+		class={[
+			'block font-mono',
+			size === 'large' ? 'text-lg' : 'text-[0.5rem] leading-none',
+		]}
+	>
 		30
 	</span>
 	<span
 		class={[
-			'block text-center font-bold leading-tight',
-			size === 'large' ? 'text-8xl' : 'text-4xl',
+			'block text-center font-bold',
+			size === 'large' ? 'text-8xl leading-tight' : 'text-lg leading-none',
 		]}
 	>
 		Zn
 	</span>
-	<span
-		class={[
-			'block text-center font-semibold tracking-widest',
-			size === 'large' ? 'mt-2 text-sm' : 'mt-1 text-[0.6rem]',
-		]}
-	>
-		ZINC
-	</span>
+	{#if size === 'large'}
+		<span class="mt-2 block text-center text-sm font-semibold tracking-widest">
+			ZINC
+		</span>
+	{/if}
 </div>
 
 <style>

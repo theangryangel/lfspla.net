@@ -21,7 +21,7 @@
 <svelte:head><title>Races | ZINC | lfspla.net</title></svelte:head>
 
 <main id="main" class="w-full min-w-0 flex-1">
-	<ZincHeader title="Races">Every ZINC race with results.</ZincHeader>
+	<ZincHeader title="Races" />
 	<div class="mx-auto w-full max-w-screen-2xl space-y-4 p-4 md:p-6">
 		<FilterBar
 			filters={data.filters}
