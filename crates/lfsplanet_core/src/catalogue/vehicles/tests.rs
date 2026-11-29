@@ -1,10 +1,10 @@
 use super::*;
-use crate::services::catalogue;
-use lfsplanet_core::models::Vehicle as VehicleRecord;
-use lfsplanet_core::{models::attachment::Model as Attachment, vehicle_id::VehicleId};
+use crate::catalogue;
+use crate::models::Vehicle as VehicleRecord;
+use crate::{models::attachment::Model as Attachment, vehicle_id::VehicleId};
 use sea_orm::{SqlxPostgresConnector, TransactionTrait};
 
-#[sqlx::test(migrator = "lfsplanet_core::db::MIGRATOR")]
+#[sqlx::test(migrator = "crate::db::MIGRATOR")]
 #[cfg_attr(not(feature = "test-database"), ignore = "requires PostgreSQL")]
 async fn imports_preserve_existing_images_and_omissions_without_touching_mods(
     pool: sqlx::PgPool,
@@ -15,19 +15,19 @@ async fn imports_preserve_existing_images_and_omissions_without_touching_mods(
     let metadata_yaml = metadata_directory.path().join("XFG.yaml");
     std::fs::write(&metadata_yaml, "kind: Vehicle\nid: XFG\n")?;
     let metadata = catalogue::load::files(&[metadata_yaml])?;
-    let preview = catalogue::seed(&database, &metadata, None, true, |_| Ok(())).await?;
+    let preview = catalogue::seed(&database, &metadata, None, true).await?;
     assert_eq!(preview.vehicles, ["XFG"]);
     assert_eq!(crate::test_support::count(&pool, "vehicle").await?, 0);
-    let created = catalogue::seed(&database, &metadata, None, false, |_| Ok(())).await?;
+    let created = catalogue::seed(&database, &metadata, None, false).await?;
     assert_eq!(created.vehicles, ["XFG"]);
     assert_eq!(crate::test_support::count(&pool, "vehicle").await?, 1);
     assert!(
-        catalogue::seed(&database, &metadata, None, false, |_| Ok(()))
+        catalogue::seed(&database, &metadata, None, false)
             .await?
             .vehicles
             .is_empty()
     );
-    crate::services::catalogue::fixtures::vehicles(&database).await?;
+    crate::catalogue::fixtures::vehicles(&database).await?;
     sqlx::query(
         "UPDATE vehicle SET name = 'Preserve XRG metadata', sequence = 999 WHERE id = 'XRG'",
     )
@@ -91,7 +91,7 @@ async fn imports_preserve_existing_images_and_omissions_without_touching_mods(
     std::fs::write(&yaml, "kind: Vehicle\nid: XFG\nimage: ./cover.png\n")?;
     let documents = catalogue::load::files(std::slice::from_ref(&yaml))?;
     assert!(
-        catalogue::seed(&database, &documents, Some(&store), false, |_| Ok(()))
+        catalogue::seed(&database, &documents, Some(&store), false)
             .await?
             .vehicles
             .is_empty()
@@ -103,7 +103,7 @@ async fn imports_preserve_existing_images_and_omissions_without_touching_mods(
     // Different bytes are reported by dry-run without altering references or timestamps.
     std::fs::write(&file, xrg_bytes)?;
     assert_eq!(
-        catalogue::seed(&database, &documents, None, true, |_| Ok(()))
+        catalogue::seed(&database, &documents, None, true)
             .await?
             .vehicles,
         ["XFG"]
@@ -115,7 +115,7 @@ async fn imports_preserve_existing_images_and_omissions_without_touching_mods(
     let attachments = crate::test_support::count(&pool, "attachment").await?;
     assert_eq!(attachments, 2);
     assert_eq!(
-        catalogue::seed(&database, &documents, Some(&store), false, |_| Ok(()))
+        catalogue::seed(&database, &documents, Some(&store), false)
             .await?
             .vehicles,
         ["XFG"]
@@ -124,14 +124,14 @@ async fn imports_preserve_existing_images_and_omissions_without_touching_mods(
     assert_ne!(changed.image_attachment_id, original.image_attachment_id);
     assert!(changed.image_fetched_at.is_some());
     assert!(
-        catalogue::seed(&database, &documents, Some(&store), false, |_| Ok(()))
+        catalogue::seed(&database, &documents, Some(&store), false)
             .await?
             .vehicles
             .is_empty()
     );
     std::fs::write(&yaml, "kind: Vehicle\nid: XFG\n")?;
     let documents = catalogue::load::files(&[yaml])?;
-    catalogue::seed(&database, &documents, Some(&store), false, |_| Ok(())).await?;
+    catalogue::seed(&database, &documents, Some(&store), false).await?;
     assert_eq!(
         Entity::find_by_id(xfg_id).one(&database).await?.unwrap(),
         changed

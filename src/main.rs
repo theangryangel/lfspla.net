@@ -1,6 +1,7 @@
 //! lfspla.net API, replay validator, and CLI.
 
 mod api;
+mod catalogue;
 mod cli;
 mod community_card;
 mod personal_access_token;

@@ -1,5 +1,6 @@
 //! Shared application records, database infrastructure, storage, and integrations.
 
+pub mod catalogue;
 pub mod country;
 pub mod db;
 pub mod milliseconds;
@@ -8,6 +9,8 @@ pub mod ordering;
 pub mod services;
 pub mod settings;
 pub mod storage;
+#[cfg(any(test, feature = "test-support"))]
+pub mod test_support;
 pub mod track_id;
 pub mod validate;
 pub mod vehicle_id;

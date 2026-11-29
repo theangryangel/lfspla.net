@@ -141,5 +141,6 @@ validator = { workspace = true }
 
 [dev-dependencies]
 http-body-util = "0.1"
+lfsplanet_core = { workspace = true, features = ["test-support"] }
 lfsplanet_hotlaps = { workspace = true, features = ["test-support"] }
 tower = { version = "0.5", features = ["util"] }

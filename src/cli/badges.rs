@@ -46,8 +46,8 @@ pub(crate) async fn run(args: &Args, action: &BadgesCommand) -> anyhow::Result<(
             description,
             ..
         } => {
-            lfsplanet_hotlaps::services::catalogue::badges::validate_slug(badge)?;
-            lfsplanet_hotlaps::services::catalogue::badges::validate_slug(variant)?;
+            lfsplanet_core::catalogue::badges::validate_slug(badge)?;
+            lfsplanet_core::catalogue::badges::validate_slug(variant)?;
             if let Some(description) = description {
                 lfsplanet_core::validate::bounded_text(description, "award description", 1000)?;
             }

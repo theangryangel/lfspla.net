@@ -2,7 +2,7 @@
 
 use crate::community_card::{self, CommunityCardContent, CommunityCardTheme};
 use anyhow::{Context, ensure};
-use lfsplanet_hotlaps::services::catalogue::assets;
+use lfsplanet_core::catalogue::{SourceDefinition, assets};
 use object_store::ObjectStore;
 use sea_orm::{ActiveModelTrait, DatabaseTransaction, EntityTrait, IntoActiveModel};
 use serde::{Deserialize, Serialize};
@@ -11,46 +11,39 @@ use std::{
     path::{Path, PathBuf},
 };
 
-/// The catalogue document kind handled here rather than by the hotlaps catalogue.
-const KIND: &str = "CommunityCard";
-
 /// A parsed card and the YAML file against which its image path is resolved.
-pub struct SourceCard {
-    pub source: PathBuf,
-    pub definition: CommunityCardDefinition,
-}
+pub type SourceCard = SourceDefinition<CommunityCardDefinition>;
 
+/// A card as written in a catalogue file, tagged `kind: CommunityCard`.
+#[cfg(test)]
 #[derive(Deserialize)]
 #[serde(tag = "kind")]
-enum Document {
+pub enum CardDocument {
     CommunityCard(CommunityCardDefinition),
 }
 
-#[derive(Deserialize)]
-struct DocumentKind {
-    kind: Option<String>,
-}
-
-/// Whether a catalogue file is a community card document.
-pub fn is_card(path: &Path) -> anyhow::Result<bool> {
-    let input = std::fs::read_to_string(path)
-        .with_context(|| format!("failed to read catalogue file {}", path.display()))?;
-    let document = serde_saphyr::from_str::<DocumentKind>(&input)
-        .with_context(|| format!("failed to parse catalogue definition {}", path.display()))?;
-    Ok(document.kind.as_deref() == Some(KIND))
-}
-
 /// Load and validate every card before the catalogue changes.
+#[cfg(test)]
 pub fn load(paths: &[PathBuf]) -> anyhow::Result<Vec<SourceCard>> {
+    let cards = paths
+        .iter()
+        .map(|source| {
+            let CardDocument::CommunityCard(definition) =
+                lfsplanet_core::catalogue::load::document(source)?;
+            Ok(SourceCard {
+                source: source.clone(),
+                definition,
+            })
+        })
+        .collect::<anyhow::Result<Vec<_>>>()?;
+    validate(&cards)?;
+    Ok(cards)
+}
+
+/// Validate parsed cards, including their images, and reject duplicates.
+pub fn validate(cards: &[SourceCard]) -> anyhow::Result<()> {
     let mut ids = HashSet::new();
-    let mut cards = Vec::with_capacity(paths.len());
-    for source in paths {
-        let input = std::fs::read_to_string(source)
-            .with_context(|| format!("failed to read catalogue file {}", source.display()))?;
-        let Document::CommunityCard(definition) = serde_saphyr::from_str::<Document>(&input)
-            .with_context(|| {
-                format!("failed to parse catalogue definition {}", source.display())
-            })?;
+    for SourceCard { source, definition } in cards {
         definition.validate(source)?;
         ensure!(
             ids.insert(definition.id.clone()),
@@ -58,12 +51,8 @@ pub fn load(paths: &[PathBuf]) -> anyhow::Result<Vec<SourceCard>> {
             definition.id,
             source.display()
         );
-        cards.push(SourceCard {
-            source: source.clone(),
-            definition,
-        });
     }
-    Ok(cards)
+    Ok(())
 }
 
 /// Apply cards inside the caller's catalogue write transaction, returning changed ids.

@@ -1,9 +1,9 @@
 //! Canonical metadata and authored artwork for each supplied track.
 
 use super::assets;
+use crate::models::track::{ActiveModel, Column, Entity};
 use anyhow::Context;
 use insim_core::track::Track;
-use lfsplanet_core::models::track::{ActiveModel, Column, Entity};
 use object_store::ObjectStore;
 use sea_orm::{
     ActiveModelTrait, ColumnTrait, DatabaseTransaction, EntityTrait, IntoActiveModel, QueryFilter,
@@ -23,7 +23,7 @@ pub struct TrackDefinition {
 }
 
 impl TrackDefinition {
-    pub(super) fn validate(&self, source: &Path) -> anyhow::Result<()> {
+    pub fn validate(&self, source: &Path) -> anyhow::Result<()> {
         for file in self.outline.iter().chain(&self.image) {
             assets::read(source, file)?;
         }
@@ -39,7 +39,7 @@ impl TrackDefinition {
         location: &str,
     ) -> anyhow::Result<bool> {
         let id = self.id.to_string();
-        let track = Entity::find_by_id(lfsplanet_core::track_id::TrackId(self.id))
+        let track = Entity::find_by_id(crate::track_id::TrackId(self.id))
             .one(transaction)
             .await?;
         let name = self.id.complete_name().to_owned();

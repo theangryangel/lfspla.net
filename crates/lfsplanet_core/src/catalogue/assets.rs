@@ -1,7 +1,7 @@
 //! Read local catalogue artwork and preserve unchanged attachment identities.
 
+use crate::models::attachment::Model as Attachment;
 use anyhow::{Context, bail};
-use lfsplanet_core::models::attachment::Model as Attachment;
 use object_store::ObjectStore;
 use sea_orm::DatabaseTransaction;
 use sha2::{Digest, Sha256};

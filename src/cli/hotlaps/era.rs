@@ -81,9 +81,9 @@ async fn export(database: &DatabaseConnection, id: &EraSlug) -> anyhow::Result<(
     let era = definition::find(database, id)
         .await?
         .with_context(|| format!("era {id:?} was not found"))?;
-    let yaml = serde_saphyr::to_string(
-        &lfsplanet_hotlaps::services::catalogue::CatalogueDefinition::Era(era),
-    )
+    let yaml = serde_saphyr::to_string(&lfsplanet_hotlaps::services::catalogue::EraDocument::Era(
+        era,
+    ))
     .context("failed to serialize era as YAML")?;
     print!("{yaml}");
     Ok(())

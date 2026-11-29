@@ -1,7 +1,7 @@
 //! Badge presentation only; automatic qualification remains in Rust.
 use super::assets;
+use crate::models::badge::{definition, variant};
 use anyhow::{Context, ensure};
-use lfsplanet_core::models::badge::{definition, variant};
 use sea_orm::{
     ActiveModelTrait, ColumnTrait, DatabaseTransaction, EntityTrait, IntoActiveModel, QueryFilter,
 };
@@ -29,17 +29,17 @@ pub struct BadgeVariant {
 }
 
 pub fn validate_slug(id: &str) -> anyhow::Result<()> {
-    lfsplanet_core::validate::validate_badge_slug(id).map_err(|_| anyhow::anyhow!(
+    crate::validate::validate_badge_slug(id).map_err(|_| anyhow::anyhow!(
         "badge and variant ids must contain 1 to 80 lowercase letters, digits or hyphens, starting with a letter or digit"))?;
     Ok(())
 }
 
 impl BadgeDefinition {
-    pub(super) fn validate(&self, source: &Path) -> anyhow::Result<()> {
+    pub fn validate(&self, source: &Path) -> anyhow::Result<()> {
         let validate = || -> anyhow::Result<()> {
             validate_slug(&self.id)?;
-            lfsplanet_core::validate::bounded_text(&self.name, "badge name", 120)?;
-            lfsplanet_core::validate::bounded_text(&self.description, "badge description", 1000)?;
+            crate::validate::bounded_text(&self.name, "badge name", 120)?;
+            crate::validate::bounded_text(&self.description, "badge description", 1000)?;
             ensure!(
                 self.variants.contains_key("standard"),
                 "badge requires a standard variant"
@@ -55,7 +55,7 @@ impl BadgeDefinition {
         validate().with_context(|| format!("invalid badge in {}", source.display()))
     }
 
-    pub(super) async fn apply(
+    pub async fn apply(
         &self,
         transaction: &DatabaseTransaction,
         object_store: Option<&dyn object_store::ObjectStore>,
@@ -130,41 +130,6 @@ impl BadgeDefinition {
             .context("cannot remove an awarded badge variant")?;
         Ok(changed || removed.rows_affected > 0)
     }
-}
-
-/// Check ranking references before committing an era, even if it has no players.
-pub(super) async fn validate_ranking_references(
-    transaction: &DatabaseTransaction,
-) -> anyhow::Result<()> {
-    use crate::models::ranking::{self, RankingBadgeDefinition};
-    for ranking in ranking::Entity::find().all(transaction).await? {
-        let Some(value) = ranking.badge else { continue };
-        let badge: RankingBadgeDefinition = serde_json::from_value(value)?;
-        for variant_id in ["standard", "gold", "silver", "bronze"] {
-            ensure!(
-                variant::Entity::find_by_id((badge.id.clone(), variant_id.to_owned()))
-                    .one(transaction)
-                    .await?
-                    .is_some(),
-                "ranking {} references missing badge variant {}/{}",
-                ranking.slug,
-                badge.id,
-                variant_id
-            );
-        }
-        if let Some(completion) = badge.completion {
-            ensure!(
-                variant::Entity::find_by_id((completion.id.clone(), "standard".to_owned()))
-                    .one(transaction)
-                    .await?
-                    .is_some(),
-                "ranking {} references missing completion badge {}",
-                ranking.slug,
-                completion.id
-            );
-        }
-    }
-    Ok(())
 }
 
 #[cfg(test)]

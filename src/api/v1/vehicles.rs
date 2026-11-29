@@ -100,7 +100,7 @@ mod tests {
         pool: sqlx::PgPool,
     ) -> anyhow::Result<()> {
         let database = sea_orm::SqlxPostgresConnector::from_sqlx_postgres_pool(pool);
-        lfsplanet_hotlaps::services::catalogue::fixtures::vehicles(&database).await?;
+        lfsplanet_core::catalogue::fixtures::vehicles(&database).await?;
         let template = Entity::find_by_id("XFG".parse::<lfsplanet_core::vehicle_id::VehicleId>()?)
             .one(&database)
             .await?
@@ -173,7 +173,7 @@ mod tests {
         pool: sqlx::PgPool,
     ) -> anyhow::Result<()> {
         let database = sea_orm::SqlxPostgresConnector::from_sqlx_postgres_pool(pool);
-        lfsplanet_hotlaps::services::catalogue::fixtures::vehicles(&database).await?;
+        lfsplanet_core::catalogue::fixtures::vehicles(&database).await?;
         lfsplanet_core::models::Vehicle::refresh(
             &database,
             &[lfsplanet_lfs_net_api::RemoteVehicleMod {

@@ -206,8 +206,8 @@ mod tests {
         pool: sqlx::PgPool,
     ) -> anyhow::Result<()> {
         let database = sea_orm::SqlxPostgresConnector::from_sqlx_postgres_pool(pool.clone());
-        lfsplanet_hotlaps::services::catalogue::fixtures::tracks(&database).await?;
-        lfsplanet_hotlaps::services::catalogue::fixtures::vehicles(&database).await?;
+        lfsplanet_core::catalogue::fixtures::tracks(&database).await?;
+        lfsplanet_core::catalogue::fixtures::vehicles(&database).await?;
         sqlx::raw_sql(lfsplanet_hotlaps::test_support::FIXTURE_SQL)
             .execute(&pool)
             .await?;

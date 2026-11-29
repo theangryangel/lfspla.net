@@ -5,7 +5,7 @@ edition = "2024"
 publish = false
 
 [features]
-test-support = []
+test-support = ["lfsplanet_core/test-support"]
 test-database = ["lfsplanet_core/test-database"]
 
 [dependencies]
@@ -43,6 +43,7 @@ utoipa = { workspace = true }
 validator = { workspace = true }
 
 [dev-dependencies]
+lfsplanet_core = { workspace = true, features = ["test-support"] }
 axum = { workspace = true }
 
 [lints.rust]

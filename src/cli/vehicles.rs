@@ -29,5 +29,5 @@ pub(crate) async fn sync_mods(
     let client = settings.lfs_net.client()?.context(
         "LFS OAuth credentials are required for Vehicle Mod synchronization; configure lfs_net.oauth",
     )?;
-    lfsplanet_hotlaps::services::catalogue::sync_mods(client, &settings.storage, database).await
+    lfsplanet_core::catalogue::sync_mods(client, &settings.storage, database).await
 }

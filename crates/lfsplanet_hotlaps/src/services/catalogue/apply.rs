@@ -1,9 +1,8 @@
-//! Apply catalogue batches under one shared write transaction.
+//! Apply era batches under the shared catalogue write transaction.
 
 use super::{
-    CatalogueDefinition,
+    EraSource,
     eras::{self, EraChange},
-    load::SourceDefinition,
 };
 use crate::{
     era_slug::EraSlug,
@@ -18,35 +17,17 @@ use sea_orm::{DatabaseConnection, DatabaseTransaction, EntityTrait, TransactionT
 use std::collections::HashSet;
 use validator::Validate;
 
-#[derive(Default)]
-pub struct Applied {
-    pub eras: Vec<EraSlug>,
-    pub badges: Vec<String>,
-    pub locations: Vec<String>,
-    pub tracks: Vec<String>,
-    pub vehicles: Vec<String>,
-}
-
-impl Applied {
-    fn extend(&mut self, other: Self) {
-        self.eras.extend(other.eras);
-        self.badges.extend(other.badges);
-        self.locations.extend(other.locations);
-        self.tracks.extend(other.tracks);
-        self.vehicles.extend(other.vehicles);
-    }
-}
-
-/// A batch applied inside a caller's transaction, with badge rebuilds outstanding.
-pub struct PendingCatalogue {
-    pub applied: Applied,
+/// Eras applied inside a caller's transaction, with badge rebuilds outstanding.
+pub struct PendingEras {
+    /// Eras changed, or that would change in a dry run.
+    pub applied: Vec<EraSlug>,
     changed_eras: Vec<Era>,
 }
 
-impl PendingCatalogue {
+impl PendingEras {
     /// Rebuild badges for changed eras. Call after the caller's transaction commits:
     /// rebuilds take the catalogue write lock themselves.
-    pub async fn finish(self, database: &DatabaseConnection) -> anyhow::Result<Applied> {
+    pub async fn finish(self, database: &DatabaseConnection) -> anyhow::Result<Vec<EraSlug>> {
         for era in self.changed_eras {
             era.rebuild_badges(database).await.with_context(|| {
                 format!(
@@ -59,18 +40,17 @@ impl PendingCatalogue {
     }
 }
 
-/// Apply loaded documents under one lock, with review before persistence.
+/// Apply eras under one lock, with review before persistence.
 /// Dry runs validate proposed rows and roll back without rebuilding projections or badges.
 pub async fn seed(
     database: &DatabaseConnection,
-    sources: &[SourceDefinition],
-    object_store: Option<&dyn object_store::ObjectStore>,
+    sources: &[EraSource],
     dry_run: bool,
     review: impl FnOnce(&[EraChange]) -> anyhow::Result<()>,
-) -> anyhow::Result<Applied> {
+) -> anyhow::Result<Vec<EraSlug>> {
     let transaction = database.begin().await?;
     db::lock_catalogue_write(&transaction).await?;
-    let pending = seed_in(&transaction, sources, object_store, dry_run, review).await?;
+    let pending = seed_in(&transaction, sources, dry_run, review).await?;
     if dry_run {
         transaction.rollback().await?;
         return Ok(pending.applied);
@@ -79,27 +59,20 @@ pub async fn seed(
     pending.finish(database).await
 }
 
-/// Apply loaded documents inside the caller's transaction, which must already hold
-/// [`db::lock_catalogue_write`]. The caller rolls back dry runs, otherwise commits and
-/// then calls [`PendingCatalogue::finish`].
+/// Apply eras inside the caller's transaction, which must already hold
+/// [`db::lock_catalogue_write`] and have applied any shared documents (tracks,
+/// vehicles, badges) the eras rely on. Ranking badge references are checked even
+/// when `sources` is empty, as shared badge changes can break them. The caller
+/// rolls back dry runs, otherwise commits and then calls [`PendingEras::finish`].
 pub async fn seed_in(
     transaction: &DatabaseTransaction,
-    sources: &[SourceDefinition],
-    object_store: Option<&dyn object_store::ObjectStore>,
+    sources: &[EraSource],
     dry_run: bool,
     review: impl FnOnce(&[EraChange]) -> anyhow::Result<()>,
-) -> anyhow::Result<PendingCatalogue> {
-    let era_documents = sources
-        .iter()
-        .filter_map(|source| match &source.definition {
-            CatalogueDefinition::Era(era) => Some((source, era)),
-            CatalogueDefinition::Badge(_)
-            | CatalogueDefinition::Location(_)
-            | CatalogueDefinition::Vehicle(_) => None,
-        })
-        .collect::<Vec<_>>();
+) -> anyhow::Result<PendingEras> {
     let mut ids = HashSet::new();
-    for (_, definition) in &era_documents {
+    for source in sources {
+        let definition = &source.definition;
         definition
             .validate()
             .with_context(|| format!("invalid era definition {}", definition.id))?;
@@ -110,10 +83,11 @@ pub async fn seed_in(
         );
     }
     let mut changes = Vec::new();
-    if !era_documents.is_empty() {
+    if !sources.is_empty() {
         let existing_models = EraEntity::find().all(transaction).await?;
         let existing_definitions = definition::list(transaction).await?;
-        for (_, desired) in &era_documents {
+        for source in sources {
+            let desired = &source.definition;
             let model = existing_models
                 .iter()
                 .find(|model| model.slug == desired.id);
@@ -128,55 +102,50 @@ pub async fn seed_in(
             };
             changes.push(EraChange {
                 existing,
-                desired: (*desired).clone(),
+                desired: desired.clone(),
                 affected,
             });
         }
     }
     review(&changes)?;
-    let mut applied = Applied::default();
-    for source in sources {
-        if !matches!(source.definition, CatalogueDefinition::Era(_)) {
-            applied.extend(
-                source
-                    .definition
-                    .apply(transaction, object_store, dry_run, &source.source)
-                    .await?,
-            );
+    let mut applied = Vec::new();
+    for (source, change) in sources.iter().zip(&changes) {
+        if change.existing.as_ref() == Some(&change.desired) {
+            continue;
         }
+        let definition = &source.definition;
+        let existing = Era::find_by_slug(transaction, &definition.id).await?;
+        eras::persist(transaction, existing, definition)
+            .await
+            .with_context(|| {
+                format!(
+                    "failed to apply catalogue definition {}",
+                    source.source.display()
+                )
+            })?;
+        applied.push(definition.id.clone());
     }
-    for ((source, _), change) in era_documents.iter().zip(&changes) {
-        if change.existing.as_ref() != Some(&change.desired) {
-            applied.extend(
-                source
-                    .definition
-                    .apply(transaction, object_store, dry_run, &source.source)
-                    .await?,
-            );
-        }
-    }
-    if !era_documents.is_empty() {
+    if !sources.is_empty() {
         Era::validate_version_requirements(transaction)
             .await
             .context("the proposed era would make the catalogue invalid")?;
     }
-    super::badges::validate_ranking_references(transaction).await?;
+    eras::validate_ranking_references(transaction).await?;
     if dry_run {
-        applied.eras.clear();
-        return Ok(PendingCatalogue {
-            applied,
+        return Ok(PendingEras {
+            applied: Vec::new(),
             changed_eras: Vec::new(),
         });
     }
     let mut changed_eras = Vec::new();
-    for slug in &applied.eras {
+    for slug in &applied {
         let era = Era::find_by_slug(transaction, slug)
             .await?
             .expect("persisted era must exist");
         era.rebuild_personal_bests(transaction).await?;
         changed_eras.push(era);
     }
-    Ok(PendingCatalogue {
+    Ok(PendingEras {
         applied,
         changed_eras,
     })

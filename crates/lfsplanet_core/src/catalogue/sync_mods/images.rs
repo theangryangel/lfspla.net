@@ -1,9 +1,9 @@
 //! Cache remote Vehicle Mod covers.
-use futures::stream::{self, StreamExt};
-use lfsplanet_core::models::{
+use crate::models::{
     attachment::Model as Attachment,
     vehicle::{Column as VehicleColumn, Entity as VehicleEntity},
 };
+use futures::stream::{self, StreamExt};
 use lfsplanet_lfs_net_api::{LfsClient, RemoteVehicleMod};
 use object_store::ObjectStore;
 use sea_orm::{
@@ -54,7 +54,7 @@ pub async fn cache_images(
                     .await
                     .map_err(anyhow::Error::from)?;
                 let transaction = database.begin().await?;
-                lfsplanet_core::db::lock_catalogue_write(&transaction).await?;
+                crate::db::lock_catalogue_write(&transaction).await?;
                 let extension = image_extension(&cover.content_type);
                 let attachment = Attachment::store(
                     &transaction,

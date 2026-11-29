@@ -1,15 +1,15 @@
 //! Operator output and arguments for local catalogue seeding.
 
-use crate::{community_card, settings::Settings};
-use anyhow::{bail, ensure};
+use crate::{catalogue, settings::Settings};
+use anyhow::bail;
 use clap::Args;
 use lfsplanet_core::db;
 use lfsplanet_hotlaps::{
     models::era::definition::{EraDefinition, combination_keys},
-    services::catalogue,
+    services::catalogue::eras::EraChange,
 };
 use sea_orm::TransactionTrait;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 #[derive(Clone, Debug, Eq, PartialEq, Args)]
 pub(crate) struct SeedArgs {
@@ -25,26 +25,7 @@ pub(crate) struct SeedArgs {
 }
 
 pub(crate) async fn run(args: &super::Args, options: &SeedArgs) -> anyhow::Result<()> {
-    ensure!(
-        options.files.iter().all(|path| path != Path::new("-")),
-        "stdin is not supported; supply catalogue YAML file paths"
-    );
-    // Community cards belong to the web application; every other kind to hotlaps.
-    let mut card_files = Vec::new();
-    let mut catalogue_files = Vec::new();
-    for path in &options.files {
-        if community_card::catalogue::is_card(path)? {
-            card_files.push(path.clone());
-        } else {
-            catalogue_files.push(path.clone());
-        }
-    }
-    let cards = community_card::catalogue::load(&card_files)?;
-    let documents = if catalogue_files.is_empty() {
-        Vec::new()
-    } else {
-        catalogue::load::files(&catalogue_files)?
-    };
+    let batch = catalogue::load(&options.files)?;
     let settings = Settings::load(&args.config)?;
     let database = db::connect(&settings.database, 2).await?;
     let store = if options.dry_run {
@@ -52,23 +33,20 @@ pub(crate) async fn run(args: &super::Args, options: &SeedArgs) -> anyhow::Resul
     } else {
         Some(lfsplanet_core::storage::build(&settings.storage)?)
     };
-    // One transaction and catalogue lock covers both, so a batch applies atomically.
+    // One transaction and catalogue lock covers every kind, so a batch applies atomically.
     let transaction = database.begin().await?;
     db::lock_catalogue_write(&transaction).await?;
-    let pending = catalogue::seed_in(
+    let pending = catalogue::apply_in(
         &transaction,
-        &documents,
+        &batch,
         store.as_deref(),
         options.dry_run,
         |changes| review_changes(changes, options.yes, options.dry_run),
     )
     .await?;
-    let community_cards =
-        community_card::catalogue::apply(&transaction, &cards, store.as_deref(), options.dry_run)
-            .await?;
     let applied = if options.dry_run {
         transaction.rollback().await?;
-        pending.applied
+        pending.applied()
     } else {
         transaction.commit().await?;
         pending.finish(&database).await?
@@ -76,70 +54,28 @@ pub(crate) async fn run(args: &super::Args, options: &SeedArgs) -> anyhow::Resul
     report_applied(
         &applied.eras,
         options.dry_run,
-        !applied.locations.is_empty()
-            || !applied.tracks.is_empty()
-            || !applied.vehicles.is_empty()
-            || !community_cards.is_empty()
-            || !applied.badges.is_empty(),
+        !applied.core.is_empty() || !applied.cards.is_empty(),
     );
-    for id in &applied.locations {
-        println!(
-            "Location {id} {}.",
-            if options.dry_run {
-                "would change"
-            } else {
-                "applied"
-            }
-        );
-    }
-    for id in &applied.tracks {
-        println!(
-            "Track {id} {}.",
-            if options.dry_run {
-                "would change"
-            } else {
-                "applied"
-            }
-        );
-    }
-    for id in &applied.vehicles {
-        println!(
-            "Vehicle {id} {}.",
-            if options.dry_run {
-                "would change"
-            } else {
-                "applied"
-            }
-        );
-    }
-    for id in &applied.badges {
-        println!(
-            "Badge {id} {}.",
-            if options.dry_run {
-                "would change"
-            } else {
-                "applied"
-            }
-        );
-    }
-    for id in &community_cards {
-        println!(
-            "Community card {id} {}.",
-            if options.dry_run {
-                "would change"
-            } else {
-                "applied"
-            }
-        );
+    let verb = if options.dry_run {
+        "would change"
+    } else {
+        "applied"
+    };
+    for (label, ids) in [
+        ("Location", &applied.core.locations),
+        ("Track", &applied.core.tracks),
+        ("Vehicle", &applied.core.vehicles),
+        ("Badge", &applied.core.badges),
+        ("Community card", &applied.cards),
+    ] {
+        for id in ids {
+            println!("{label} {id} {verb}.");
+        }
     }
     Ok(())
 }
 
-fn review_changes(
-    changes: &[catalogue::eras::EraChange],
-    yes: bool,
-    dry_run: bool,
-) -> anyhow::Result<()> {
+fn review_changes(changes: &[EraChange], yes: bool, dry_run: bool) -> anyhow::Result<()> {
     for change in changes {
         describe_change(change.existing.as_ref(), &change.desired);
         for affected in &change.affected {

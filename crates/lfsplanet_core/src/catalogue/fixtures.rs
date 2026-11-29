@@ -17,7 +17,7 @@ pub async fn tracks(database: &DatabaseConnection) -> anyhow::Result<()> {
             None,
             false,
             Path::new("fixture"),
-            lfsplanet_core::models::track::location::canonical_code(*track),
+            crate::models::track::location::canonical_code(*track),
         )
         .await?;
     }
@@ -27,7 +27,7 @@ pub async fn tracks(database: &DatabaseConnection) -> anyhow::Result<()> {
 
 pub async fn vehicles(database: &DatabaseConnection) -> anyhow::Result<()> {
     let transaction = database.begin().await?;
-    for (vehicle, _) in lfsplanet_core::models::vehicle::STANDARD_VEHICLES {
+    for (vehicle, _) in crate::models::vehicle::STANDARD_VEHICLES {
         VehicleDefinition {
             id: *vehicle,
             image: None,

@@ -1,6 +1,6 @@
 //! Cache full API responses once per successfully observed mod revision.
+use crate::models::vehicle::{Column, Entity};
 use futures::stream::{self, StreamExt};
-use lfsplanet_core::models::vehicle::{Column, Entity};
 use lfsplanet_lfs_net_api::{LfsClient, RemoteVehicleMod, VehicleModMetadata};
 use sea_orm::{ColumnTrait, DatabaseConnection, EntityTrait, QueryFilter, sea_query::Expr};
 use std::collections::HashMap;

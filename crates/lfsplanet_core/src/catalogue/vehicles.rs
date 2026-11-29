@@ -1,11 +1,9 @@
 //! Canonical metadata and authored artwork for each supplied standard vehicle.
 
 use super::assets;
+use crate::models::vehicle::{ActiveModel, Column, Entity, KIND_STANDARD, STANDARD_VEHICLES};
 use anyhow::{Context, ensure};
 use insim_core::vehicle::Vehicle;
-use lfsplanet_core::models::vehicle::{
-    ActiveModel, Column, Entity, KIND_STANDARD, STANDARD_VEHICLES,
-};
 use object_store::ObjectStore;
 use sea_orm::{
     ActiveModelTrait, ColumnTrait, DatabaseTransaction, EntityTrait, IntoActiveModel, QueryFilter,
@@ -23,7 +21,7 @@ pub struct VehicleDefinition {
 }
 
 impl VehicleDefinition {
-    pub(super) fn validate(&self, source: &Path) -> anyhow::Result<()> {
+    pub fn validate(&self, source: &Path) -> anyhow::Result<()> {
         ensure!(
             STANDARD_VEHICLES
                 .iter()
@@ -44,7 +42,7 @@ impl VehicleDefinition {
         dry_run: bool,
         source: &Path,
     ) -> anyhow::Result<bool> {
-        let id = lfsplanet_core::vehicle_id::VehicleId(self.id);
+        let id = crate::vehicle_id::VehicleId(self.id);
         let (sequence, (_, name)) = STANDARD_VEHICLES
             .iter()
             .enumerate()
@@ -56,7 +54,7 @@ impl VehicleDefinition {
                 )
             })?;
         let sequence = i32::try_from(sequence)?;
-        let normalized_name = lfsplanet_core::models::Vehicle::normalize_name(name);
+        let normalized_name = crate::models::Vehicle::normalize_name(name);
         let license = self.id.license().to_string().to_ascii_lowercase();
         let vehicle = Entity::find_by_id(id).one(transaction).await?;
         let mut changed = vehicle.as_ref().is_none_or(|vehicle| {

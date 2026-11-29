@@ -223,21 +223,17 @@ mod tests {
         pool: sqlx::PgPool,
     ) -> anyhow::Result<()> {
         let database = SqlxPostgresConnector::from_sqlx_postgres_pool(pool.clone());
-        lfsplanet_hotlaps::services::catalogue::fixtures::tracks(&database).await?;
-        lfsplanet_hotlaps::services::catalogue::fixtures::vehicles(&database).await?;
+        lfsplanet_core::catalogue::fixtures::tracks(&database).await?;
+        lfsplanet_core::catalogue::fixtures::vehicles(&database).await?;
         let desired = definition::test_definitions();
         let sources = desired
             .iter()
-            .map(
-                |era| lfsplanet_hotlaps::services::catalogue::load::SourceDefinition {
-                    source: std::path::PathBuf::from(format!("{}.yaml", era.id)),
-                    definition: lfsplanet_hotlaps::services::catalogue::CatalogueDefinition::Era(
-                        era.clone(),
-                    ),
-                },
-            )
+            .map(|era| lfsplanet_hotlaps::services::catalogue::EraSource {
+                source: std::path::PathBuf::from(format!("{}.yaml", era.id)),
+                definition: era.clone(),
+            })
             .collect::<Vec<_>>();
-        lfsplanet_hotlaps::services::catalogue::seed(&database, &sources, None, false, |_| Ok(()))
+        lfsplanet_hotlaps::services::catalogue::seed(&database, &sources, false, |_| Ok(()))
             .await?;
         let first = Era::find_by_slug(&database, &desired[0].id).await?.unwrap();
         let second = Era::find_by_slug(&database, &desired[1].id).await?.unwrap();

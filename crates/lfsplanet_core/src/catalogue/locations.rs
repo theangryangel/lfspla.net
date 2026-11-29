@@ -1,8 +1,8 @@
 //! Locations own authored metadata and their nested canonical track definitions.
 
 use super::{Applied, assets, tracks::TrackDefinition};
+use crate::models::track::location::{ActiveModel, Entity};
 use anyhow::{Context, ensure};
-use lfsplanet_core::models::track::location::{ActiveModel, Entity};
 use object_store::ObjectStore;
 use sea_orm::{
     ActiveModelTrait, DatabaseConnection, DatabaseTransaction, EntityTrait, IntoActiveModel,
@@ -29,13 +29,13 @@ pub struct LocationDefinition {
 /// Delete an empty location without changing tracks or their artwork.
 pub async fn delete(database: &DatabaseConnection, id: &str) -> anyhow::Result<()> {
     let transaction = database.begin().await?;
-    lfsplanet_core::db::lock_catalogue_write(&transaction).await?;
+    crate::db::lock_catalogue_write(&transaction).await?;
     let location = Entity::find_by_id(id)
         .one(&transaction)
         .await?
         .with_context(|| format!("track location {id:?} was not found"))?;
     let tracks = location
-        .find_related(lfsplanet_core::models::track::Entity)
+        .find_related(crate::models::track::Entity)
         .count(&transaction)
         .await?;
     ensure!(
@@ -48,7 +48,7 @@ pub async fn delete(database: &DatabaseConnection, id: &str) -> anyhow::Result<(
 }
 
 impl LocationDefinition {
-    pub(super) fn validate(&self, source: &Path) -> anyhow::Result<()> {
+    pub fn validate(&self, source: &Path) -> anyhow::Result<()> {
         ensure!(
             !self.id.trim().is_empty(),
             "location ID is empty in {}",
@@ -68,7 +68,7 @@ impl LocationDefinition {
         Ok(())
     }
 
-    pub(super) async fn apply(
+    pub async fn apply(
         &self,
         transaction: &DatabaseTransaction,
         object_store: Option<&dyn ObjectStore>,
@@ -151,48 +151,5 @@ impl LocationDefinition {
             }
         }
         Ok(applied)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[sqlx::test(migrator = "lfsplanet_core::db::MIGRATOR")]
-    #[cfg_attr(not(feature = "test-database"), ignore = "requires PostgreSQL")]
-    async fn deletion_requires_an_empty_existing_location(
-        pool: sqlx::PgPool,
-    ) -> anyhow::Result<()> {
-        sqlx::raw_sql(crate::test_support::FIXTURE_SQL)
-            .execute(&pool)
-            .await?;
-        let database = sea_orm::SqlxPostgresConnector::from_sqlx_postgres_pool(pool.clone());
-        let error = delete(&database, "BL").await.unwrap_err();
-        assert!(error.to_string().contains("still contains 1 track(s)"));
-        assert!(Entity::find_by_id("BL").one(&database).await?.is_some());
-        let error = delete(&database, "MISSING").await.unwrap_err();
-        assert!(error.to_string().contains("was not found"));
-
-        // An empty location's image is left for storage GC, not deleted inline.
-        let attachment_id: i64 = sqlx::query_scalar(
-            "INSERT INTO attachment (object_key, media_type, extension) \
-             VALUES ('location.svg', 'image/svg+xml', 'svg') RETURNING id",
-        )
-        .fetch_one(&pool)
-        .await?;
-        sqlx::query("UPDATE track_location SET image_attachment_id = $1 WHERE id = 'OTHER'")
-            .bind(attachment_id)
-            .execute(&pool)
-            .await?;
-        delete(&database, "OTHER").await?;
-        assert!(Entity::find_by_id("OTHER").one(&database).await?.is_none());
-        assert!(
-            lfsplanet_core::models::attachment::Entity::find_by_id(attachment_id)
-                .one(&database)
-                .await?
-                .is_some()
-        );
-        assert_eq!(crate::test_support::count(&pool, "hotlap").await?, 1);
-        Ok(())
     }
 }

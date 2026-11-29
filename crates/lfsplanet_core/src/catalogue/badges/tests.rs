@@ -1,5 +1,5 @@
 use super::*;
-use crate::services::catalogue;
+use crate::catalogue;
 
 #[test]
 fn bundled_badges_validate_and_reject_rules_and_missing_standard_variant() {
@@ -19,7 +19,7 @@ fn bundled_badges_validate_and_reject_rules_and_missing_standard_variant() {
     }
 }
 
-#[sqlx::test(migrator = "lfsplanet_core::db::MIGRATOR")]
+#[sqlx::test(migrator = "crate::db::MIGRATOR")]
 #[cfg_attr(not(feature = "test-database"), ignore = "requires PostgreSQL")]
 async fn presentation_seeding_is_idempotent_dry_runs_preserve_images_and_awards_resolve_live(
     pool: sqlx::PgPool,
@@ -35,7 +35,7 @@ async fn presentation_seeding_is_idempotent_dry_runs_preserve_images_and_awards_
     )?;
     let documents = catalogue::load::files(std::slice::from_ref(&file))?;
     assert_eq!(
-        catalogue::seed(&database, &documents, None, true, |_| Ok(()))
+        catalogue::seed(&database, &documents, None, true)
             .await?
             .badges,
         ["anniversary"]
@@ -47,20 +47,18 @@ async fn presentation_seeding_is_idempotent_dry_runs_preserve_images_and_awards_
             .is_none()
     );
     assert_eq!(crate::test_support::count(&pool, "attachment").await?, 0);
-    catalogue::seed(&database, &documents, Some(&store), false, |_| Ok(())).await?;
+    catalogue::seed(&database, &documents, Some(&store), false).await?;
     assert!(
-        catalogue::seed(&database, &documents, Some(&store), false, |_| Ok(()))
+        catalogue::seed(&database, &documents, Some(&store), false)
             .await?
             .badges
             .is_empty()
     );
     let player: i64 = sqlx::query_scalar("INSERT INTO player (lfs_username, display_name) VALUES ('anniversary', 'Anniversary') RETURNING id").fetch_one(&pool).await?;
-    lfsplanet_core::models::badge::grant_manual(&database, player, "anniversary", "standard", None)
-        .await?;
-    let original =
-        lfsplanet_core::models::badge::Model::resolved(&database, None, vec![player], true)
-            .await?
-            .remove(0);
+    crate::models::badge::grant_manual(&database, player, "anniversary", "standard", None).await?;
+    let original = crate::models::badge::Model::resolved(&database, None, vec![player], true)
+        .await?
+        .remove(0);
     assert!(
         original
             .image
@@ -72,11 +70,10 @@ async fn presentation_seeding_is_idempotent_dry_runs_preserve_images_and_awards_
     let changed = std::fs::read_to_string(&file)?.replace("name: Anniversary", "name: Celebration");
     std::fs::write(&file, changed)?;
     let documents = catalogue::load::files(std::slice::from_ref(&file))?;
-    catalogue::seed(&database, &documents, Some(&store), false, |_| Ok(())).await?;
-    let updated =
-        lfsplanet_core::models::badge::Model::resolved(&database, None, vec![player], true)
-            .await?
-            .remove(0);
+    catalogue::seed(&database, &documents, Some(&store), false).await?;
+    let updated = crate::models::badge::Model::resolved(&database, None, vec![player], true)
+        .await?
+        .remove(0);
     assert_eq!(updated.name, "Celebration");
     assert_eq!(original.image, updated.image);
     assert_eq!(original.id, updated.id);
@@ -86,11 +83,10 @@ async fn presentation_seeding_is_idempotent_dry_runs_preserve_images_and_awards_
         "kind: Badge\nid: anniversary\nname: Celebration\ndescription: A special award\nvariants: { standard: {} }\n",
     )?;
     let documents = catalogue::load::files(std::slice::from_ref(&file))?;
-    catalogue::seed(&database, &documents, None, true, |_| Ok(())).await?;
-    let preserved =
-        lfsplanet_core::models::badge::Model::resolved(&database, None, vec![player], true)
-            .await?
-            .remove(0);
+    catalogue::seed(&database, &documents, None, true).await?;
+    let preserved = crate::models::badge::Model::resolved(&database, None, vec![player], true)
+        .await?
+        .remove(0);
     assert_eq!(original.image, preserved.image);
     Ok(())
 }

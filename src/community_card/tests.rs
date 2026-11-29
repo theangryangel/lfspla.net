@@ -60,7 +60,7 @@ fn templates_validate_and_reject_unsafe_links_incomplete_content_and_unknown_fie
         "unknown: true\ncontent: { type: announcement, body: Hello }",
     ] {
         let path = document(directory.path(), "invalid.yaml", invalid);
-        let error = load(&[path]).err().expect("invalid card accepted");
+        let error = load(&[path]).expect_err("invalid card accepted");
         assert!(format!("{error:#}").contains("invalid.yaml"));
     }
     for url in [
@@ -143,7 +143,7 @@ fn schedules_require_explicit_timezones_and_an_end_after_the_start() {
             "invalid-schedule.yaml",
             &format!("{schedule}\ncontent: {{ type: announcement, body: Scheduled card }}"),
         );
-        let error = load(&[path]).err().expect("invalid schedule accepted");
+        let error = load(&[path]).expect_err("invalid schedule accepted");
         assert!(format!("{error:#}").contains("invalid-schedule.yaml"));
     }
 }

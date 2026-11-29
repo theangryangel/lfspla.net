@@ -117,7 +117,7 @@ mod tests {
         pool: sqlx::PgPool,
     ) -> anyhow::Result<()> {
         let database = sea_orm::SqlxPostgresConnector::from_sqlx_postgres_pool(pool);
-        lfsplanet_hotlaps::services::catalogue::fixtures::tracks(&database).await?;
+        lfsplanet_core::catalogue::fixtures::tracks(&database).await?;
         let state = ApiState::for_tests(database);
         let tracks = insim_core::track::Track::ALL;
         let first = body(request(state.clone(), "?per_page=3").await).await;
