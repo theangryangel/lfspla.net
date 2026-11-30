@@ -6,13 +6,14 @@ import * as LfsplanetApi from "../index.js";
  * A race, as listed.
  */
 export interface ZincRaceSummary {
+  circuit: LfsplanetApi.ZincCircuit;
+  /** The ZINC combo this race ran under, if any. */
+  combo_id: string | null;
   drivers: number;
   ended_at: string;
   id: number;
-  /** A layout loaded on the track, if any. */
-  layout: string | null;
   length: LfsplanetApi.ZincRaceLength | null;
+  safety_mode: LfsplanetApi.SafetyMode;
   started_at: string;
-  track: LfsplanetApi.ZincTrack;
   winner: LfsplanetApi.ZincWinner | null;
 }

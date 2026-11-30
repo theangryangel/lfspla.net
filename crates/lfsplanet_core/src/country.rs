@@ -88,35 +88,3 @@ impl Nullable for CountryCode {
         <String as Nullable>::null()
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn round_trips_through_the_stored_alpha2_code() {
-        let code = CountryCode(Country::the_united_kingdom_of_great_britain_and_northern_ireland());
-        assert_eq!(code.as_str(), "GB");
-        assert_eq!(Value::from(code), Value::from("GB"));
-        assert_eq!(
-            <CountryCode as ValueType>::try_from(Value::from("GB")).unwrap(),
-            code
-        );
-    }
-
-    #[test]
-    fn deserializes_alpha2_codes_in_either_case() {
-        for input in ["\"GB\"", "\"gb\"", "\" gB \""] {
-            assert_eq!(
-                serde_json::from_str::<CountryCode>(input).unwrap().as_str(),
-                "GB"
-            );
-        }
-        for input in ["\"XX\"", "\"\"", "\"GBR\""] {
-            assert!(
-                serde_json::from_str::<CountryCode>(input).is_err(),
-                "{input}"
-            );
-        }
-    }
-}

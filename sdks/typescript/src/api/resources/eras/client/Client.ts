@@ -174,6 +174,89 @@ export class ErasClient {
   }
 
   /**
+   * @param {LfsplanetApi.GetEraActivityRequest} request
+   * @param {ErasClient.RequestOptions} requestOptions - Request-specific configuration.
+   *
+   * @throws {@link LfsplanetApi.NotFoundError}
+   *
+   * @example
+   *     await client.eras.getEraActivity({
+   *         era: "era"
+   *     })
+   */
+  public getEraActivity(
+    request: LfsplanetApi.GetEraActivityRequest,
+    requestOptions?: ErasClient.RequestOptions,
+  ): core.HttpResponsePromise<LfsplanetApi.ListResponseMonthlyLapCountResponse> {
+    return core.HttpResponsePromise.fromPromise(
+      this.__getEraActivity(request, requestOptions),
+    );
+  }
+
+  private async __getEraActivity(
+    request: LfsplanetApi.GetEraActivityRequest,
+    requestOptions?: ErasClient.RequestOptions,
+  ): Promise<
+    core.WithRawResponse<LfsplanetApi.ListResponseMonthlyLapCountResponse>
+  > {
+    const { era } = request;
+    let _headers: core.Fetcher.Args["headers"] = mergeHeaders(
+      this._options?.headers,
+      requestOptions?.headers,
+    );
+    const _response = await core.fetcher({
+      url: core.url.join(
+        (await core.Supplier.get(this._options.baseUrl)) ??
+          (await core.Supplier.get(this._options.environment)),
+        `api/v1/eras/${core.url.encodePathParam(era)}/activity`,
+      ),
+      method: "GET",
+      headers: _headers,
+      queryString: core.url
+        .queryBuilder()
+        .mergeAdditional(requestOptions?.queryParams)
+        .build(),
+      timeoutMs:
+        (requestOptions?.timeoutInSeconds ??
+          this._options?.timeoutInSeconds ??
+          60) * 1000,
+      maxRetries: requestOptions?.maxRetries ?? this._options?.maxRetries,
+      abortSignal: requestOptions?.abortSignal,
+      fetchFn: this._options?.fetch,
+      logging: this._options.logging,
+    });
+    if (_response.ok) {
+      return {
+        data: _response.body as LfsplanetApi.ListResponseMonthlyLapCountResponse,
+        rawResponse: _response.rawResponse,
+      };
+    }
+
+    if (_response.error.reason === "status-code") {
+      switch (_response.error.statusCode) {
+        case 404:
+          throw new LfsplanetApi.NotFoundError(
+            _response.error.body as LfsplanetApi.ErrorResponse,
+            _response.rawResponse,
+          );
+        default:
+          throw new errors.LfsplanetApiError({
+            statusCode: _response.error.statusCode,
+            body: _response.error.body,
+            rawResponse: _response.rawResponse,
+          });
+      }
+    }
+
+    return handleNonStatusCodeError(
+      _response.error,
+      _response.rawResponse,
+      "GET",
+      "/api/v1/eras/{era}/activity",
+    );
+  }
+
+  /**
    * @param {LfsplanetApi.ListEraCombinationsRequest} request
    * @param {ErasClient.RequestOptions} requestOptions - Request-specific configuration.
    *
@@ -202,6 +285,8 @@ export class ErasClient {
       era,
       track,
       vehicle,
+      min_participants: minParticipants,
+      max_participants: maxParticipants,
       column,
       order,
       page,
@@ -210,6 +295,8 @@ export class ErasClient {
     const _queryParams: Record<string, unknown> = {
       track,
       vehicle,
+      min_participants: minParticipants,
+      max_participants: maxParticipants,
       column: column != null ? column : undefined,
       order: order != null ? order : undefined,
       page,

@@ -6,6 +6,6 @@ import * as LfsplanetApi from "../index.js";
  * A race's length: a kind, and the count of laps or hours.
  */
 export interface ZincRaceLength {
-  count: number | null;
+  count: number;
   kind: LfsplanetApi.RaceLengthKind;
 }

@@ -4,7 +4,6 @@ use crate::api::{ApiError, ApiState, ErrorResponse, ListResponse};
 use axum::{
     Json,
     extract::{Path, State},
-    http::StatusCode,
 };
 use serde::Serialize;
 use utoipa::ToSchema;
@@ -73,20 +72,10 @@ pub(crate) async fn get_track_location(
     let location =
         lfsplanet_core::models::track::location::Entity::find_by_id(code.to_ascii_uppercase())
             .one(&state.database)
-            .await
-            .map_err(ApiError::database)?
-            .ok_or_else(|| {
-                ApiError::new(
-                    StatusCode::NOT_FOUND,
-                    "track_location_not_found",
-                    "Track location not found",
-                )
-            })?;
-    let attachments = super::attachments::load(
-        &state.database,
-        location.image_attachment_id.into_iter().collect::<Vec<_>>(),
-    )
-    .await?;
+            .await?
+            .ok_or_else(|| ApiError::not_found("track_location_not_found", "Track location"))?;
+    let attachments =
+        super::attachments::load(&state.database, location.image_attachment_id).await?;
     Ok(Json(TrackLocationSummary::from_record(
         location,
         &attachments,
@@ -112,14 +101,12 @@ impl TrackLocationSummary {
         let locations: Vec<lfsplanet_core::models::TrackLocation> =
             lfsplanet_core::models::track::location::Entity::find()
                 .all(database)
-                .await
-                .map_err(ApiError::database)?;
+                .await?;
         let attachments = crate::api::v1::attachments::load(
             database,
             locations
                 .iter()
-                .filter_map(|location| location.image_attachment_id)
-                .collect::<Vec<_>>(),
+                .filter_map(|location| location.image_attachment_id),
         )
         .await?;
         Ok(locations

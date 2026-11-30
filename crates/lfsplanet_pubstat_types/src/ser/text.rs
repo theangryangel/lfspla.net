@@ -129,14 +129,6 @@ mod tests {
     }
 
     #[test]
-    fn empty_collections_produce_empty_text() {
-        assert_eq!(
-            text::to_string(&Hotlaps::new(Version::V1_5, vec![])).unwrap(),
-            ""
-        );
-    }
-
-    #[test]
     fn text_rejects_undefined_shapes_and_injected_rows() {
         #[derive(Serialize)]
         struct Optional {

@@ -1,0 +1,9 @@
+kind: ZincTrack
+name: Lake Kyoto Loop
+track: KY1X
+layout: Lake Kyoto Loop V1.1
+author: johnwalter1044
+times:
+  - set: { at: "08:00" }
+  - set: { at: "12:00" }
+  - set: { at: "17:00" }

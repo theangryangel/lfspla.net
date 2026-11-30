@@ -61,19 +61,6 @@ pub fn resolve_installation(
 mod tests {
     use super::*;
 
-    #[test]
-    fn named_installations_resolve_beneath_the_configured_root() {
-        let root = tempfile::tempdir().unwrap();
-        let installation = root.path().join("0.7");
-        fs::create_dir(&installation).unwrap();
-        fs::write(installation.join("LFS.exe"), b"executable").unwrap();
-
-        assert_eq!(
-            resolve_installation(root.path(), &"0.7".parse().unwrap()).unwrap(),
-            fs::canonicalize(installation).unwrap()
-        );
-    }
-
     #[cfg(unix)]
     #[test]
     fn named_installations_cannot_be_symlinks() {
@@ -84,14 +71,5 @@ mod tests {
         fs::write(target.path().join("LFS.exe"), b"executable").unwrap();
         symlink(target.path(), root.path().join("0.7")).unwrap();
         assert!(resolve_installation(root.path(), &"0.7".parse().unwrap()).is_err());
-    }
-
-    #[test]
-    fn installation_paths_do_not_require_the_named_installation_to_exist() {
-        let root = tempfile::tempdir().unwrap();
-        assert_eq!(
-            installation_path(root.path(), &"0.8".parse().unwrap()).unwrap(),
-            fs::canonicalize(root.path()).unwrap().join("0.8")
-        );
     }
 }

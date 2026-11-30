@@ -2,7 +2,7 @@ import { error } from "@sveltejs/kit";
 import { apiErrorBody, createApi } from "#lib/api.js";
 import type { PageLoad } from "./$types";
 
-export const load: PageLoad = async ({ params, url, fetch, parent }) => {
+export const load: PageLoad = async ({ params, url, fetch }) => {
   const api = createApi(fetch);
   const location = await api.trackLocations
     .getTrackLocation({ code: params.code })
@@ -18,25 +18,16 @@ export const load: PageLoad = async ({ params, url, fetch, parent }) => {
     Number.isSafeInteger(requestedPage) && requestedPage > 0
       ? requestedPage
       : 1;
-  const [tracks, { breadcrumbs }] = await Promise.all([
-    api.tracks.listTracks({
-      location: location.code,
-      q: search || undefined,
-      page,
-      per_page: 25,
-    }),
-    parent(),
-  ]);
+  const tracks = await api.tracks.listTracks({
+    location: location.code,
+    q: search || undefined,
+    page,
+    per_page: 25,
+  });
   return {
     location,
     search,
     tracks,
-    breadcrumbs: [
-      ...breadcrumbs,
-      {
-        label: location.name,
-        href: `/tracks/${encodeURIComponent(location.code)}`,
-      },
-    ],
+    title: location.name,
   };
 };

@@ -3,15 +3,18 @@
 import * as LfsplanetApi from "../index.js";
 
 /**
- * The fastest lap on one track, layout and car.
+ * The fastest lap on one track, layout and ZINC vehicle. A track with a layout
+ * is a different track.
  */
 export interface ZincFastestLap {
   /** A race lap as LFS timed it, not validated like a hotlap. */
-  best_lap_ms: number;
+  best_lap_ms: LfsplanetApi.Milliseconds;
   layout: string | null;
   player: LfsplanetApi.PlayerSummary;
   race_id: number;
   set_at: string;
   track: LfsplanetApi.ZincTrack;
   vehicle: LfsplanetApi.ZincVehicle;
+  /** ZINC ladder variant slug (e.g. `fxo3`), if matched against the ladder. */
+  zinc_vehicle_id: string | null;
 }

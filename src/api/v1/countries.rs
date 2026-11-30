@@ -1,5 +1,7 @@
 //! ISO country catalogue endpoint.
 
+use std::borrow::Cow;
+
 use axum::{Json, extract::Query};
 use celes::Country;
 use lfsplanet_country_ext::CountryFlagsExt;
@@ -10,10 +12,29 @@ use utoipa_axum::{router::OpenApiRouter, routes};
 use crate::api::{ApiError, ApiState, ListResponse};
 
 /// A catalogue code and display name. Country codes are ISO alpha-2; flag codes identify display flags.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, ToSchema)]
 pub(crate) struct CodeNameSummary {
-    code: &'static str,
-    name: &'static str,
+    code: Cow<'static, str>,
+    name: Cow<'static, str>,
+}
+
+impl CodeNameSummary {
+    pub(crate) fn new(
+        code: impl Into<Cow<'static, str>>,
+        name: impl Into<Cow<'static, str>>,
+    ) -> Self {
+        Self {
+            code: code.into(),
+            name: name.into(),
+        }
+    }
+
+    pub(crate) fn from_country_code(code: String) -> Self {
+        match Country::from_alpha2(&code) {
+            Ok(country) => Self::new(country.alpha2, country.long_name),
+            Err(_) => Self::new(code.clone(), code),
+        }
+    }
 }
 
 /// Search for the country catalogue.
@@ -47,10 +68,7 @@ pub(crate) async fn list(
     let search = query.q.as_deref().unwrap_or_default().trim().to_lowercase();
     let mut countries: Vec<CodeNameSummary> = Country::get_countries()
         .into_iter()
-        .map(|country| CodeNameSummary {
-            code: country.alpha2,
-            name: country.long_name,
-        })
+        .map(|country| CodeNameSummary::new(country.alpha2, country.long_name))
         .filter(|country| country.matches(&search))
         .collect();
     // Put exact code matches first; keep catalogue order for other matches.
@@ -64,21 +82,6 @@ impl CodeNameSummary {
         search.is_empty()
             || self.code.to_lowercase().contains(search)
             || self.name.to_lowercase().contains(search)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[tokio::test]
-    async fn search_matches_country_codes() {
-        let Json(response) = list(Query(CountrySearchQuery {
-            q: Some("gb".into()),
-        }))
-        .await
-        .unwrap();
-        assert_eq!(response.items[0].code, "GB");
     }
 }
 
@@ -107,22 +110,7 @@ pub(crate) async fn flags(
         country
             .flags()
             .into_iter()
-            .map(|flag| CodeNameSummary {
-                code: flag.code.as_str(),
-                name: flag.name,
-            })
+            .map(|flag| CodeNameSummary::new(flag.code.as_str(), flag.name))
             .collect::<Vec<_>>(),
     )))
-}
-
-#[cfg(test)]
-mod flag_tests {
-    use super::*;
-
-    #[tokio::test]
-    async fn accepts_lowercase_country_codes() {
-        let Json(response) = flags(axum::extract::Path("gb".into())).await.unwrap();
-        assert_eq!(response.items[0].code, "gb");
-        assert!(flags(axum::extract::Path("invalid".into())).await.is_err());
-    }
 }

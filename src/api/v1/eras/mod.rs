@@ -26,6 +26,7 @@ use utoipa_axum::{router::OpenApiRouter, routes};
 pub(crate) struct EraSummary {
     id: EraSlug,
     title: String,
+    description: Option<String>,
     open: bool,
     version_requirement: String,
     rankings: Vec<RankingSummary>,
@@ -44,6 +45,8 @@ pub(super) fn router(max_spr_upload_bytes: usize) -> OpenApiRouter<ApiState> {
         .merge(upload::router(max_spr_upload_bytes))
         .merge(vehicles::router())
         .routes(routes!(world_records::list))
+        .routes(routes!(world_records::nations))
+        .routes(routes!(world_records::teams))
 }
 
 #[utoipa::path(
@@ -107,6 +110,7 @@ fn era_summary(
     EraSummary {
         id: era.slug,
         title: era.title,
+        description: era.description,
         open: era.open,
         version_requirement: era.version_requirement.to_string(),
         rankings: rankings.into_iter().map(Into::into).collect(),

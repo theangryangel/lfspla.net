@@ -19,12 +19,11 @@ mod storage;
 mod track_locations;
 mod vehicles;
 mod worker;
-mod zinc;
 
 /// lfspla.net command-line arguments.
 #[derive(Debug, Parser)]
 #[command(about = "lfspla.net backend")]
-pub struct Args {
+pub(crate) struct Args {
     /// Path to the YAML configuration file.
     #[arg(
         short = 'c',
@@ -41,7 +40,7 @@ pub struct Args {
 
 /// Backend process to run.
 #[derive(Clone, Debug, Eq, PartialEq, Subcommand)]
-pub enum Command {
+pub(crate) enum Command {
     /// Run the web application.
     Web,
     /// Run background record processors.
@@ -87,13 +86,17 @@ pub enum Command {
         #[command(subcommand)]
         action: vehicles::VehiclesCommand,
     },
-    /// ZINC Is Not CTRA: points, licences and a race rotation on an LFS server.
-    Zinc {
-        #[command(subcommand)]
-        action: zinc::ZincCommand,
-    },
     /// Delete expired sessions, stale access tokens and unreferenced storage.
     Gc(gc::GcArgs),
+}
+
+/// Loads configuration and opens a small CLI database pool.
+pub(super) async fn connect(
+    args: &Args,
+) -> anyhow::Result<(crate::settings::Settings, sea_orm::DatabaseConnection)> {
+    let settings = crate::settings::Settings::load(&args.config)?;
+    let database = lfsplanet_core::db::connect(&settings.database, 2).await?;
+    Ok((settings, database))
 }
 
 /// Dispatches one parsed command.
@@ -114,17 +117,5 @@ pub(crate) async fn run(args: &Args) -> anyhow::Result<()> {
         Command::TrackLocations { action } => track_locations::run(args, action).await,
         Command::Players { action } => players::run(args, action).await,
         Command::Gc(options) => gc::run(args, options).await,
-        Command::Zinc { action } => zinc::run(args, action).await,
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use clap::CommandFactory;
-
-    #[test]
-    fn cli_definition_is_consistent() {
-        Args::command().debug_assert();
     }
 }

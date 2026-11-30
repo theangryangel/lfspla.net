@@ -1,0 +1,7 @@
+kind: ZincTrack
+track: FE5
+safety: relaxed
+times:
+  - set: { at: "00:00" }
+  - set: { at: "12:00" }
+  - set: { at: "17:00", date: 21 Mar, speed: 60 }

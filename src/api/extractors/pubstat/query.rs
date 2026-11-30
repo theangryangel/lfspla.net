@@ -26,24 +26,23 @@ pub(crate) struct WrQuery {
     pub car: Option<Vehicle>,
 }
 
+fn parse_pubstat_track<E: Error>(value: &str) -> Result<Track, E> {
+    let id = value.parse().map_err(E::custom)?;
+    Track::from_pubstat_id(id).ok_or_else(|| E::custom("Unsupported Pubstat track ID"))
+}
+
 fn deserialize_track<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Track, D::Error> {
     // Flattened, internally tagged queries buffer URL values as strings.
     // Delegate numeric parsing to u16 before looking up the protocol identity.
-    let id = String::deserialize(deserializer)?
-        .parse()
-        .map_err(D::Error::custom)?;
-    Track::from_pubstat_id(id).ok_or_else(|| D::Error::custom("Unsupported Pubstat track ID"))
+    parse_pubstat_track(&String::deserialize(deserializer)?)
 }
 
 fn deserialize_optional_track<'de, D: Deserializer<'de>>(
     deserializer: D,
 ) -> Result<Option<Track>, D::Error> {
     Option::<String>::deserialize(deserializer)?
-        .map(|value| {
-            let id = value.parse().map_err(D::Error::custom)?;
-            Track::from_pubstat_id(id)
-                .ok_or_else(|| D::Error::custom("Unsupported Pubstat track ID"))
-        })
+        .as_deref()
+        .map(parse_pubstat_track)
         .transpose()
 }
 

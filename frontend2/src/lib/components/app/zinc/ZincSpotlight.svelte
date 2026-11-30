@@ -19,27 +19,20 @@
 
 <article
 	class={[
-		'relative flex min-h-44 flex-col justify-between gap-4 border-2 bg-white/[0.03] p-4',
-		children ? 'border-brand-yellow' : 'border-dashed border-white/20',
+		'relative flex min-h-28 flex-col justify-between gap-3 border-2 bg-card p-4',
+		children ? 'border-brand-yellow' : 'border-dashed border-border',
 	]}
 >
 	<header class="flex items-start justify-between gap-3">
-		<h3 class="racing-section-title text-sm text-white/70">{label}</h3>
-		<span class="font-mono text-sm text-brand-yellow">
+		<h3 class="racing-section-title text-sm text-muted-foreground">{label}</h3>
+		<span class="font-mono text-sm font-semibold text-amber-700 dark:text-brand-yellow">
 			{String(number).padStart(2, '0')}
 		</span>
 	</header>
 	{#if children}
 		{@render children()}
 	{:else}
-		<div class="space-y-1">
-			<p class="zinc-spotlight-name text-white/25">To be decided</p>
-			<p
-				class="text-xs font-semibold tracking-widest text-brand-yellow/80 uppercase"
-			>
-				Coming soon
-			</p>
-		</div>
+		<p class="zinc-spotlight-name text-foreground/20">To be decided</p>
 	{/if}
 </article>
 

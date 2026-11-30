@@ -1,0 +1,5 @@
+kind: ZincCombo
+track: ky3
+length: { laps: 4 }
+must_pit: true
+classes: [GT2, GTR, Prototype]

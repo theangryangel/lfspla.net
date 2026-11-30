@@ -2,17 +2,13 @@
 	import { page } from '$app/state';
 	import { afterNavigate } from '$app/navigation';
 	import { exploreLinks } from './navigation.js';
-	import type { EraSummary } from '#lib/api.js';
 	import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
-	import HotlapMenuContent from './HotlapMenuContent.svelte';
 	import DestinationMenuContent from './DestinationMenuContent.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
-	let { eras }: { eras: EraSummary[] } = $props();
-	type Menu = 'hotlaps' | 'online' | 'explore';
+	type Menu = 'online' | 'explore';
 	let openMenu = $state<Menu | null>(null);
 	let activeTrigger: HTMLElement | null = null;
 	const menus: { id: Menu; label: string }[] = [
-		{ id: 'hotlaps', label: 'Hotlaps & Drag' },
 		{ id: 'online', label: 'Online' },
 		{ id: 'explore', label: 'Explore' },
 	];
@@ -43,11 +39,9 @@
 		);
 	}
 	function menuActive(menu: Menu) {
-		return menu === 'hotlaps'
-			? isActive('/hotlaps')
-			: menu === 'online'
-				? isActive('/zinc') || isActive('/events')
-				: exploreLinks.some((link) => isActive(link.href));
+		return menu === 'online'
+			? isActive('/zinc') || isActive('/events')
+			: exploreLinks.some((link) => isActive(link.href));
 	}
 	const triggerClass = 'global-nav-trigger cursor-pointer text-sm font-medium';
 	const panelClass =
@@ -63,6 +57,16 @@
 	aria-label="Global"
 	class="global-navigation z-50 hidden items-center gap-2 md:flex"
 >
+	<Button
+		variant="ghost"
+		href="/hotlaps"
+		aria-current={isActive('/hotlaps') ? 'page' : undefined}
+		data-active={isActive('/hotlaps') ? '' : undefined}
+		class={triggerClass}
+		onclick={closeMenu}
+	>
+		Hotlaps &amp; Drag
+	</Button>
 	{#each menus as menu (menu.id)}
 		<div data-global-mega-menu>
 			<Button
@@ -86,14 +90,7 @@
 					aria-labelledby={`${menu.id}-menu-trigger`}
 					class={panelClass}
 				>
-					{#if menu.id === 'hotlaps'}<HotlapMenuContent
-							{eras}
-							onNavigate={closeMenu}
-						/>
-					{:else}<DestinationMenuContent
-							section={menu.id}
-							onNavigate={closeMenu}
-						/>{/if}
+					<DestinationMenuContent section={menu.id} onNavigate={closeMenu} />
 				</div>
 			{/if}
 		</div>

@@ -9,14 +9,14 @@
 	}: {
 		code?: string | null;
 		fallback?: string | null;
-		size?: 'sm' | 'lg';
+		size?: 'sm' | 'md' | 'lg';
 		class?: string;
 	} = $props();
 
 	const resolvedCode = $derived(code || fallback);
 	const slug = $derived(resolvedCode?.toLowerCase() ?? '');
-	const width = $derived(size === 'lg' ? 40 : 20);
-	const height = $derived(size === 'lg' ? 30 : 15);
+	const width = $derived(size === 'lg' ? 40 : size === 'md' ? 24 : 20);
+	const height = $derived(size === 'lg' ? 30 : size === 'md' ? 18 : 15);
 </script>
 
 {#if resolvedCode}

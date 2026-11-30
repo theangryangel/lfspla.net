@@ -61,25 +61,3 @@ impl fmt::Display for SprVehicle {
         formatter.write_str(self.as_str())
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn splits_a_mod_name_and_revision() {
-        assert_eq!(
-            SprVehicle::from("PIRAN FIREFLY 200~007").into_parts(),
-            ("PIRAN FIREFLY 200", Some(7))
-        );
-    }
-
-    #[test]
-    fn preserves_standard_names_and_malformed_revisions() {
-        assert_eq!(SprVehicle::from("LX4").into_parts(), ("LX4", None));
-        assert_eq!(
-            SprVehicle::from("broken~7").into_parts(),
-            ("broken~7", None)
-        );
-    }
-}

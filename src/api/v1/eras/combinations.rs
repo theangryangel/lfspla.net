@@ -13,9 +13,9 @@ use lfsplanet_hotlaps::models::chart::{
     Column as ChartColumn, Entity as ChartEntity, Model as ChartModel,
 };
 use sea_orm::{
-    AccessMode, ColumnTrait, ConnectionTrait, EntityTrait, FromQueryResult, IsolationLevel,
-    PaginatorTrait, QueryFilter, QueryOrder, QuerySelect, QueryTrait, TransactionTrait,
-    sea_query::Expr,
+    ColumnTrait, ConnectionTrait, EntityTrait, FromQueryResult, PaginatorTrait, QueryFilter,
+    QueryOrder, QuerySelect, QueryTrait,
+    sea_query::{Expr, ExprTrait},
 };
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
@@ -27,6 +27,12 @@ pub(crate) struct CombinationQuery {
     track: Option<String>,
     /// Exact canonical vehicle code.
     vehicle: Option<String>,
+    /// Include charts with at least this many currently ranked drivers.
+    #[param(minimum = 0)]
+    min_participants: Option<i64>,
+    /// Include charts with at most this many currently ranked drivers; zero finds unclaimed charts.
+    #[param(minimum = 0)]
+    max_participants: Option<i64>,
     /// Defaults to track. Participants counts drivers with a current valid personal best.
     #[serde(default)]
     #[param(inline)]
@@ -78,14 +84,20 @@ pub(crate) async fn list(
     Query(pagination): Query<PaginationQuery>,
 ) -> Result<Json<PaginatedResponse<Combination>>, ApiError> {
     let offset = pagination.offset()?;
-    let transaction = state
-        .database
-        .begin_with_config(
-            Some(IsolationLevel::RepeatableRead),
-            Some(AccessMode::ReadOnly),
-        )
-        .await
-        .map_err(ApiError::database)?;
+    if query.min_participants.is_some_and(|value| value < 0)
+        || query.max_participants.is_some_and(|value| value < 0)
+        || matches!((query.min_participants, query.max_participants), (Some(min), Some(max)) if min > max)
+    {
+        return Err(ApiError::new(
+            axum::http::StatusCode::BAD_REQUEST,
+            "invalid_participants",
+            "Use non-negative driver counts with minimum no greater than maximum",
+        ));
+    }
+    let participants_sql =
+        "(SELECT COUNT(*) FROM hotlap_personal_best pb WHERE pb.chart_id = chart.id)";
+
+    let transaction = state.read_transaction().await?;
     let mut select = ChartEntity::find().filter(ChartColumn::EraId.eq(era.id));
     if let Some(track) = query.track {
         select = select.filter(ChartColumn::TrackId.eq(track.to_ascii_uppercase()));
@@ -93,11 +105,13 @@ pub(crate) async fn list(
     if let Some(vehicle) = query.vehicle {
         select = select.filter(ChartColumn::VehicleId.eq(vehicle.to_ascii_uppercase()));
     }
-    let total = select
-        .clone()
-        .count(&transaction)
-        .await
-        .map_err(ApiError::database)?;
+    if let Some(minimum) = query.min_participants {
+        select = select.filter(Expr::cust(participants_sql).gte(minimum));
+    }
+    if let Some(maximum) = query.max_participants {
+        select = select.filter(Expr::cust(participants_sql).lte(maximum));
+    }
+    let total = select.clone().count(&transaction).await?;
     // The existing (chart_id, player_id) primary key makes each count an index-only
     // scan over personal bests, never replay history. PostgreSQL can defer these
     // counts until after LIMIT for catalogue sorts; popularity sorts count before
@@ -106,10 +120,7 @@ pub(crate) async fn list(
         Ordering::Asc => sea_orm::Order::Asc,
         Ordering::Desc => sea_orm::Order::Desc,
     };
-    let mut select = select.expr_as(
-        Expr::cust("(SELECT COUNT(*) FROM hotlap_personal_best pb WHERE pb.chart_id = chart.id)"),
-        "participants",
-    );
+    let mut select = select.expr_as(Expr::cust(participants_sql), "participants");
     select = match query.column {
         CombinationColumn::Track => select.order_by(ChartColumn::TrackId, order),
         CombinationColumn::Vehicle => select.order_by(ChartColumn::VehicleId, order),
@@ -121,15 +132,11 @@ pub(crate) async fn list(
         .offset(offset)
         .limit(pagination.per_page)
         .build(sea_orm::DbBackend::Postgres);
-    let rows = transaction
-        .query_all_raw(statement)
-        .await
-        .map_err(ApiError::database)?;
+    let rows = transaction.query_all_raw(statement).await?;
     let pairs = rows
         .iter()
         .map(|row| ChartModel::from_query_result(row, ""))
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(ApiError::database)?;
+        .collect::<Result<Vec<_>, _>>()?;
     let charts = Chart::load(&transaction, &era, &pairs).await?;
     let items = charts
         .into_iter()
@@ -140,13 +147,9 @@ pub(crate) async fn list(
                 participants: row.try_get("", "participants")?,
             })
         })
-        .collect::<Result<Vec<_>, sea_orm::DbErr>>()
-        .map_err(ApiError::database)?;
-    transaction.commit().await.map_err(ApiError::database)?;
-    Ok(Json(PaginatedResponse {
-        items,
-        pagination: pagination.metadata(total),
-    }))
+        .collect::<Result<Vec<_>, sea_orm::DbErr>>()?;
+    transaction.commit().await?;
+    Ok(Json(pagination.response(items, total)))
 }
 
 /// The track and vehicle a caller wants checked against one era.
@@ -206,8 +209,7 @@ pub(crate) async fn validate(
         &query.track.to_ascii_uppercase(),
         &query.vehicle.to_ascii_uppercase(),
     )
-    .await
-    .map_err(ApiError::database)?;
+    .await?;
     let Some(pair) = pair else {
         // Parse only a miss to retain the public rejection reasons.
         let reason = match rankable_pair(&query.track, &query.vehicle) {
@@ -216,15 +218,7 @@ pub(crate) async fn validate(
         };
         return Ok(Json(rejected(reason)));
     };
-    // The shared loader rejects missing catalogue metadata.
-    let chart = Chart::load(&state.database, &era, &[pair])
-        .await?
-        .pop()
-        .ok_or_else(|| {
-            ApiError::database(sea_orm::DbErr::RecordNotFound(
-                "hydrated chart missing".into(),
-            ))
-        })?;
+    let chart = Chart::load_one(&state.database, &era, &pair).await?;
     Ok(Json(CombinationCheck {
         valid: true,
         chart: Some(chart),
@@ -239,15 +233,8 @@ fn rankable_pair(track: &str, vehicle: &str) -> Result<(Track, Vehicle), Combina
         Ok(_) => return Err(CombinationRejection::OpenConfiguration),
         Err(_) => return Err(CombinationRejection::UnknownTrack),
     };
-    // Vehicle parsing is infallible - anything unrecognised becomes `Unknown` -
-    // reject that sentinel before looking up the combination.
-    let vehicle = vehicle
-        .to_ascii_uppercase()
-        .parse::<Vehicle>()
-        .expect("insim_core vehicle parsing is infallible");
-    if vehicle == Vehicle::Unknown {
-        return Err(CombinationRejection::UnknownVehicle);
-    }
+    let vehicle = crate::api::v1::parse_known_vehicle(vehicle)
+        .map_err(|_| CombinationRejection::UnknownVehicle)?;
     Ok((track, vehicle))
 }
 
@@ -354,6 +341,29 @@ WHERE hotlap.state = 'pending' AND player.lfs_username = 'second-driver';
         let Json(filtered) = load("vehicle=xrg&column=participants&order=asc").await?;
         assert_eq!(filtered.pagination.total_items, 1);
         assert_eq!(filtered.items[0].participants, 2);
+        for (search, total, expected) in [
+            ("max_participants=0", 2, 0),
+            ("min_participants=1&max_participants=1", 1, 1),
+            ("min_participants=2", 1, 2),
+        ] {
+            let Json(result) = load(search).await?;
+            assert_eq!(result.pagination.total_items, total);
+            assert!(
+                result
+                    .items
+                    .iter()
+                    .all(|item| item.participants == expected)
+            );
+        }
+        let Json(empty) = load("min_participants=3").await?;
+        assert_eq!(empty.pagination.total_items, 0);
+        for search in [
+            "min_participants=-1",
+            "max_participants=-1",
+            "min_participants=2&max_participants=1",
+        ] {
+            assert!(load(search).await.is_err());
+        }
         assert!(serde_urlencoded::from_str::<CombinationQuery>("column=invalid").is_err());
         assert!(serde_urlencoded::from_str::<CombinationQuery>("order=invalid").is_err());
         Ok(())

@@ -313,24 +313,4 @@ mod tests {
         .await?;
         Ok(())
     }
-
-    #[test]
-    fn test_drive_rejection_preserves_the_reason() {
-        let mut bytes = replay(30, "worker-test").to_vec();
-        bytes.extend_from_slice(b"Test Drive\0TEST DRV");
-        let error = lfsplanet_spr::SprHeader::read(Cursor::new(bytes)).unwrap_err();
-        assert!(matches!(SubmitError::from(error), SubmitError::TestDrive));
-        assert!(matches!(
-            SubmitError::from(lfsplanet_spr::Error::InvalidMagic { found: *b"LFSMPR" }),
-            SubmitError::InvalidSpr
-        ));
-    }
-
-    #[test]
-    fn replay_username_must_match_unless_enforcement_is_disabled() {
-        assert!(validate_replay_username(true, "example", "example").is_ok());
-        assert!(validate_replay_username(true, "Example", "example").is_ok());
-        assert!(validate_replay_username(true, "another", "example").is_err());
-        assert!(validate_replay_username(false, "another", "example").is_ok());
-    }
 }

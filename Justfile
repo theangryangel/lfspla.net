@@ -206,7 +206,7 @@ seed:
     docker compose up -d --wait postgres
     cargo run --locked -- -c planet.yaml migrate
     cargo run --locked -- -c planet.yaml vehicles sync-mods
-    cargo run --locked -- -c planet.yaml seed assets/tracks/*.yaml assets/vehicles/*.yaml assets/eras/*.yaml assets/community/*.yaml assets/badges/*.yaml --yes
+    cargo run --locked -- -c planet.yaml seed assets/tracks/*.yaml assets/vehicles/*.yaml assets/eras/*.yaml assets/community/*.yaml assets/badges/*.yaml assets/zinc/vehicles.yaml assets/zinc/tracks/*.yaml assets/zinc/combos/*.yaml --yes
 
 # Generate demo data and import community-card template previews.
 demo:
@@ -215,11 +215,22 @@ demo:
 
 # Build the backend and frontend, then deploy the site and catalogue with pyinfra.
 deploy:
-    cargo build --locked --release
+    cargo build --locked --release --bin lfsplanet
     npm --prefix frontend2 ci
     npm --prefix frontend2 run build
     uv run --directory deploy --with-requirements requirements.txt pyinfra inventory.py deploy.py
     uv run --directory deploy --with-requirements requirements.txt pyinfra inventory.py catalogue.py
+
+# Build and deploy only the static frontend (zero downtime, no service restarts).
+deploy-frontend:
+    npm --prefix frontend2 ci
+    npm --prefix frontend2 run build
+    uv run --directory deploy --with-requirements requirements.txt pyinfra inventory.py frontend.py
+
+# Build and deploy the standalone ZINC InSim server binary.
+deploy-zinc:
+    cargo build --locked --release --bin lfsplanet-zinc
+    uv run --directory deploy --with-requirements requirements.txt pyinfra inventory.py zinc.py
 
 # Deploy catalogue definitions and artwork, and synchronize Vehicle Mods.
 deploy-catalogue:

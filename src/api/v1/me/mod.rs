@@ -7,6 +7,7 @@ mod webhooks;
 use crate::api::{
     ApiError, ApiState, ErrorResponse,
     extractors::{AuthenticatedPlayer, BrowserAuthenticatedPlayer, csrf_token},
+    patch::Patch,
     v1::PlayerSummary,
 };
 use axum::{
@@ -44,6 +45,9 @@ pub(crate) struct MeResponse {
     /// Optional plain-text site notice; null hides the banner.
     #[schema(required)]
     site_notice: Option<String>,
+    /// Optional LFS join URL (e.g. `lfs://join=...`) for the ZINC server.
+    #[schema(required)]
+    zinc_join_url: Option<String>,
     /// Maximum accepted size of one uploaded SPR replay, in bytes.
     max_spr_upload_bytes: usize,
 }
@@ -52,22 +56,15 @@ pub(crate) struct MeResponse {
 #[derive(Debug, Deserialize, ToSchema)]
 pub(crate) struct UpdateMeRequest {
     /// ISO 3166-1 alpha-2 nation code, or null to leave the nation unset.
-    #[serde(default, deserialize_with = "deserialize_patch_field")]
+    #[serde(default)]
     #[schema(value_type = Option<String>)]
-    country_code: Option<Option<String>>,
+    country_code: Patch<String>,
     /// FlagCDN code. Null uses the country flag; omitted keeps the current choice.
-    #[serde(default, deserialize_with = "deserialize_patch_field")]
+    #[serde(default)]
     #[schema(value_type = Option<String>)]
-    flag_code: Option<Option<String>>,
+    flag_code: Patch<String>,
     /// Public links. Omitted preserves links; an empty object clears them.
     profile_links: Option<ProfileLinks>,
-}
-
-// Missing leaves the field unchanged; null clears it.
-fn deserialize_patch_field<'de, D: serde::Deserializer<'de>>(
-    deserializer: D,
-) -> Result<Option<Option<String>>, D::Error> {
-    Option::<String>::deserialize(deserializer).map(Some)
 }
 
 pub(super) fn router() -> OpenApiRouter<ApiState> {
@@ -121,12 +118,8 @@ pub(crate) async fn get(
         csrf_token,
         allow_test_validation: state.hotlaps.allow_test_validation,
         allow_uploads,
-        site_notice: state
-            .site_notice
-            .as_deref()
-            .map(str::trim)
-            .filter(|notice| !notice.is_empty())
-            .map(str::to_owned),
+        site_notice: non_empty(state.site_notice.as_deref()),
+        zinc_join_url: non_empty(state.zinc_join_url.as_deref()),
         max_spr_upload_bytes: state.hotlaps.max_spr_upload_bytes(),
     }))
 }
@@ -161,8 +154,7 @@ pub(crate) async fn update(
             flag_code,
             profile_links,
         )
-        .await
-        .map_err(ApiError::database)?;
+        .await?;
     tracing::info!(
         player_id = updated.id,
         country_code = updated
@@ -171,6 +163,13 @@ pub(crate) async fn update(
         "personal profile updated"
     );
     Ok(Json(updated.into()))
+}
+
+fn non_empty(value: Option<&str>) -> Option<String> {
+    value
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
 }
 
 impl UpdateMeRequest {
@@ -190,22 +189,20 @@ impl UpdateMeRequest {
         current_flag: Option<FlagCode>,
     ) -> Result<(Option<Country>, Option<FlagCode>), ApiError> {
         let country_code = match self.country_code {
-            None => current_country,
-            Some(code) => code
-                .as_deref()
-                .map(str::trim)
-                .map(|code| Country::from_alpha2(code.to_ascii_uppercase()))
-                .transpose()
-                .map_err(|_| {
+            Patch::Keep => current_country,
+            Patch::Clear => None,
+            Patch::Set(code) => Some(
+                Country::from_alpha2(code.trim().to_ascii_uppercase()).map_err(|_| {
                     ApiError::new(
                         StatusCode::BAD_REQUEST,
                         "invalid_country_code",
                         "Choose a valid country code",
                     )
                 })?,
+            ),
         };
         let flag_code = match self.flag_code {
-            Some(Some(code)) => {
+            Patch::Set(code) => {
                 let flag = FlagCode::parse(&code)
                     .filter(|flag| country_code.is_some_and(|country| country.allows_flag(*flag)))
                     .ok_or_else(|| {
@@ -217,8 +214,8 @@ impl UpdateMeRequest {
                     })?;
                 Some(flag)
             }
-            Some(None) => None,
-            None => current_flag
+            Patch::Clear => None,
+            Patch::Keep => current_flag
                 .filter(|flag| country_code.is_some_and(|country| country.allows_flag(*flag))),
         };
         Ok((country_code, flag_code))
@@ -244,7 +241,7 @@ mod tests {
                         ..Default::default()
                     },
                     site_notice: notice.map(str::to_owned),
-                    ..ApiState::for_tests(Default::default())
+                    ..ApiState::for_tests(sea_orm::DatabaseConnection::default())
                 };
                 let session = Session::new(
                     None,
@@ -257,70 +254,63 @@ mod tests {
                 assert_eq!(response.site_notice.as_deref(), expected);
                 assert!(!response.allow_uploads);
                 assert!(!response.authenticated);
-                assert!(response.csrf_token.is_empty());
+                assert_eq!(response.csrf_token, "");
                 assert!(session.is_empty().await);
             }
         }
     }
 
+    fn parse(value: serde_json::Value) -> UpdateMeRequest {
+        serde_json::from_value(value).unwrap()
+    }
+
     #[test]
-    fn links_patch_preserves_omitted_links_and_clears_empty_objects() {
+    fn profile_patch_semantics_and_flag_validation() {
         let current = ProfileLinks {
             twitch_channel: Some("driver".into()),
             ..Default::default()
         };
-        let omitted: UpdateMeRequest =
-            serde_json::from_value(json!({"country_code": "GB"})).unwrap();
-        assert_eq!(omitted.resolve_links(current.clone()).unwrap(), current);
-        let cleared: UpdateMeRequest =
-            serde_json::from_value(json!({"profile_links": {}})).unwrap();
         assert_eq!(
-            cleared.resolve_links(current.clone()).unwrap(),
+            parse(json!({"country_code": "GB"}))
+                .resolve_links(current.clone())
+                .unwrap(),
+            current
+        );
+        assert_eq!(
+            parse(json!({"profile_links": {}}))
+                .resolve_links(current.clone())
+                .unwrap(),
             ProfileLinks::default()
         );
-        let invalid: UpdateMeRequest = serde_json::from_value(
-            json!({"profile_links": {"website_url": "javascript:alert(1)"}}),
-        )
-        .unwrap();
-        assert!(invalid.resolve_links(current).is_err());
-    }
-
-    #[test]
-    fn patch_distinguishes_missing_and_null() {
-        let gb = Some(Country::from_alpha2("GB").unwrap());
-        let request: UpdateMeRequest = serde_json::from_value(json!({})).unwrap();
-        assert_eq!(
-            request.resolve(gb, FlagCode::parse("gb-sct")).unwrap(),
-            (gb, FlagCode::parse("gb-sct"))
+        assert!(
+            parse(json!({"profile_links": {"website_url": "javascript:alert(1)"}}))
+                .resolve_links(current)
+                .is_err()
         );
-        let request: UpdateMeRequest = serde_json::from_value(json!({"flag_code": null})).unwrap();
+
+        let gb = Some(Country::from_alpha2("GB").unwrap());
+        let sct = FlagCode::parse("gb-sct");
+        assert_eq!(parse(json!({})).resolve(gb, sct).unwrap(), (gb, sct));
         assert_eq!(
-            request.resolve(gb, FlagCode::parse("gb-sct")).unwrap(),
+            parse(json!({"flag_code": null})).resolve(gb, sct).unwrap(),
             (gb, None)
         );
-        let request: UpdateMeRequest =
-            serde_json::from_value(json!({"country_code": null})).unwrap();
         assert_eq!(
-            request.resolve(gb, FlagCode::parse("gb-sct")).unwrap(),
+            parse(json!({"country_code": null}))
+                .resolve(gb, sct)
+                .unwrap(),
             (None, None)
         );
-    }
 
-    #[test]
-    fn country_change_keeps_only_allowed_flags() {
-        let gb = Some(Country::from_alpha2("GB").unwrap());
+        // Changing country clears disallowed flags but keeps global ones.
         for (old_flag, expected) in [("gb-sct", None), ("un", FlagCode::parse("un"))] {
-            let request: UpdateMeRequest =
-                serde_json::from_value(json!({"country_code": "NO"})).unwrap();
-            let (country, flag) = request.resolve(gb, FlagCode::parse(old_flag)).unwrap();
-            assert_eq!(country.unwrap().alpha2, "NO");
-            assert_eq!(flag, expected);
+            let (country, flag) = parse(json!({"country_code": "NO"}))
+                .resolve(gb, FlagCode::parse(old_flag))
+                .unwrap();
+            assert_eq!((country.unwrap().alpha2, flag), ("NO", expected));
         }
-    }
 
-    #[test]
-    fn validates_flags_for_the_new_country() {
-        for value in [
+        for invalid in [
             json!({"country_code": "US", "flag_code": "gb-sct"}),
             json!({"country_code": "US", "flag_code": "eu"}),
             json!({"country_code": "GB", "flag_code": "eu"}),
@@ -328,13 +318,14 @@ mod tests {
             json!({"country_code": "GB", "flag_code": "invalid"}),
             json!({"country_code": "invalid"}),
         ] {
-            let request: UpdateMeRequest = serde_json::from_value(value).unwrap();
-            assert!(request.resolve(None, None).is_err());
+            assert!(parse(invalid).resolve(None, None).is_err());
         }
-        let request: UpdateMeRequest =
-            serde_json::from_value(json!({"country_code": "gb", "flag_code": "GB-SCT"})).unwrap();
-        let (country, flag) = request.resolve(None, None).unwrap();
-        assert_eq!(country.unwrap().alpha2, "GB");
-        assert_eq!(flag.map(FlagCode::as_str), Some("gb-sct"));
+        let (country, flag) = parse(json!({"country_code": "gb", "flag_code": "GB-SCT"}))
+            .resolve(None, None)
+            .unwrap();
+        assert_eq!(
+            (country.unwrap().alpha2, flag.map(FlagCode::as_str)),
+            ("GB", Some("gb-sct"))
+        );
     }
 }

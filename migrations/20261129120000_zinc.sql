@@ -8,9 +8,11 @@ CREATE TABLE zinc_round (
     track_id TEXT NOT NULL REFERENCES track (id),
     -- The layout loaded when the race started, if any.
     layout TEXT,
-    -- untimed, practice, laps or hours; race_length is the count for the last two.
+    -- laps or hours; race_length is the count.
     race_length_kind TEXT NOT NULL,
     race_length INTEGER,
+    -- Safety rating policy applied to this race: standard, relaxed, or suspended.
+    safety_mode TEXT NOT NULL DEFAULT 'standard' CHECK (safety_mode IN ('standard', 'relaxed', 'suspended')),
     started_at TIMESTAMPTZ NOT NULL,
     ended_at TIMESTAMPTZ NOT NULL
 );
@@ -39,10 +41,15 @@ CREATE TABLE zinc_round_entry (
     pit_stops INTEGER NOT NULL,
     -- As awarded by the rules at the time.
     points INTEGER NOT NULL,
+    -- Safety rating change for this race in hundredths (e.g. +18 = +0.18).
+    safety_delta SMALLINT NOT NULL DEFAULT 0,
+    -- Clamped safety rating after this race in hundredths (0..499 = 0.00..4.99).
+    safety_after SMALLINT NOT NULL DEFAULT 250 CHECK (safety_after BETWEEN 0 AND 499),
     PRIMARY KEY (round_id, player_id)
 );
 
 CREATE INDEX zinc_round_entry_player_id_idx ON zinc_round_entry (player_id);
+CREATE INDEX zinc_round_entry_player_round_idx ON zinc_round_entry (player_id, round_id DESC);
 CREATE INDEX zinc_round_track_id_idx ON zinc_round (track_id);
 
 -- Something that happened to a player while racing.
@@ -52,7 +59,7 @@ CREATE TABLE zinc_incident (
     player_id BIGINT NOT NULL REFERENCES player (id),
     -- The other driver, for a collision with a human.
     other_player_id BIGINT REFERENCES player (id),
-    -- yellow_flag, blue_flag, collision, object_hit, penalty or teleport_to_pits.
+    -- yellow_flag, blue_flag, blue_flag_yield, collision, object_hit, penalty or teleport_to_pits.
     kind TEXT NOT NULL,
     -- The lap in progress, from 1.
     lap INTEGER,

@@ -1,0 +1,4 @@
+kind: ZincCombo
+track: as3
+length: { laps: 3 }
+classes: [Beginner, Entry, TBO, Super Touring, GT2, GTR]

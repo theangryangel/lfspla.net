@@ -1,0 +1,9 @@
+kind: ZincTrack
+name: Kyoto Mini Oval
+track: KY1X
+layout: Mini Oval
+author: flamecz
+times:
+  - set: { at: "08:00" }
+  - set: { at: "12:00" }
+  - set: { at: "17:00" }

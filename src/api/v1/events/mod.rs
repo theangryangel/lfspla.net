@@ -7,7 +7,6 @@ use axum::{
     http::StatusCode,
 };
 use lfsplanet_race_calendar::models::event::{EventListFilters, Model as Event};
-use sea_orm::{AccessMode, IsolationLevel, TransactionTrait};
 use serde::{Deserialize, Serialize};
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 use utoipa::{IntoParams, ToSchema};
@@ -70,19 +69,14 @@ impl EventQuery {
                 "Use positive league/season IDs and RFC 3339 dates with starts_before later than starts_from",
             )
         };
-        let from = self
-            .starts_from
-            .as_deref()
-            .map(|value| OffsetDateTime::parse(value, &Rfc3339))
-            .transpose()
-            .map_err(|_| invalid())?
-            .unwrap_or(now);
-        let before = self
-            .starts_before
-            .as_deref()
-            .map(|value| OffsetDateTime::parse(value, &Rfc3339))
-            .transpose()
-            .map_err(|_| invalid())?;
+        let parse_time = |value: Option<&str>| {
+            value
+                .map(|value| OffsetDateTime::parse(value, &Rfc3339))
+                .transpose()
+                .map_err(|_| invalid())
+        };
+        let from = parse_time(self.starts_from.as_deref())?.unwrap_or(now);
+        let before = parse_time(self.starts_before.as_deref())?;
         if self.league_id.is_some_and(|id| id <= 0)
             || self.season_id.is_some_and(|id| id <= 0)
             || before.is_some_and(|before| before <= from)
@@ -114,17 +108,8 @@ pub(crate) async fn list_events(
 ) -> Result<Json<PaginatedResponse<EventSummary>>, ApiError> {
     let offset = pagination.offset()?;
     let filter = query.filter(OffsetDateTime::now_utc())?;
-    let transaction = state
-        .database
-        .begin_with_config(
-            Some(IsolationLevel::RepeatableRead),
-            Some(AccessMode::ReadOnly),
-        )
-        .await
-        .map_err(ApiError::database)?;
-    let (items, total) = Event::list(&transaction, &filter, offset, pagination.per_page)
-        .await
-        .map_err(ApiError::database)?;
+    let transaction = state.read_transaction().await?;
+    let (items, total) = Event::list(&transaction, &filter, offset, pagination.per_page).await?;
     let images = super::attachments::load(
         &transaction,
         items
@@ -132,7 +117,7 @@ pub(crate) async fn list_events(
             .filter_map(|row| row.league_image_attachment_id),
     )
     .await?;
-    transaction.commit().await.map_err(ApiError::database)?;
+    transaction.commit().await?;
     let items = items
         .into_iter()
         .map(|row| {
@@ -162,10 +147,7 @@ pub(crate) async fn list_events(
             })
         })
         .collect::<Result<Vec<_>, ApiError>>()?;
-    Ok(Json(PaginatedResponse {
-        items,
-        pagination: pagination.metadata(total),
-    }))
+    Ok(Json(pagination.response(items, total)))
 }
 
 #[cfg(test)]

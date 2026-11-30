@@ -13,6 +13,14 @@ export interface StatsResponse {
   spotlight_uploads: number;
   /** Ordered, eligible homepage cards. Unsupported selections are omitted. */
   spotlights: LfsplanetApi.SpotlightResponse[];
+  /** Active teams; disbanded teams are not counted. */
+  teams: number;
   /** All hotlaps whose validation state is valid. */
   validated_hotlaps: number;
+  /** Total ZINC points distributed across all drivers. */
+  zinc_points: number;
+  /** Distinct drivers who have raced in ZINC. */
+  zinc_racers: number;
+  /** ZINC races with results. */
+  zinc_races: number;
 }

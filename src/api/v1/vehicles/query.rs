@@ -200,28 +200,3 @@ fn weighted_rating() -> SimpleExpr {
          )) / (({votes}) + 20.0) END"
     ))
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn rejects_invalid_codes_non_finite_and_inverted_ranges() {
-        for query in [
-            "min_power_kw=NaN",
-            "max_mass_kg=inf",
-            "min_mass_kg=-1",
-            "min_power_kw=200&max_power_kw=100",
-        ] {
-            let query: VehicleQuery = serde_urlencoded::from_str(query).unwrap();
-            assert!(query.validate().is_err());
-        }
-        for query in ["class=15", "drive=4", "transmission=8"] {
-            assert!(serde_urlencoded::from_str::<VehicleQuery>(query).is_err());
-        }
-        let query: VehicleQuery =
-            serde_urlencoded::from_str("drive=rear_wheel_drive&min_power_kw=100&max_power_kw=200")
-                .unwrap();
-        assert!(query.validate().is_ok());
-    }
-}

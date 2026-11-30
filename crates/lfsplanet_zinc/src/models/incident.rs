@@ -34,6 +34,9 @@ pub enum IncidentKind {
     /// They were shown a blue flag.
     #[sea_orm(string_value = "blue_flag")]
     BlueFlag,
+    /// They cleanly yielded to a lapping car after being shown a blue flag.
+    #[sea_orm(string_value = "blue_flag_yield")]
+    BlueFlagYield,
     /// Contact with another car, whoever's fault.
     #[sea_orm(string_value = "collision")]
     Collision,

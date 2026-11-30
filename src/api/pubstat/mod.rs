@@ -16,7 +16,6 @@ use crate::api::{
 use axum::{Router, extract::State, response::Response, routing::get};
 use error::Error;
 use response::respond;
-use version::PubstatVersionExt;
 
 pub(super) fn router() -> Router<ApiState> {
     Router::new()
@@ -43,17 +42,17 @@ async fn dispatch(
         Action::Hotlaps(query) => respond(
             format,
             compression,
-            &version.hl(&state.database, &era, query).await?,
+            &hl::get(version, &state.database, &era, query).await?,
         ),
         Action::Chart(query) => respond(
             format,
             compression,
-            &version.ch(&state.database, &era, query).await?,
+            &ch::get(version, &state.database, &era, query).await?,
         ),
         Action::WorldRecords(query) => respond(
             format,
             compression,
-            &version.wr(&state.database, &era, query).await?,
+            &wr::get(version, &state.database, &era, query).await?,
         ),
         action => Err(action.rejection()),
     }

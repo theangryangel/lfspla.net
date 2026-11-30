@@ -5,10 +5,10 @@ import {
   type MeResponse,
   type PlayerSummary,
 } from "#lib/api.js";
-import { getContext, setContext } from "svelte";
+import { createContext } from "svelte";
 import { refreshAll } from "$app/navigation";
 
-const KEY = Symbol("lfsplanet.session");
+const [getSession, setSessionContext] = createContext<Session>();
 
 /**
  * Current player and frontend policy reported by `GET /api/v1/me`.
@@ -104,9 +104,9 @@ export class Session {
 
 /** Publishes the session loaded by the root layout to the rest of the tree. */
 export function setSession(me: () => MeResponse, api: ApiClient) {
-  return setContext(KEY, new Session(me, api));
+  return setSessionContext(new Session(me, api));
 }
 
 export function useSession() {
-  return getContext<Session>(KEY);
+  return getSession();
 }

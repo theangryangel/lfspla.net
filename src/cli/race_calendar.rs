@@ -1,11 +1,9 @@
 //! Operator commands owned by the race calendar crate.
 
-use crate::{cli::Args, settings::Settings};
+use crate::cli::Args;
 use anyhow::bail;
 use clap::Subcommand;
-use lfsplanet_core::db;
 use lfsplanet_race_calendar::services::sync_events;
-use sea_orm::DatabaseConnection;
 
 /// Race calendar operation.
 #[derive(Clone, Debug, Eq, PartialEq, Subcommand)]
@@ -33,34 +31,18 @@ pub(crate) async fn run(args: &Args, action: &RaceCalendarCommand) -> anyhow::Re
     } = action;
     if *source_only {
         let report = sync_events::preview(*league).await?;
-        println!("{}", serde_json::to_string_pretty(&report)?);
-        if !report.failures.is_empty() {
-            bail!(
-                "event preview had {} failure(s); see JSON report",
-                report.failures.len()
-            );
-        }
-        return Ok(());
+        finish("preview", &report, report.failures.len())
+    } else {
+        let (settings, database) = super::connect(args).await?;
+        let report = sync_events::sync(&database, *league, *dry_run, &settings.storage).await?;
+        finish("sync", &report, report.failures.len())
     }
-    let settings = Settings::load(&args.config)?;
-    let database = db::connect(&settings.database, 2).await?;
-    sync(&settings, &database, *league, *dry_run).await
 }
 
-/// Imports event advertisements.
-pub(crate) async fn sync(
-    settings: &Settings,
-    database: &DatabaseConnection,
-    league: Option<u64>,
-    dry_run: bool,
-) -> anyhow::Result<()> {
-    let report = sync_events::sync(database, league, dry_run, &settings.storage).await?;
-    println!("{}", serde_json::to_string_pretty(&report)?);
-    if !report.failures.is_empty() {
-        bail!(
-            "event sync had {} failure(s); see JSON report",
-            report.failures.len()
-        );
+fn finish(label: &str, report: &impl serde::Serialize, failures: usize) -> anyhow::Result<()> {
+    println!("{}", serde_json::to_string_pretty(report)?);
+    if failures > 0 {
+        bail!("event {label} had {failures} failure(s); see JSON report");
     }
     Ok(())
 }

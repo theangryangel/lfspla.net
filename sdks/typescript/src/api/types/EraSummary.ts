@@ -6,6 +6,7 @@ import * as LfsplanetApi from "../index.js";
  * An era and the rankings it offers.
  */
 export interface EraSummary {
+  description?: (string | null) | undefined;
   id: LfsplanetApi.EraSlug;
   open: boolean;
   rankings: LfsplanetApi.RankingSummary[];

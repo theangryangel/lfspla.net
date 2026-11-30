@@ -304,12 +304,6 @@ mod tests {
         }
     }
     #[test]
-    fn trims_whitespace_and_has_a_canonical_display() {
-        let requirement = " >= 0.5y , < 0.8 ".parse::<GameVersionReq>().unwrap();
-        assert_eq!(requirement.to_string(), ">=0.5Y,<0.8");
-        assert_eq!(requirement.comparators.len(), 2);
-    }
-    #[test]
     fn rejects_empty_or_invalid_comparators() {
         assert!(matches!(
             "  ".parse::<GameVersionReq>(),

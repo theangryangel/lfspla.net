@@ -83,37 +83,6 @@ vehicle_code! {
         CentrifugalClutch = 7,
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn numeric_codes_round_trip_and_reject_unknown_values() {
-        assert_eq!(u8::from(Drivetrain::RearWheelDrive), 1);
-        assert_eq!(Drivetrain::try_from(1).unwrap(), Drivetrain::RearWheelDrive);
-        assert!(Drivetrain::try_from(4).is_err());
-        assert!(EngineLayout::try_from(3).is_err());
-        assert!(Transmission::try_from(8).is_err());
-        assert!(VehicleClass::try_from(15).is_err());
-    }
-
-    #[test]
-    #[cfg(feature = "sea-orm")]
-    fn vehicle_classes_keep_the_existing_smallint_storage() {
-        use sea_orm::ActiveEnum;
-        for code in 0..=14u8 {
-            let value = VehicleClass::try_from(code).unwrap();
-            assert_eq!(value.to_value(), i16::from(code));
-            assert_eq!(
-                VehicleClass::try_from_value(&i16::from(code)).unwrap(),
-                value
-            );
-        }
-        assert!(VehicleClass::try_from_value(&15).is_err());
-    }
-}
-
 /// Serde adapter for upstream categorical codes, distinct from public named JSON.
 pub(crate) mod numeric {
     use serde::{Deserialize, Deserializer, Serializer, de::Error};

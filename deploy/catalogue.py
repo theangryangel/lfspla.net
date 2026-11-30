@@ -43,6 +43,7 @@ for directory, source in (
     ("vehicles", host.data.vehicles_source),
     ("community", host.data.community_source),
     ("badges", host.data.badges_source),
+    ("zinc", host.data.zinc_source),
 ):
     files.directory(
         name=f"Ensure the {directory} catalogue directory exists",
@@ -95,10 +96,12 @@ server.shell(
 )
 
 server.shell(
-    name="Seed locations, tracks, standard vehicles, community cards and badges",
+    name="Seed locations, tracks, standard vehicles, community cards, badges and ZINC catalogue",
     commands=[
         f"{app_root}/lfsplanet --config {config_dir}/config.yaml seed "
-        f"{config_dir}/tracks/*.yaml {config_dir}/vehicles/*.yaml {config_dir}/community/*.yaml {config_dir}/badges/*.yaml"
+        f"{config_dir}/tracks/*.yaml {config_dir}/vehicles/*.yaml "
+        f"{config_dir}/community/*.yaml {config_dir}/badges/*.yaml "
+        f"{config_dir}/zinc/vehicles.yaml {config_dir}/zinc/tracks/*.yaml {config_dir}/zinc/combos/*.yaml"
     ],
     _sudo_user=app_user,
     _env=storage_environment,

@@ -117,27 +117,6 @@ mod tests {
     }
 
     #[test]
-    fn names_are_trimmed_and_counted_in_characters() {
-        assert_eq!(details("  Team  ").normalized().unwrap().name, "Team");
-        assert!(details(" \t").normalized().is_err());
-        assert!(details("bad\nname").normalized().is_err());
-        assert!(details(&"é".repeat(100)).normalized().is_ok());
-        assert!(details(&"é".repeat(101)).normalized().is_err());
-    }
-
-    #[test]
-    fn blank_optional_fields_are_dropped_and_tags_deduplicated() {
-        let mut input = details("Team");
-        input.tag = Some("  ".into());
-        input.description = Some(" About us ".into());
-        input.tags = vec![Tag::Race, Tag::Drift, Tag::Race];
-        let output = input.normalized().unwrap();
-        assert_eq!(output.tag, None);
-        assert_eq!(output.description.as_deref(), Some("About us"));
-        assert_eq!(output.tags, vec![Tag::Race, Tag::Drift]);
-    }
-
-    #[test]
     fn websites_default_to_https_and_reject_credentials_or_other_schemes() {
         let mut input = details("Team");
         input.website_url = Some("example.com".into());

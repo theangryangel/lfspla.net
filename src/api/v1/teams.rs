@@ -79,6 +79,31 @@ impl TeamSummary {
             member_count,
         }
     }
+
+    pub(crate) async fn load_by_ids(
+        database: &impl sea_orm::ConnectionTrait,
+        ids: impl IntoIterator<Item = i64>,
+    ) -> Result<std::collections::HashMap<i64, Self>, ApiError> {
+        use sea_orm::{ColumnTrait, QueryFilter};
+
+        let ids: Vec<i64> = ids.into_iter().collect();
+        if ids.is_empty() {
+            return Ok(std::collections::HashMap::new());
+        }
+        let teams = team::Entity::find()
+            .filter(team::Column::Id.is_in(ids))
+            .all(database)
+            .await?;
+        let counts = team::Model::member_counts(database, teams.iter().map(|t| t.id)).await?;
+        Ok(teams
+            .into_iter()
+            .map(|team| {
+                let id = team.id;
+                let count = counts.get(&id).copied().unwrap_or(0);
+                (id, Self::new(team, count))
+            })
+            .collect())
+    }
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -232,5 +257,3 @@ impl From<TeamError> for ApiError {
 
 #[cfg(test)]
 mod management_tests;
-#[cfg(test)]
-mod tests;

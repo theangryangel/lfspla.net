@@ -1,13 +1,21 @@
 <script lang="ts">
-	import ArrowRight from '@lucide/svelte/icons/arrow-right';
 	import DateTime from '#lib/components/app/DateTime.svelte';
 	import type { EventSummary } from '#lib/api.js';
-	import { Button } from '#lib/components/ui/button/index.js';
 	import Panel from './Panel.svelte';
+	import { Button } from '#lib/components/ui/button/index.js';
+	import ArrowRightIcon from '@lucide/svelte/icons/arrow-right';
 	import Thumbnail from './Thumbnail.svelte';
 	import Empty from './Empty.svelte';
 
-	let { events }: { events: EventSummary[] | null } = $props();
+	let {
+		events,
+		showEmpty = false,
+		laterEvents = false,
+	}: {
+		events: EventSummary[] | null;
+		showEmpty?: boolean;
+		laterEvents?: boolean;
+	} = $props();
 	const days = $derived.by(() => {
 		const groups = new Map<string, EventSummary[]>();
 		for (const event of events ?? []) {
@@ -20,12 +28,22 @@
 	});
 </script>
 
-{#if events === null || events.length}
-	<Panel title="Racing this week" appearance="data" surface={false} flush>
+{#if events === null || events.length || showEmpty}
+	<Panel
+		title="Online racing this week"
+		description={laterEvents
+			? 'Nothing scheduled in the next seven days. Coming up next:'
+			: 'Upcoming community events over the next seven days.'}
+		appearance="data"
+		surface={false}
+		flush
+	>
 		{#if events === null}
 			<Empty title="Events couldn’t be loaded">
 				<p>Please try again later.</p>
 			</Empty>
+		{:else if events.length === 0}
+			<Empty title="No upcoming events scheduled" />
 		{:else}
 			<ul class="racing-data text-sm">
 				{#each days as day (day.key)}
@@ -70,9 +88,9 @@
 				{/each}
 			</ul>
 		{/if}
-		<div class="flex justify-end pt-2">
+		<div class="flex justify-end">
 			<Button variant="link" href="/events">
-				All events <ArrowRight class="size-4" aria-hidden="true" />
+				View calendar <ArrowRightIcon class="size-3.5" aria-hidden="true" />
 			</Button>
 		</div>
 	</Panel>

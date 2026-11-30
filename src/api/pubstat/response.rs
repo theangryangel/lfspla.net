@@ -37,24 +37,18 @@ pub(crate) fn respond(
         Compression::None => bytes,
         Compression::Gzip => {
             let mut encoder = GzEncoder::new(Vec::new(), flate2::Compression::default());
-            encoder
-                .write_all(&bytes)
-                .map_err(|error| Error::internal(&error))?;
-            encoder.finish().map_err(|error| Error::internal(&error))?
+            encoder.write_all(&bytes).map_err(|e| Error::internal(&e))?;
+            encoder.finish().map_err(|e| Error::internal(&e))?
         }
         Compression::Zlib => {
             let mut encoder = ZlibEncoder::new(Vec::new(), flate2::Compression::default());
-            encoder
-                .write_all(&bytes)
-                .map_err(|error| Error::internal(&error))?;
-            encoder.finish().map_err(|error| Error::internal(&error))?
+            encoder.write_all(&bytes).map_err(|e| Error::internal(&e))?;
+            encoder.finish().map_err(|e| Error::internal(&e))?
         }
         Compression::Deflate => {
             let mut encoder = DeflateEncoder::new(Vec::new(), flate2::Compression::default());
-            encoder
-                .write_all(&bytes)
-                .map_err(|error| Error::internal(&error))?;
-            encoder.finish().map_err(|error| Error::internal(&error))?
+            encoder.write_all(&bytes).map_err(|e| Error::internal(&e))?;
+            encoder.finish().map_err(|e| Error::internal(&e))?
         }
     };
 

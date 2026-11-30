@@ -109,6 +109,152 @@ export class ZincClient {
   }
 
   /**
+   * @param {ZincClient.RequestOptions} requestOptions - Request-specific configuration.
+   *
+   * @example
+   *     await client.zinc.listZincCombos()
+   */
+  public listZincCombos(
+    requestOptions?: ZincClient.RequestOptions,
+  ): core.HttpResponsePromise<LfsplanetApi.ListResponseZincCombo> {
+    return core.HttpResponsePromise.fromPromise(
+      this.__listZincCombos(requestOptions),
+    );
+  }
+
+  private async __listZincCombos(
+    requestOptions?: ZincClient.RequestOptions,
+  ): Promise<core.WithRawResponse<LfsplanetApi.ListResponseZincCombo>> {
+    let _headers: core.Fetcher.Args["headers"] = mergeHeaders(
+      this._options?.headers,
+      requestOptions?.headers,
+    );
+    const _response = await core.fetcher({
+      url: core.url.join(
+        (await core.Supplier.get(this._options.baseUrl)) ??
+          (await core.Supplier.get(this._options.environment)),
+        "api/v1/zinc/combos",
+      ),
+      method: "GET",
+      headers: _headers,
+      queryString: core.url
+        .queryBuilder()
+        .mergeAdditional(requestOptions?.queryParams)
+        .build(),
+      timeoutMs:
+        (requestOptions?.timeoutInSeconds ??
+          this._options?.timeoutInSeconds ??
+          60) * 1000,
+      maxRetries: requestOptions?.maxRetries ?? this._options?.maxRetries,
+      abortSignal: requestOptions?.abortSignal,
+      fetchFn: this._options?.fetch,
+      logging: this._options.logging,
+    });
+    if (_response.ok) {
+      return {
+        data: _response.body as LfsplanetApi.ListResponseZincCombo,
+        rawResponse: _response.rawResponse,
+      };
+    }
+
+    if (_response.error.reason === "status-code") {
+      throw new errors.LfsplanetApiError({
+        statusCode: _response.error.statusCode,
+        body: _response.error.body,
+        rawResponse: _response.rawResponse,
+      });
+    }
+
+    return handleNonStatusCodeError(
+      _response.error,
+      _response.rawResponse,
+      "GET",
+      "/api/v1/zinc/combos",
+    );
+  }
+
+  /**
+   * @param {LfsplanetApi.GetZincComboRequest} request
+   * @param {ZincClient.RequestOptions} requestOptions - Request-specific configuration.
+   *
+   * @throws {@link LfsplanetApi.NotFoundError}
+   *
+   * @example
+   *     await client.zinc.getZincCombo({
+   *         id: "id"
+   *     })
+   */
+  public getZincCombo(
+    request: LfsplanetApi.GetZincComboRequest,
+    requestOptions?: ZincClient.RequestOptions,
+  ): core.HttpResponsePromise<LfsplanetApi.ZincComboResponse> {
+    return core.HttpResponsePromise.fromPromise(
+      this.__getZincCombo(request, requestOptions),
+    );
+  }
+
+  private async __getZincCombo(
+    request: LfsplanetApi.GetZincComboRequest,
+    requestOptions?: ZincClient.RequestOptions,
+  ): Promise<core.WithRawResponse<LfsplanetApi.ZincComboResponse>> {
+    const { id } = request;
+    let _headers: core.Fetcher.Args["headers"] = mergeHeaders(
+      this._options?.headers,
+      requestOptions?.headers,
+    );
+    const _response = await core.fetcher({
+      url: core.url.join(
+        (await core.Supplier.get(this._options.baseUrl)) ??
+          (await core.Supplier.get(this._options.environment)),
+        `api/v1/zinc/combos/${core.url.encodePathParam(id)}`,
+      ),
+      method: "GET",
+      headers: _headers,
+      queryString: core.url
+        .queryBuilder()
+        .mergeAdditional(requestOptions?.queryParams)
+        .build(),
+      timeoutMs:
+        (requestOptions?.timeoutInSeconds ??
+          this._options?.timeoutInSeconds ??
+          60) * 1000,
+      maxRetries: requestOptions?.maxRetries ?? this._options?.maxRetries,
+      abortSignal: requestOptions?.abortSignal,
+      fetchFn: this._options?.fetch,
+      logging: this._options.logging,
+    });
+    if (_response.ok) {
+      return {
+        data: _response.body as LfsplanetApi.ZincComboResponse,
+        rawResponse: _response.rawResponse,
+      };
+    }
+
+    if (_response.error.reason === "status-code") {
+      switch (_response.error.statusCode) {
+        case 404:
+          throw new LfsplanetApi.NotFoundError(
+            _response.error.body as LfsplanetApi.ErrorResponse,
+            _response.rawResponse,
+          );
+        default:
+          throw new errors.LfsplanetApiError({
+            statusCode: _response.error.statusCode,
+            body: _response.error.body,
+            rawResponse: _response.rawResponse,
+          });
+      }
+    }
+
+    return handleNonStatusCodeError(
+      _response.error,
+      _response.rawResponse,
+      "GET",
+      "/api/v1/zinc/combos/{id}",
+    );
+  }
+
+  /**
    * @param {LfsplanetApi.ListZincFastestLapsRequest} request
    * @param {ZincClient.RequestOptions} requestOptions - Request-specific configuration.
    *
@@ -441,6 +587,243 @@ export class ZincClient {
       _response.rawResponse,
       "GET",
       "/api/v1/zinc/standings",
+    );
+  }
+
+  /**
+   * @param {LfsplanetApi.ListZincNationStandingsRequest} request
+   * @param {ZincClient.RequestOptions} requestOptions - Request-specific configuration.
+   *
+   * @throws {@link LfsplanetApi.BadRequestError}
+   *
+   * @example
+   *     await client.zinc.listZincNationStandings()
+   */
+  public listZincNationStandings(
+    request: LfsplanetApi.ListZincNationStandingsRequest = {},
+    requestOptions?: ZincClient.RequestOptions,
+  ): core.HttpResponsePromise<LfsplanetApi.PaginatedResponseZincNationStanding> {
+    return core.HttpResponsePromise.fromPromise(
+      this.__listZincNationStandings(request, requestOptions),
+    );
+  }
+
+  private async __listZincNationStandings(
+    request: LfsplanetApi.ListZincNationStandingsRequest = {},
+    requestOptions?: ZincClient.RequestOptions,
+  ): Promise<
+    core.WithRawResponse<LfsplanetApi.PaginatedResponseZincNationStanding>
+  > {
+    const { page, per_page: perPage } = request;
+    const _queryParams: Record<string, unknown> = {
+      page,
+      per_page: perPage,
+    };
+    let _headers: core.Fetcher.Args["headers"] = mergeHeaders(
+      this._options?.headers,
+      requestOptions?.headers,
+    );
+    const _response = await core.fetcher({
+      url: core.url.join(
+        (await core.Supplier.get(this._options.baseUrl)) ??
+          (await core.Supplier.get(this._options.environment)),
+        "api/v1/zinc/standings/nations",
+      ),
+      method: "GET",
+      headers: _headers,
+      queryString: core.url
+        .queryBuilder()
+        .addMany(_queryParams)
+        .mergeAdditional(requestOptions?.queryParams)
+        .build(),
+      timeoutMs:
+        (requestOptions?.timeoutInSeconds ??
+          this._options?.timeoutInSeconds ??
+          60) * 1000,
+      maxRetries: requestOptions?.maxRetries ?? this._options?.maxRetries,
+      abortSignal: requestOptions?.abortSignal,
+      fetchFn: this._options?.fetch,
+      logging: this._options.logging,
+    });
+    if (_response.ok) {
+      return {
+        data: _response.body as LfsplanetApi.PaginatedResponseZincNationStanding,
+        rawResponse: _response.rawResponse,
+      };
+    }
+
+    if (_response.error.reason === "status-code") {
+      switch (_response.error.statusCode) {
+        case 400:
+          throw new LfsplanetApi.BadRequestError(
+            _response.error.body as LfsplanetApi.ErrorResponse,
+            _response.rawResponse,
+          );
+        default:
+          throw new errors.LfsplanetApiError({
+            statusCode: _response.error.statusCode,
+            body: _response.error.body,
+            rawResponse: _response.rawResponse,
+          });
+      }
+    }
+
+    return handleNonStatusCodeError(
+      _response.error,
+      _response.rawResponse,
+      "GET",
+      "/api/v1/zinc/standings/nations",
+    );
+  }
+
+  /**
+   * @param {LfsplanetApi.ListZincTeamStandingsRequest} request
+   * @param {ZincClient.RequestOptions} requestOptions - Request-specific configuration.
+   *
+   * @throws {@link LfsplanetApi.BadRequestError}
+   *
+   * @example
+   *     await client.zinc.listZincTeamStandings()
+   */
+  public listZincTeamStandings(
+    request: LfsplanetApi.ListZincTeamStandingsRequest = {},
+    requestOptions?: ZincClient.RequestOptions,
+  ): core.HttpResponsePromise<LfsplanetApi.PaginatedResponseZincTeamStanding> {
+    return core.HttpResponsePromise.fromPromise(
+      this.__listZincTeamStandings(request, requestOptions),
+    );
+  }
+
+  private async __listZincTeamStandings(
+    request: LfsplanetApi.ListZincTeamStandingsRequest = {},
+    requestOptions?: ZincClient.RequestOptions,
+  ): Promise<
+    core.WithRawResponse<LfsplanetApi.PaginatedResponseZincTeamStanding>
+  > {
+    const { page, per_page: perPage } = request;
+    const _queryParams: Record<string, unknown> = {
+      page,
+      per_page: perPage,
+    };
+    let _headers: core.Fetcher.Args["headers"] = mergeHeaders(
+      this._options?.headers,
+      requestOptions?.headers,
+    );
+    const _response = await core.fetcher({
+      url: core.url.join(
+        (await core.Supplier.get(this._options.baseUrl)) ??
+          (await core.Supplier.get(this._options.environment)),
+        "api/v1/zinc/standings/teams",
+      ),
+      method: "GET",
+      headers: _headers,
+      queryString: core.url
+        .queryBuilder()
+        .addMany(_queryParams)
+        .mergeAdditional(requestOptions?.queryParams)
+        .build(),
+      timeoutMs:
+        (requestOptions?.timeoutInSeconds ??
+          this._options?.timeoutInSeconds ??
+          60) * 1000,
+      maxRetries: requestOptions?.maxRetries ?? this._options?.maxRetries,
+      abortSignal: requestOptions?.abortSignal,
+      fetchFn: this._options?.fetch,
+      logging: this._options.logging,
+    });
+    if (_response.ok) {
+      return {
+        data: _response.body as LfsplanetApi.PaginatedResponseZincTeamStanding,
+        rawResponse: _response.rawResponse,
+      };
+    }
+
+    if (_response.error.reason === "status-code") {
+      switch (_response.error.statusCode) {
+        case 400:
+          throw new LfsplanetApi.BadRequestError(
+            _response.error.body as LfsplanetApi.ErrorResponse,
+            _response.rawResponse,
+          );
+        default:
+          throw new errors.LfsplanetApiError({
+            statusCode: _response.error.statusCode,
+            body: _response.error.body,
+            rawResponse: _response.rawResponse,
+          });
+      }
+    }
+
+    return handleNonStatusCodeError(
+      _response.error,
+      _response.rawResponse,
+      "GET",
+      "/api/v1/zinc/standings/teams",
+    );
+  }
+
+  /**
+   * @param {ZincClient.RequestOptions} requestOptions - Request-specific configuration.
+   *
+   * @example
+   *     await client.zinc.listZincVehicles()
+   */
+  public listZincVehicles(
+    requestOptions?: ZincClient.RequestOptions,
+  ): core.HttpResponsePromise<LfsplanetApi.ListResponseZincVehicleClass> {
+    return core.HttpResponsePromise.fromPromise(
+      this.__listZincVehicles(requestOptions),
+    );
+  }
+
+  private async __listZincVehicles(
+    requestOptions?: ZincClient.RequestOptions,
+  ): Promise<core.WithRawResponse<LfsplanetApi.ListResponseZincVehicleClass>> {
+    let _headers: core.Fetcher.Args["headers"] = mergeHeaders(
+      this._options?.headers,
+      requestOptions?.headers,
+    );
+    const _response = await core.fetcher({
+      url: core.url.join(
+        (await core.Supplier.get(this._options.baseUrl)) ??
+          (await core.Supplier.get(this._options.environment)),
+        "api/v1/zinc/vehicles",
+      ),
+      method: "GET",
+      headers: _headers,
+      queryString: core.url
+        .queryBuilder()
+        .mergeAdditional(requestOptions?.queryParams)
+        .build(),
+      timeoutMs:
+        (requestOptions?.timeoutInSeconds ??
+          this._options?.timeoutInSeconds ??
+          60) * 1000,
+      maxRetries: requestOptions?.maxRetries ?? this._options?.maxRetries,
+      abortSignal: requestOptions?.abortSignal,
+      fetchFn: this._options?.fetch,
+      logging: this._options.logging,
+    });
+    if (_response.ok) {
+      return {
+        data: _response.body as LfsplanetApi.ListResponseZincVehicleClass,
+        rawResponse: _response.rawResponse,
+      };
+    }
+
+    if (_response.error.reason === "status-code") {
+      throw new errors.LfsplanetApiError({
+        statusCode: _response.error.statusCode,
+        body: _response.error.body,
+        rawResponse: _response.rawResponse,
+      });
+    }
+
+    return handleNonStatusCodeError(
+      _response.error,
+      _response.rawResponse,
+      "GET",
+      "/api/v1/zinc/vehicles",
     );
   }
 }

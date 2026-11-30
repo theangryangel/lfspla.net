@@ -1,6 +1,5 @@
 import { createApi } from "#lib/api.js";
 
-import type { Crumb } from "#lib/breadcrumbs.js";
 import type { LayoutLoad } from "./$types";
 
 // Single-page app: no server rendering, no prerendering. The Rust backend serves
@@ -21,6 +20,5 @@ export const load: LayoutLoad = async ({ fetch }) => {
     api.eras.listEras().then((response) => response.items),
   ]);
 
-  const breadcrumbs: Crumb[] = [];
-  return { me, eras, breadcrumbs };
+  return { me, eras };
 };

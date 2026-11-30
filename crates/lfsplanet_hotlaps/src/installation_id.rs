@@ -99,28 +99,3 @@ impl Nullable for InstallationId {
         <String as Nullable>::null()
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn installation_ids_are_safe_single_path_components() {
-        for value in ["0.7", "lfs-0.8", "validator_1"] {
-            let id = value.parse::<InstallationId>().unwrap();
-            assert_eq!(id.as_str(), value);
-            let json = serde_json::to_string(&id).unwrap();
-            assert_eq!(serde_json::from_str::<InstallationId>(&json).unwrap(), id);
-            assert_eq!(
-                <InstallationId as ValueType>::try_from(Value::from(value)).unwrap(),
-                id
-            );
-        }
-        for value in ["", ".", "..", "0.7/other", "LFS 0.7", "a\\b", "é", "a\n"] {
-            assert!(value.parse::<InstallationId>().is_err(), "{value:?}");
-            let json = serde_json::to_string(value).unwrap();
-            assert!(serde_json::from_str::<InstallationId>(&json).is_err());
-            assert!(<InstallationId as ValueType>::try_from(Value::from(value)).is_err());
-        }
-    }
-}

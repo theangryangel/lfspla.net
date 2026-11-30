@@ -1,8 +1,6 @@
 <script lang="ts">
 	import ComparisonForm from '#lib/components/app/ComparisonForm.svelte';
-	import PageHeading from '#lib/components/app/PageHeading.svelte';
 	import PageIdentity from '#lib/components/app/PageIdentity.svelte';
-	import CornerRibbon from '#lib/components/app/CornerRibbon.svelte';
 	import TableFrame from '#lib/components/app/TableFrame.svelte';
 	import * as Table from '#lib/components/ui/table/index.js';
 	import Empty from '#lib/components/app/Empty.svelte';
@@ -61,11 +59,11 @@
 
 <main id="main" class="w-full min-w-0 flex-1">
 	<PageIdentity label="Driver comparison identity">
-		{#snippet overlay()}<CornerRibbon />{/snippet}
-		<div class="py-2">
-			<PageHeading title="Compare drivers"
-				>Compare personal bests across an era, track or vehicle.</PageHeading
-			>
+		<div class="space-y-2 py-2">
+			<h1 class="racing-page-title">Compare drivers</h1>
+			<p class="text-sm text-muted-foreground">
+				Compare personal bests across an era, track or vehicle.
+			</p>
 		</div>
 	</PageIdentity>
 	<div class="mx-auto w-full max-w-screen-2xl space-y-6 p-4 md:p-6">
@@ -95,16 +93,17 @@
 							<a
 								class="min-w-0 break-words font-semibold hover:underline"
 								href="/drivers/{encodeURIComponent(side.player.lfs_username)}"
-								>{side.player.display_name}</a
 							>
+								{side.player.display_name}
+							</a>
 						</div>
 						<p class="mt-1 break-words text-sm text-muted-foreground">
 							{side.player.lfs_username}
 						</p>
 						<p class="mt-3 flex items-baseline gap-2">
-							<span class="text-3xl font-bold tabular-nums"
-								>{side.wins.toLocaleString()}</span
-							><span class="text-sm text-muted-foreground">wins</span>
+							<span class="text-3xl font-bold tabular-nums">
+								{side.wins.toLocaleString()}
+							</span><span class="text-sm text-muted-foreground">wins</span>
 						</p>
 					</div>
 				{/each}
@@ -113,9 +112,9 @@
 				>
 					<h2 class="racing-section-title">Head to head</h2>
 					<p class="mt-2 text-sm text-muted-foreground">
-						<span class="font-semibold tabular-nums text-foreground"
-							>{shared.length.toLocaleString()}</span
-						> shared charts
+						<span class="font-semibold tabular-nums text-foreground">
+							{shared.length.toLocaleString()}
+						</span> shared charts
 					</p>
 					<p class="mt-1 text-sm text-muted-foreground">
 						{(shared.length - leftWins - rightWins).toLocaleString()} ties
@@ -129,19 +128,19 @@
 					</h2>
 					<TableFrame appearance="data">
 						<Table.Root
-							class="min-w-[32rem] [&_th:first-child]:pl-4 [&_td:first-child]:pl-4 [&_th:last-child]:pr-4 [&_td:last-child]:pr-4"
+							class="min-w-[32rem]"
 						>
-							<Table.Caption class="px-4 py-3 text-left"
-								>Current personal bests. Differences compare laps on the same
-								chart; unopposed laps do not count as wins.</Table.Caption
-							>
-							<Table.Header
-								><Table.Row
-									><Table.Head class="pl-4">Track / Vehicle</Table.Head>
+							<Table.Caption class="px-4 py-3 text-left">
+								Current personal bests. Differences compare laps on the same
+								chart; unopposed laps do not count as wins.
+							</Table.Caption>
+							<Table.Header>
+								<Table.Row>
+									<Table.Head class="pl-4">Track / Vehicle</Table.Head>
 									{#each [data.comparison.left.player, data.comparison.right.player] as player}
 										<Table.Head class="text-right">
-											<span class="inline-flex items-center justify-end gap-2"
-												><Flag
+											<span class="inline-flex items-center justify-end gap-2">
+												<Flag
 													code={player.flag_code}
 													fallback={player.country_code}
 													class="shrink-0"
@@ -149,23 +148,25 @@
 												<a
 													class="hover:underline"
 													href={`/drivers/${encodeURIComponent(player.lfs_username)}`}
-													>{player.display_name}</a
-												></span
-											></Table.Head
-										>
+												>
+													{player.display_name}
+												</a>
+											</span>
+										</Table.Head>
 									{/each}
-								</Table.Row></Table.Header
-							>
+								</Table.Row>
+							</Table.Header>
 							<Table.Body>
 								{#each visibleRows as row (`${row.era}/${row.track}/${row.vehicle}`)}
 									<Table.Row>
-										<Table.Cell class="pl-4"
-											><a
+										<Table.Cell class="pl-4">
+											<a
 												class="font-medium hover:underline"
 												href={`/hotlaps/${encodeURIComponent(row.era)}/charts/${encodeURIComponent(row.track)}/${encodeURIComponent(row.vehicle)}`}
-												>{row.track} / {row.vehicle}</a
-											></Table.Cell
-										>
+											>
+												{row.track} / {row.vehicle}
+											</a>
+										</Table.Cell>
 										{#each ['left', 'right'] as side}
 											{@const result = side === 'left' ? row.left : row.right}
 											{@const other = side === 'left' ? row.right : row.left}
@@ -179,18 +180,21 @@
 												<span
 													class="text-base font-semibold"
 													class:text-time-best={difference !== null &&
-														difference < 0}>{lapTime(result?.lap_time_ms)}</span
+														difference < 0}
 												>
+													{lapTime(result?.lap_time_ms)}
+												</span>
 												{#if result}<span
 														class="block text-sm text-muted-foreground"
 														class:text-time-best={difference !== null &&
 															difference < 0}
-														>{difference === null
+													>
+														{difference === null
 															? 'Unopposed'
 															: difference === 0
 																? 'Tie'
-																: delta(difference)}</span
-													>{/if}
+																: delta(difference)}
+													</span>{/if}
 											</Table.Cell>
 										{/each}
 									</Table.Row>
@@ -199,24 +203,24 @@
 						</Table.Root>
 					</TableFrame>
 				</section>
-			{:else}<Empty title="No matching laps"
-					><p>
+			{:else}<Empty title="No matching laps">
+					<p>
 						{data.sharedOnly
 							? 'The drivers have no laps on the same chart for these filters. Untick show shared charts only, try another era or clear the track and vehicle.'
 							: 'Neither driver has a personal best for these filters. Try another era or clear the track and vehicle.'}
-					</p></Empty
-				>{/if}
+					</p>
+				</Empty>{/if}
 		{:else if data.left && data.right && !data.era}
 			<Empty title="Choose an era">
 				<p>Select an era above to compare these drivers.</p>
 			</Empty>
 		{:else}
-			<Empty title="Choose two drivers"
-				><p>
+			<Empty title="Choose two drivers">
+				<p>
 					Add drivers from rankings, timing tables or profiles, or enter two LFS
 					usernames above.
-				</p></Empty
-			>
+				</p>
+			</Empty>
 		{/if}
 	</div>
 </main>

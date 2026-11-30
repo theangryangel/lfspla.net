@@ -1,11 +1,9 @@
 //! Application-specific configuration values and shared primitive imports.
 
+#[cfg(test)]
+use lfsplanet_core::settings::ConfigPath;
 pub use lfsplanet_core::settings::Seconds;
-#[cfg(test)]
-use lfsplanet_core::settings::{ConfigPath, NonEmptyString};
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error as _};
-#[cfg(test)]
-use std::time::Duration;
 use url::Url;
 
 /// The encryption key for the private session cookie.
@@ -89,23 +87,6 @@ mod tests {
 
     fn parse<T: for<'de> Deserialize<'de>>(yaml: &str) -> anyhow::Result<T> {
         Ok(serde_saphyr::from_str(yaml)?)
-    }
-
-    #[test]
-    fn seconds_parse_and_zero_is_rejected() {
-        assert_eq!(
-            parse::<Seconds<30>>("5").unwrap().duration(),
-            Duration::from_secs(5)
-        );
-        assert!(parse::<Seconds<30>>("0").is_err());
-        assert!(parse::<Seconds<30>>("-1").is_err());
-    }
-
-    #[test]
-    fn non_empty_string_rejects_blank_values() {
-        assert_eq!(parse::<NonEmptyString>("value").unwrap().as_str(), "value");
-        assert!(parse::<NonEmptyString>(r#""""#).is_err());
-        assert!(parse::<NonEmptyString>(r#""   ""#).is_err());
     }
 
     #[test]

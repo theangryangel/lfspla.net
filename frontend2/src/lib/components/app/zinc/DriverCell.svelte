@@ -8,7 +8,7 @@
 
 <a
 	href={driverHref(player.lfs_username)}
-	class="inline-flex min-w-0 items-center gap-2 font-semibold hover:underline"
+	class="flex w-fit min-w-0 max-w-full items-center gap-2 font-semibold hover:underline"
 >
 	{#if player.flag_code || player.country_code}
 		<Flag

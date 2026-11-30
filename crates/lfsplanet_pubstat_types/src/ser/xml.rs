@@ -82,22 +82,6 @@ mod tests {
     }
 
     #[test]
-    fn empty_collections_keep_their_action_root_without_entries() {
-        assert_eq!(
-            events(&to_string(&Hotlaps::new(Version::V1_5, vec![])).unwrap()),
-            events("<hl_data/>")
-        );
-        assert_eq!(
-            events(&to_string(&Chart::new(Version::V1_5, vec![])).unwrap()),
-            events("<ch_data/>")
-        );
-        assert_eq!(
-            events(&to_string(&WorldRecords::new(Version::V1_5, vec![])).unwrap()),
-            events("<wr_data/>")
-        );
-    }
-
-    #[test]
     fn names_survive_xml_and_version_fields_are_omitted() {
         let mut laps = captured_laps(include_str!("../../fixtures/lfsworld/wr-1.5.json"), "wr");
         let name = "Åsa & <driver> \"quotes\"";

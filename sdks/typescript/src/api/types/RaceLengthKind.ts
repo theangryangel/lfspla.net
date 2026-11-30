@@ -2,8 +2,6 @@
 
 /** How long a race ran. */
 export const RaceLengthKind = {
-  Untimed: "untimed",
-  Practice: "practice",
   Laps: "laps",
   Hours: "hours",
 } as const;

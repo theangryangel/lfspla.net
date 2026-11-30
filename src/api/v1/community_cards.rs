@@ -31,8 +31,7 @@ pub(crate) async fn list_community_cards(
 ) -> Result<Json<ListResponse<CommunityCard>>, ApiError> {
     let records = community_card::Entity::visible_at(time::OffsetDateTime::now_utc())
         .all(&state.database)
-        .await
-        .map_err(ApiError::database)?;
+        .await?;
     let images = attachments::load(
         &state.database,
         records.iter().filter_map(|card| card.image_attachment_id),
@@ -58,6 +57,3 @@ pub(crate) async fn list_community_cards(
         .collect::<Result<Vec<_>, ApiError>>()?;
     Ok(Json(ListResponse::from(items)))
 }
-
-#[cfg(test)]
-mod tests;

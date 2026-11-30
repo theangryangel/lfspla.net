@@ -3,7 +3,7 @@
 use lfsplanet_core::track_id::TrackId;
 use sea_orm::entity::prelude::*;
 
-use crate::race_length::RaceLength;
+use crate::safety::SafetyMode;
 
 #[sea_orm::model]
 #[derive(Clone, Debug, PartialEq, DeriveEntityModel)]
@@ -11,20 +11,17 @@ use crate::race_length::RaceLength;
 pub struct Model {
     #[sea_orm(primary_key)]
     pub id: i64,
+    /// The `zinc_combo` this race ran under, if any.
+    pub combo_id: Option<String>,
     pub track_id: TrackId,
     /// The layout loaded when the race started, if any.
     pub layout: Option<String>,
     pub race_length_kind: String,
     pub race_length: Option<i32>,
+    /// Safety rating policy applied to this race.
+    pub safety_mode: SafetyMode,
     pub started_at: TimeDateTimeWithTimeZone,
     pub ended_at: TimeDateTimeWithTimeZone,
 }
 
 impl ActiveModelBehavior for ActiveModel {}
-
-impl Model {
-    /// The race length, or `None` if the stored columns don't make one.
-    pub fn race_length(&self) -> Option<RaceLength> {
-        RaceLength::from_columns(&self.race_length_kind, self.race_length)
-    }
-}

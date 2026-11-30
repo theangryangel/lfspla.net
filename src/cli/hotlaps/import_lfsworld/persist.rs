@@ -222,6 +222,7 @@ mod tests {
     async fn imports_resolve_shared_chart_and_rebuild_both_eras_when_reclassified(
         pool: sqlx::PgPool,
     ) -> anyhow::Result<()> {
+        use object_store::ObjectStoreExt;
         let database = SqlxPostgresConnector::from_sqlx_postgres_pool(pool.clone());
         lfsplanet_core::catalogue::fixtures::tracks(&database).await?;
         lfsplanet_core::catalogue::fixtures::vehicles(&database).await?;
@@ -319,7 +320,6 @@ mod tests {
                 .await?,
             1
         );
-        use object_store::ObjectStoreExt;
         let key: String = sqlx::query_scalar("SELECT object_key FROM attachment")
             .fetch_one(&pool)
             .await?;

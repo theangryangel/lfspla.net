@@ -1,0 +1,4 @@
+kind: ZincCombo
+track: kyoto-mini-oval
+length: { laps: 5 }
+vehicles: [uf1b, uf1]

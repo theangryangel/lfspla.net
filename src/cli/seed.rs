@@ -1,6 +1,6 @@
 //! Operator output and arguments for local catalogue seeding.
 
-use crate::{catalogue, settings::Settings};
+use crate::catalogue;
 use anyhow::bail;
 use clap::Args;
 use lfsplanet_core::db;
@@ -26,8 +26,7 @@ pub(crate) struct SeedArgs {
 
 pub(crate) async fn run(args: &super::Args, options: &SeedArgs) -> anyhow::Result<()> {
     let batch = catalogue::load(&options.files)?;
-    let settings = Settings::load(&args.config)?;
-    let database = db::connect(&settings.database, 2).await?;
+    let (settings, database) = super::connect(args).await?;
     let store = if options.dry_run {
         None
     } else {
@@ -54,7 +53,7 @@ pub(crate) async fn run(args: &super::Args, options: &SeedArgs) -> anyhow::Resul
     report_applied(
         &applied.eras,
         options.dry_run,
-        !applied.core.is_empty() || !applied.cards.is_empty(),
+        !applied.core.is_empty() || !applied.cards.is_empty() || !applied.zinc.is_empty(),
     );
     let verb = if options.dry_run {
         "would change"
@@ -67,10 +66,15 @@ pub(crate) async fn run(args: &super::Args, options: &SeedArgs) -> anyhow::Resul
         ("Vehicle", &applied.core.vehicles),
         ("Badge", &applied.core.badges),
         ("Community card", &applied.cards),
+        ("ZINC track", &applied.zinc.tracks),
+        ("ZINC combo", &applied.zinc.combos),
     ] {
         for id in ids {
             println!("{label} {id} {verb}.");
         }
+    }
+    if applied.zinc.vehicles_changed {
+        println!("ZINC vehicles {verb}.");
     }
     Ok(())
 }
@@ -127,6 +131,12 @@ fn describe_change(existing: Option<&EraDefinition>, desired: &EraDefinition) {
     println!("Update era {}:", desired.id);
     if existing.title != desired.title {
         println!("  title: {:?} -> {:?}", existing.title, desired.title);
+    }
+    if existing.description != desired.description {
+        println!(
+            "  description: {:?} -> {:?}",
+            existing.description, desired.description
+        );
     }
     if existing.version_requirement != desired.version_requirement {
         println!(

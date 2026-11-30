@@ -16,10 +16,29 @@ pub mod tracks;
 pub mod vehicles;
 pub mod zinc;
 
-use crate::api::ApiState;
+use crate::api::{ApiError, ApiState};
+use axum::http::StatusCode;
+use insim_core::vehicle::Vehicle;
 use serde::Serialize;
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
+
+/// Parses a canonical vehicle code, rejecting LFS's infallible `Unknown` sentinel.
+pub(crate) fn parse_known_vehicle(code: &str) -> Result<Vehicle, ApiError> {
+    let vehicle = code
+        .to_ascii_uppercase()
+        .parse::<Vehicle>()
+        .expect("insim_core vehicle parsing is infallible");
+    if vehicle == Vehicle::Unknown {
+        Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "invalid_vehicle",
+            "The vehicle code is invalid",
+        ))
+    } else {
+        Ok(vehicle)
+    }
+}
 
 /// Public player details shared by API responses.
 #[derive(Debug, Clone, Serialize, ToSchema)]

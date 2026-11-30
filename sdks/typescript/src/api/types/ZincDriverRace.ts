@@ -9,10 +9,14 @@ export interface ZincDriverRace {
   drivers: number;
   finish_position: number | null;
   layout: string | null;
+  /** Curated circuit name (ZINC override if set, otherwise the base track's name). */
+  name: string;
   points: number;
   race_id: number;
+  /** Safety rating change from this race. */
+  safety_delta: number;
   started_at: string;
-  status: LfsplanetApi.ZincEntryStatus;
+  status: LfsplanetApi.EntryStatus;
   track: LfsplanetApi.ZincTrack;
   vehicle: LfsplanetApi.ZincVehicle;
 }

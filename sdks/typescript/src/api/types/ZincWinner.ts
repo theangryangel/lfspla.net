@@ -3,7 +3,7 @@
 import * as LfsplanetApi from "../index.js";
 
 /**
- * The winner of a race, and their car.
+ * The winner of a race, and their vehicle.
  */
 export interface ZincWinner {
   player: LfsplanetApi.PlayerSummary;

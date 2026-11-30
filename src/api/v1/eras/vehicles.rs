@@ -22,7 +22,7 @@ const MAX_SEARCH_LIMIT: u32 = 100;
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub(crate) struct VehicleSummary {
     code: String,
-    name: String,
+    pub(crate) name: String,
     license: String,
     /// Stored vehicle image, when available.
     #[schema(required)]
@@ -99,8 +99,7 @@ pub(crate) async fn list_for_era(
         .in_catalogue_search_order(search)
         .limit(u64::from(limit))
         .all(&state.database)
-        .await
-        .map_err(ApiError::database)?;
+        .await?;
     let attachments = crate::api::v1::attachments::load(
         &state.database,
         vehicles.iter().filter_map(|v| v.image_attachment_id),
@@ -127,9 +126,7 @@ impl VehicleSummary {
             license,
         }
     }
-}
 
-impl VehicleSummary {
     pub(crate) fn from_record(
         vehicle: VehicleRecord,
         attachments: &std::collections::HashMap<i64, crate::api::v1::attachments::Attachment>,

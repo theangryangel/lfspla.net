@@ -1,0 +1,9 @@
+kind: ZincTrack
+name: Park Life Circuit
+track: SO6X
+layout: Park Life Circuit V1
+author: sinanju
+times:
+  - set: { at: "08:00" }
+  - set: { at: "12:00" }
+  - set: { at: "17:00" }

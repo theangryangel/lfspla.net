@@ -4,5 +4,4 @@ export interface ProfileLinks {
   twitch_channel: string | null;
   website_url: string | null;
   youtube_channel: string | null;
-  youtube_video_id: string | null;
 }

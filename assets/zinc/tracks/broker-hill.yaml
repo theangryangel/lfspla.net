@@ -1,0 +1,9 @@
+kind: ZincTrack
+name: Broker Hill
+track: WE3X
+layout: Broker Hill 2026 Official
+author: MicroSpecV
+times:
+  - set: { at: "08:00" }
+  - set: { at: "12:00" }
+  - set: { at: "17:00" }

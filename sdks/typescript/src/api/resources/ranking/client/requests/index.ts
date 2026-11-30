@@ -1,6 +1,9 @@
 export type { GetEraRankingRequest } from "./GetEraRankingRequest.js";
+export type { ListEraNationWorldRecordHoldersRequest } from "./ListEraNationWorldRecordHoldersRequest.js";
 export type { ListEraRankingsRequest } from "./ListEraRankingsRequest.js";
+export type { ListEraTeamWorldRecordHoldersRequest } from "./ListEraTeamWorldRecordHoldersRequest.js";
 export type { ListEraWorldRecordHoldersRequest } from "./ListEraWorldRecordHoldersRequest.js";
 export type { NationContributionsRequest } from "./NationContributionsRequest.js";
 export type { NationsRequest } from "./NationsRequest.js";
 export type { PlayersRequest } from "./PlayersRequest.js";
+export type { TeamsRequest } from "./TeamsRequest.js";

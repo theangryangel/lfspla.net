@@ -1,0 +1,4 @@
+kind: ZincCombo
+track: ro2
+length: { laps: 3 }
+classes: [Beginner, Entry, TB3, TBO, Super Touring, GT2]

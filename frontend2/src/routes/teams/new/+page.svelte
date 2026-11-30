@@ -1,11 +1,9 @@
 <script lang="ts">
-	import HelpButton from '#lib/components/app/HelpButton.svelte';
+	import BackLink from '#lib/components/app/BackLink.svelte';
 	import { beforeNavigate, goto } from '$app/navigation';
 	import { apiErrorMessage, useApi } from '#lib/api.js';
 	import { useSession } from '#lib/session.svelte.js';
-	import Breadcrumbs from '#lib/components/app/Breadcrumbs.svelte';
 	import PageIdentity from '#lib/components/app/PageIdentity.svelte';
-	import PageHeading from '#lib/components/app/PageHeading.svelte';
 	import TeamDisciplines from '#lib/components/app/TeamDisciplines.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
@@ -56,43 +54,43 @@
 </script>
 
 <main id="main" class="w-full min-w-0 flex-1">
-	<div
-		class="mx-auto flex w-full max-w-screen-2xl flex-wrap items-center justify-between gap-3 px-4 py-4 md:px-6 md:py-3"
-	>
-		<Breadcrumbs items={data.breadcrumbs} />
-		<HelpButton />
-	</div>
-	<PageIdentity label="Create team"
-		><div class="py-2">
-			<PageHeading title="Create a team"
-				>Bring your drivers together. You’ll be the team’s owner.</PageHeading
-			>
-		</div></PageIdentity
-	>
+	<PageIdentity label="Create team">
+		<div class="py-2">
+			<div class="flex items-center justify-between gap-3">
+				<div class="flex min-w-0 items-center gap-2">
+					<BackLink href="/teams" label="teams" />
+					<h1 class="racing-page-title min-w-0 break-words">Create a team</h1>
+				</div>
+			</div>
+			<p class="mt-2 text-sm text-muted-foreground">
+				Bring your drivers together. You’ll be the team’s owner.
+			</p>
+		</div>
+	</PageIdentity>
 	<div class="mx-auto w-full max-w-screen-2xl p-4 md:p-6">
 		{#if !session.signedIn}
 			<div class="space-y-4">
 				<p class="text-sm text-muted-foreground">
 					Sign in with your LFS account to create and manage a team.
 				</p>
-				<Button href="/auth/lfs?return_to=%2Fteams%2Fnew"
-					>Sign in with LFS</Button
-				>
+				<Button href="/auth/lfs?return_to=%2Fteams%2Fnew">
+					Sign in with LFS
+				</Button>
 			</div>
 		{:else}
 			<form id="create-team" onsubmit={create} class="max-w-2xl space-y-5">
 				{#if error}<p role="alert" class="text-sm text-destructive">
 						{error}
 					</p>{/if}
-				{#if createdId !== null}<Button href="/teams/{createdId}"
-						>Open your team</Button
-					>{/if}
+				{#if createdId !== null}<Button href="/teams/{createdId}">
+						Open your team
+					</Button>{/if}
 				<fieldset disabled={pending || createdId !== null} class="space-y-5">
 					<div class="grid gap-4 sm:grid-cols-[minmax(0,1fr)_10rem]">
 						<div class="space-y-2">
-							<label for="new-team-name" class="text-sm font-medium"
-								>Team name</label
-							><Input
+							<label for="new-team-name" class="text-sm font-medium">
+								Team name
+							</label><Input
 								id="new-team-name"
 								bind:value={values.name}
 								required
@@ -101,9 +99,9 @@
 							/>
 						</div>
 						<div class="space-y-2">
-							<label for="new-team-tag" class="text-sm font-medium"
-								>Team tag</label
-							><Input
+							<label for="new-team-tag" class="text-sm font-medium">
+								Team tag
+							</label><Input
 								id="new-team-tag"
 								bind:value={values.tag}
 								maxlength={32}
@@ -112,9 +110,9 @@
 						</div>
 					</div>
 					<div class="space-y-2">
-						<label for="new-team-description" class="text-sm font-medium"
-							>Description</label
-						><Textarea
+						<label for="new-team-description" class="text-sm font-medium">
+							Description
+						</label><Textarea
 							id="new-team-description"
 							bind:value={values.description}
 							maxlength={5000}
@@ -122,9 +120,9 @@
 						/>
 					</div>
 					<div class="space-y-2">
-						<label for="new-team-website" class="text-sm font-medium"
-							>Website</label
-						><Input
+						<label for="new-team-website" class="text-sm font-medium">
+							Website
+						</label><Input
 							id="new-team-website"
 							bind:value={values.website_url}
 							maxlength={2048}
@@ -149,8 +147,9 @@
 							<label
 								for="new-team-applications"
 								class="cursor-pointer text-sm font-medium"
-								>Open to applications</label
 							>
+								Open to applications
+							</label>
 							<p
 								id="new-team-applications-help"
 								class="text-sm text-muted-foreground"
@@ -161,12 +160,12 @@
 					</div>
 				</fieldset>
 				<div class="flex flex-wrap items-center gap-2">
-					<Button type="submit" disabled={pending || createdId !== null}
-						>{pending ? 'Creating...' : 'Create team'}</Button
-					>
-					<Button href="/teams" variant="outline" disabled={pending}
-						>Cancel</Button
-					>
+					<Button type="submit" disabled={pending || createdId !== null}>
+						{pending ? 'Creating...' : 'Create team'}
+					</Button>
+					<Button href="/teams" variant="outline" disabled={pending}>
+						Cancel
+					</Button>
 				</div>
 			</form>
 		{/if}

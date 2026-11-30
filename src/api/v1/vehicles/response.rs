@@ -26,7 +26,6 @@ pub(crate) struct ExplorerVehicle {
 }
 
 #[derive(Debug, Default, Serialize, ToSchema)]
-#[serde(default)]
 pub(crate) struct VehicleSpecifications {
     displacement_cc: Option<f64>,
     cylinders: Option<u8>,

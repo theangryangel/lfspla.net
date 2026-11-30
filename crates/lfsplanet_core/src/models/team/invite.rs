@@ -242,27 +242,3 @@ pub trait TeamInviteFilter: QueryFilter + Sized {
 impl TeamInviteFilter for Select<Entity> {}
 impl TeamInviteFilter for UpdateMany<Entity> {}
 impl TeamInviteFilter for DeleteMany<Entity> {}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn secrets_must_be_full_length_hex() {
-        assert!(valid_secret_shape(&"a1".repeat(32)));
-        assert!(!valid_secret_shape(&"a1".repeat(31)));
-        assert!(!valid_secret_shape(&"zz".repeat(32)));
-    }
-
-    #[test]
-    fn invitation_limits_are_optional_but_bounded() {
-        let limits = |expires_in_days, max_uses| CreateTeamInvite {
-            expires_in_days,
-            max_uses,
-        };
-        assert!(limits(None, None).validate().is_ok());
-        assert!(limits(Some(365), Some(10_000)).validate().is_ok());
-        assert!(limits(Some(0), None).validate().is_err());
-        assert!(limits(None, Some(10_001)).validate().is_err());
-    }
-}

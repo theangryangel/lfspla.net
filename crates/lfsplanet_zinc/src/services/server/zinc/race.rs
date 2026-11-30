@@ -1,0 +1,487 @@
+//! The race being recorded, held in memory until it has results.
+//!
+//! Only a race with at least one classified result is written: one that ends
+//! early, or that ZINC stops in the middle of, leaves nothing behind. Drivers
+//! and cars are captured as entrants join, since they may leave before the
+//! end; the rest of each entry comes from the race tracker as the session
+//! ends, while the world still holds the results.
+
+use std::{
+    collections::{HashMap, HashSet},
+    time::Instant,
+};
+
+use insim::{core::vehicle::Vehicle, identifiers::PlayerId, insim::PlayerType};
+use insim_extra::{
+    kitcar::director::Handicap,
+    world::{
+        World,
+        race::{EntrantId, FinishStatus},
+    },
+};
+use time::OffsetDateTime;
+
+use super::scoring::{BonusAward, SafetyAward, assign_and_award_classes, score_safety};
+use crate::{
+    models::{entry::EntryStatus, incident::IncidentKind},
+    race_length::RaceLength,
+    safety::{CONTACT_MERGE_WINDOW, SafetyMode, incident_label, incident_points},
+    services::{
+        record::{DriverName, EntryRecord, IncidentRecord, RaceRecord},
+        server::rotation::ZincComboMeta,
+    },
+};
+
+/// Live feedback returned when an incident adds `x`-points to a driver's race total.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct IncidentFeedback {
+    pub(crate) added_x: u8,
+    pub(crate) total_x: u8,
+    pub(crate) cap: u8,
+    pub(crate) label: &'static str,
+    pub(crate) crossed_warning: bool,
+    pub(crate) crossed_cap: bool,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct RecentContact {
+    at: Instant,
+    record_idx: usize,
+    peak_speed: f32,
+    awarded_x: u8,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct ActiveBlueFlag {
+    car_behind: Option<PlayerId>,
+    collided: bool,
+}
+
+#[derive(Debug, Clone)]
+struct Entrant {
+    driver: DriverName,
+    vehicle: Vehicle,
+    handicap: Option<Handicap>,
+}
+
+/// A race in progress.
+#[derive(Debug)]
+pub(crate) struct Race {
+    /// Captured at race start so every result uses the same event rate.
+    pub(super) xp_rate: u8,
+    meta: Option<ZincComboMeta>,
+    track: insim::core::track::Track,
+    layout: Option<String>,
+    length: RaceLength,
+    started_at: OffsetDateTime,
+    entrants: HashMap<EntrantId, Entrant>,
+    /// Drivers who earned finish points this race (by lower-case username):
+    /// at most one award per driver even if LFS sends `Res` more than once.
+    awarded: HashSet<String>,
+    incidents: Vec<IncidentRecord>,
+    active_blue_flags: HashMap<PlayerId, ActiveBlueFlag>,
+    recent_contacts: HashMap<(PlayerId, PlayerId), RecentContact>,
+    /// Accumulated per-race incident points (`x`) by lower-case username.
+    incident_x: HashMap<String, u8>,
+}
+
+/// An incident's details, for [`Race::incident`].
+#[derive(Debug)]
+pub(crate) struct Incident {
+    pub(crate) kind: IncidentKind,
+    pub(crate) other: Option<PlayerId>,
+    pub(crate) closing_speed: Option<f32>,
+    pub(crate) detail: Option<serde_json::Value>,
+}
+
+impl Incident {
+    pub(crate) fn new(kind: IncidentKind) -> Self {
+        Self {
+            kind,
+            other: None,
+            closing_speed: None,
+            detail: None,
+        }
+    }
+}
+
+impl Race {
+    /// A race starting on whatever the world has loaded. `None` if the world
+    /// doesn't know the track.
+    pub(crate) fn start(
+        world: &World,
+        layout: Option<String>,
+        length: RaceLength,
+        meta: Option<ZincComboMeta>,
+        xp_rate: u8,
+    ) -> Option<Self> {
+        Some(Self {
+            xp_rate,
+            meta,
+            track: world.track()?,
+            layout: layout.and_then(|name| {
+                let trimmed = name.trim();
+                (!trimmed.is_empty()).then(|| trimmed.to_owned())
+            }),
+            length,
+            started_at: OffsetDateTime::now_utc(),
+            entrants: HashMap::new(),
+            awarded: HashSet::new(),
+            incidents: Vec::new(),
+            active_blue_flags: HashMap::new(),
+            recent_contacts: HashMap::new(),
+            incident_x: HashMap::new(),
+        })
+    }
+
+    pub(crate) fn safety_mode(&self) -> SafetyMode {
+        self.meta
+            .as_ref()
+            .map_or(SafetyMode::Standard, |meta| meta.safety_mode)
+    }
+
+    pub(crate) fn exceeded_incident_cap(&self, uname: &str) -> Option<u8> {
+        let cap = self.safety_mode().incident_cap()?;
+        let total = self
+            .incident_x
+            .get(&uname.to_lowercase())
+            .copied()
+            .unwrap_or(0);
+        (total >= cap).then_some(cap)
+    }
+
+    pub(crate) fn joined(
+        &mut self,
+        world: &World,
+        id: EntrantId,
+        plid: PlayerId,
+        handicap: Option<Handicap>,
+    ) {
+        let Some(player) = world
+            .player(plid)
+            .filter(|player| !player.ptype.contains(PlayerType::AI))
+        else {
+            return;
+        };
+        let Some(conn) = world
+            .connection(player.ucid)
+            .filter(|conn| !conn.uname.is_empty())
+        else {
+            return;
+        };
+        let _ = self.entrants.insert(
+            id,
+            Entrant {
+                driver: DriverName {
+                    uname: conn.uname.clone(),
+                    pname: conn.pname.clone(),
+                },
+                vehicle: player.vehicle,
+                handicap,
+            },
+        );
+    }
+
+    pub(crate) fn set_handicap(&mut self, world: &World, plid: PlayerId, handicap: Handicap) {
+        let Some(id) = world.entrant_by_plid(plid).map(|entrant| entrant.id) else {
+            return;
+        };
+        if let Some(entrant) = self.entrants.get_mut(&id) {
+            entrant.handicap = Some(handicap);
+        }
+    }
+
+    pub(crate) fn award(&mut self, uname: &str) -> bool {
+        self.awarded.insert(uname.to_lowercase())
+    }
+
+    fn entrant_for(&self, world: &World, plid: PlayerId) -> Option<&Entrant> {
+        let id = world.entrant_by_plid(plid)?.id;
+        self.entrants.get(&id)
+    }
+
+    fn push_incident(
+        &mut self,
+        world: &World,
+        plid: PlayerId,
+        incident: Incident,
+    ) -> Option<(usize, String)> {
+        let state = world.entrant_by_plid(plid)?;
+        let driver = self.entrants.get(&state.id)?.driver.clone();
+        let other = incident
+            .other
+            .and_then(|pid| self.entrant_for(world, pid))
+            .map(|e| e.driver.clone());
+        let lap = state.laps_done.checked_add(1);
+        let uname = driver.uname.clone();
+        let idx = self.incidents.len();
+        self.incidents.push(IncidentRecord {
+            driver,
+            other,
+            kind: incident.kind,
+            lap,
+            at: OffsetDateTime::now_utc(),
+            closing_speed: incident.closing_speed,
+            detail: incident.detail,
+        });
+        Some((idx, uname))
+    }
+
+    pub(crate) fn incident(
+        &mut self,
+        world: &World,
+        plid: PlayerId,
+        incident: Incident,
+    ) -> Option<IncidentFeedback> {
+        let kind = incident.kind;
+        let speed = incident.closing_speed;
+        let (_, uname) = self.push_incident(world, plid, incident)?;
+        let added_x = incident_points(self.safety_mode(), kind, speed);
+        self.add_incident_x(&uname, added_x, incident_label(kind, speed))
+    }
+
+    /// Record a car-to-car contact for `plid`, merging rapid `IS_CON` bursts
+    /// against `other` within [`CONTACT_MERGE_WINDOW`]. Returns
+    /// `(is_new_contact, feedback)`.
+    pub(crate) fn record_collision(
+        &mut self,
+        world: &World,
+        plid: PlayerId,
+        other: PlayerId,
+        closing_speed: f32,
+        now: Instant,
+    ) -> (bool, Option<IncidentFeedback>) {
+        let mode = self.safety_mode();
+        let (is_new, uname, peak_speed, delta_x) = if let Some(prev) =
+            self.recent_contacts.get_mut(&(plid, other))
+            && now.saturating_duration_since(prev.at) <= CONTACT_MERGE_WINDOW
+        {
+            let Some(uname) = world
+                .entrant_by_plid(plid)
+                .and_then(|state| self.entrants.get(&state.id))
+                .map(|e| e.driver.uname.clone())
+            else {
+                return (false, None);
+            };
+            prev.at = now;
+            if closing_speed > prev.peak_speed {
+                prev.peak_speed = closing_speed;
+                if let Some(rec) = self.incidents.get_mut(prev.record_idx) {
+                    rec.closing_speed = Some(closing_speed);
+                }
+            }
+            let new_x = incident_points(mode, IncidentKind::Collision, Some(prev.peak_speed));
+            let delta_x = new_x.saturating_sub(prev.awarded_x);
+            prev.awarded_x = prev.awarded_x.max(new_x);
+            (false, uname, prev.peak_speed, delta_x)
+        } else {
+            let Some((record_idx, uname)) = self.push_incident(
+                world,
+                plid,
+                Incident {
+                    other: Some(other),
+                    closing_speed: Some(closing_speed),
+                    ..Incident::new(IncidentKind::Collision)
+                },
+            ) else {
+                return (false, None);
+            };
+            let awarded_x = incident_points(mode, IncidentKind::Collision, Some(closing_speed));
+            let _ = self.recent_contacts.insert(
+                (plid, other),
+                RecentContact {
+                    at: now,
+                    record_idx,
+                    peak_speed: closing_speed,
+                    awarded_x,
+                },
+            );
+            (true, uname, closing_speed, awarded_x)
+        };
+        let feedback = self.add_incident_x(
+            &uname,
+            delta_x,
+            incident_label(IncidentKind::Collision, Some(peak_speed)),
+        );
+        (is_new, feedback)
+    }
+
+    fn add_incident_x(
+        &mut self,
+        uname: &str,
+        added_x: u8,
+        label: &'static str,
+    ) -> Option<IncidentFeedback> {
+        if added_x == 0 {
+            return None;
+        }
+        let mode = self.safety_mode();
+        let cap = mode.incident_cap()?;
+        let warning = mode.incident_warning().unwrap_or(cap);
+        let entry = self.incident_x.entry(uname.to_lowercase()).or_insert(0);
+        let before = *entry;
+        *entry = before.saturating_add(added_x);
+        let total_x = *entry;
+        Some(IncidentFeedback {
+            added_x,
+            total_x,
+            cap,
+            label,
+            crossed_warning: before < warning && total_x >= warning && total_x < cap,
+            crossed_cap: before < cap && total_x >= cap,
+        })
+    }
+
+    pub(crate) fn blue_flag_shown(
+        &mut self,
+        world: &World,
+        plid: PlayerId,
+        car_behind: Option<PlayerId>,
+    ) {
+        let _ = self.active_blue_flags.insert(
+            plid,
+            ActiveBlueFlag {
+                car_behind,
+                collided: false,
+            },
+        );
+        let _ = self.incident(
+            world,
+            plid,
+            Incident {
+                other: car_behind,
+                ..Incident::new(IncidentKind::BlueFlag)
+            },
+        );
+    }
+
+    pub(crate) fn mark_blue_flag_collision(&mut self, plid: PlayerId) {
+        if let Some(flag) = self.active_blue_flags.get_mut(&plid) {
+            flag.collided = true;
+        }
+    }
+
+    pub(crate) fn blue_flag_cleared(&mut self, world: &World, plid: PlayerId) -> bool {
+        let Some(flag) = self.active_blue_flags.remove(&plid) else {
+            return false;
+        };
+        if !flag.collided {
+            let _ = self.incident(
+                world,
+                plid,
+                Incident {
+                    other: flag.car_behind,
+                    ..Incident::new(IncidentKind::BlueFlagYield)
+                },
+            );
+            return self.safety_mode() != SafetyMode::Suspended;
+        }
+        false
+    }
+
+    /// The race as it ended, read from `world` while it still holds the
+    /// results. One entry per driver: their best, if they rejoined. `None` if
+    /// nobody was classified.
+    pub(crate) fn finish(
+        self,
+        world: &World,
+    ) -> Option<(RaceRecord, Vec<BonusAward>, Vec<SafetyAward>)> {
+        let safety_mode = self.safety_mode();
+        let mut best: HashMap<String, EntryRecord> = HashMap::new();
+        let candidates = self.entrants.into_iter().filter_map(|(id, entrant)| {
+            let state = world.entrant(id)?;
+            let (status, finish_position, confirm, race_time) = match &state.status {
+                FinishStatus::Finished {
+                    ttime,
+                    confirm,
+                    result_num,
+                    ..
+                } => match result_num
+                    .filter(|&n| n != 255)
+                    .and_then(|n| n.checked_add(1))
+                {
+                    Some(position) => (
+                        EntryStatus::Finished,
+                        Some(position),
+                        Some(*confirm),
+                        Some(*ttime),
+                    ),
+                    None => (EntryStatus::Dnf, None, Some(*confirm), None),
+                },
+                FinishStatus::Racing | FinishStatus::Dnf => (EntryStatus::Dnf, None, None, None),
+            };
+            let matched = self
+                .meta
+                .as_ref()
+                .and_then(|meta| meta.resolve_entry(entrant.vehicle, entrant.handicap));
+            Some(EntryRecord {
+                driver: entrant.driver,
+                vehicle: entrant.vehicle,
+                zinc_vehicle_id: matched.map(|entry| entry.zinc_vehicle_id.clone()),
+                class: matched.and_then(|entry| entry.class().map(str::to_owned)),
+                class_position: None,
+                grid_position: state.grid_position,
+                status,
+                finish_position,
+                confirm,
+                race_time,
+                best_lap: state.best_lap,
+                best_lap_number: state.best_lap_num,
+                laps_done: state.laps_done,
+                pit_stops: state.pit_stops.len(),
+                points: 0,
+                safety_delta: 0,
+            })
+        });
+        for entry in candidates {
+            let key = entry.driver.uname.to_lowercase();
+            let rank = |entry: &EntryRecord| {
+                (
+                    entry.finish_position.is_some(),
+                    entry.status == EntryStatus::Finished,
+                    entry.laps_done,
+                )
+            };
+            match best.get(&key) {
+                Some(kept) if rank(kept) >= rank(&entry) => {}
+                _ => {
+                    let _ = best.insert(key, entry);
+                }
+            }
+        }
+        let mut entries: Vec<EntryRecord> = best
+            .into_iter()
+            .map(|(key, entry)| EntryRecord {
+                points: u32::from(self.awarded.contains(&key)),
+                ..entry
+            })
+            .collect();
+        if !entries.iter().any(|entry| entry.finish_position.is_some()) {
+            tracing::info!(track = %self.track, "race ended without results; not recorded");
+            return None;
+        }
+        let mut bonuses = assign_and_award_classes(&mut entries, &self.awarded);
+        for entry in &mut entries {
+            entry.points *= u32::from(self.xp_rate);
+        }
+        for award in &mut bonuses {
+            award.bonus *= u32::from(self.xp_rate);
+        }
+        let safety_awards = score_safety(safety_mode, &mut entries, &self.incidents);
+        Some((
+            RaceRecord {
+                combo_id: self.meta.map(|meta| meta.combo_id),
+                track: self.track,
+                layout: self.layout,
+                length: self.length,
+                safety_mode,
+                started_at: self.started_at,
+                ended_at: OffsetDateTime::now_utc(),
+                entries,
+                incidents: self.incidents,
+            },
+            bonuses,
+            safety_awards,
+        ))
+    }
+}

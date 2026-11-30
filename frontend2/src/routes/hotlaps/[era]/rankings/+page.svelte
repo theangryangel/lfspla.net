@@ -40,7 +40,7 @@
 		class="max-w-md"
 	/>
 	{#if matches.length}
-		<TableFrame appearance="data">
+		<TableFrame appearance="data" padded={false}>
 			<Table.Root class="[&_th]:px-5 [&_th]:py-3 [&_td]:px-5 [&_td]:py-4">
 				<Table.Caption class="sr-only">Rankings</Table.Caption>
 				<Table.Header>
@@ -62,8 +62,9 @@
 										<a
 											href={`/hotlaps/${data.era.id}/rankings/${encodeURIComponent(ranking.id)}`}
 											class="font-semibold hover:underline focus-visible:outline-2 focus-visible:outline-ring"
-											>{ranking.title}</a
 										>
+											{ranking.title}
+										</a>
 										<HotlapDisciplineBadge discipline={ranking.discipline} />
 									</div>
 									{#if ranking.description}<p
@@ -84,7 +85,7 @@
 										>
 											<Progress value={own.completed} total={own.total} />
 										</a>
-									{:else}<span class="text-muted-foreground">—</span>{/if}
+									{:else}<span class="text-muted-foreground">-</span>{/if}
 								</Table.Cell>
 							{/if}
 						</Table.Row>
