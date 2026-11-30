@@ -95,16 +95,96 @@ Use the least prominent control that makes the action clear:
 Use **Destructive** for delete and revoke confirmations. One compact toolbar
 should usually have one strongest action.
 
+## Typography
+
+Two faces, with one job each:
+
+- **Barlow Condensed** (bold italic) names things: page titles, section
+  headings, and labels that say where you are.
+- **Geist** does things and carries content: buttons, menu triggers, inputs,
+  body text, tables and numbers.
+
+Ask whether text names something or does something. A display face only works
+by contrast: the more of it a page has, the less any of it stands out, so keep
+it to these three levels and nothing else:
+
+| Level | Class                  | Size | For                                           |
+| ----- | ---------------------- | ---- | --------------------------------------------- |
+| 1     | `racing-page-title`    | 30px | The page's title                              |
+| 2     | `racing-section-title` | 24px | Section headings; a section's mark in its bar |
+| 3     | `racing-tab`           | 18px | Section bar links and tabs that name views    |
+
+Tabs that stand in for a section heading take the heading's level: the home
+page's activity tabs replace their heading, so they're `racing-section-title`.
+The era overview instead has visible "Recent laps", "World record holders" and
+"Laps over time" section headings. Its Personal / Nations / Teams toggle sits
+beside the holder heading and description, aligned to their bottom edge.
+The overview graph is compact; chart discovery opens the same "Find your next hotlap"
+dialog from the overview or chart pages instead of adding another full table.
+The All laps page uses the shared filter bar, including boolean filters for
+world records and the signed-in player's laps. Sorting stays in the column
+headers. Tabs
+under a visible heading use `racing-tab`. Text side by side in one row shares a
+level.
+
+Actions stay in Geist even when they're prominent: "Upload a hotlap" is a
+button, not a heading. The main navigation's menu triggers are buttons too;
+the destinations inside the menus are names, so they use the display face.
+
+Don't add another voice beside these, such as small tracked capitals above a
+title. A label that repeats what the navigation already shows should go.
+
+A section's landing hero may set one oversized display mark of its own (ZINC's
+wordmark and headline figures). Everything else uses the three levels.
+
+## Page headers
+
+Every page opens with one of four headers. Pick by what the page is:
+
+- **A list gets a title.** The drivers, teams, tracks, vehicles and events lists open
+  with their name at page-title size and their actions ("Create team", Help)
+  on the same line, then their filters. No bar: there's nothing to navigate
+  between.
+- **A section's inner pages get a bar.** ZINC's standings or an era's rankings
+  open with a `SectionBar`: the section's mark ("0.8C Hotlaps"), its pages,
+  and actions, in one thin row.
+- **A section's front page gets a hero.** ZINC's and an era's overview open
+  with a large band (`ZincHeader`'s hero, `EraIdentity`): the section's name at
+  page-title size, what it is, and its headline figures on the right. Its pages
+  run along the bottom edge in a `SectionBar` without a mark, since the hero
+  already names it. Its inner pages use the bar, led by the mark.
+- **A thing gets a band.** A driver, team or track opens with a `PageIdentity` band: a
+  `BackLink` chevron to its list at the start of the title row (labelled "Back to drivers"; always the parent list, never history), the name as the page's `h1` with a muted line under the whole title row, starting at the left edge (username, badges and teams; a team's tag), then one row of links and actions, and its record highlights on the right edge. Its
+  content follows on the same page; split it with `DataSplit` (main and side)
+  rather than tabs until there's enough to need them. When it covers more than
+  one discipline (a driver's hotlaps and ZINC), a `SectionBar` without a mark
+  runs full width under the band, one item per discipline, hotlaps first. Each
+  view keeps the same shape: what they did on the left, a summary beside it,
+  summary first on a phone.
+
+A bar's links follow what a section contains, never how the main
+navigation's menus group places: "Explore" groups drivers, teams, tracks and
+vehicles in a menu, but they're four separate lists, with no bar between them.
+The current link is underlined in brand yellow. A section's actions ("Upload a
+hotlap") go at the bar's end, passed as its `actions` snippet; a list's go on
+its title row, and a thing's beside its name.
+
+Pages under a header need no breadcrumbs or title block; give a page whose name
+the bar already shows a visually hidden `h1`. Don't repeat the header's name in
+a band below it: a band under a bar must name something else, such as a
+ranking or a chart.
+
+Headers share their structure and vary their skin: ZINC's are always dark over
+a photo with the Zn tile; the rest follow the site theme.
+
 ## Navigation
 
 - Use `text-sm font-medium`, rounded corners, and compact padding.
 - Use `accent` and `accent-foreground` for active items.
 - Keep the `ring` focus state.
-- Keep breadcrumbs quieter than page actions.
+- Keep breadcrumbs quieter than page actions. Pages with a header from
+  [Page headers](#page-headers) don't use them.
 - The wordmark links home. Do not add a separate Home item.
-
-`PageNavigation` also has a `prominent` variant with a cyan underline. Current
-routes use the neutral default.
 
 ## Layout
 

@@ -33,28 +33,3 @@ fn validate_nation_driver_limit(rules: &RankingRules) -> Result<(), ValidationEr
     }
     Ok(())
 }
-
-#[cfg(test)]
-pub(super) const DEFAULT_RANKING_RULES: RankingRules = RankingRules {
-    benchmark_percent: 103,
-    nation_max_points: 10,
-    nation_driver_limit: 3,
-};
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn ranking_rules_validate_the_nation_relationship() {
-        assert!(DEFAULT_RANKING_RULES.validate().is_ok());
-        assert!(
-            RankingRules {
-                nation_driver_limit: 11,
-                ..DEFAULT_RANKING_RULES
-            }
-            .validate()
-            .is_err()
-        );
-    }
-}

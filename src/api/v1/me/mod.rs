@@ -7,6 +7,7 @@ mod webhooks;
 use crate::api::{
     ApiError, ApiState, ErrorResponse,
     extractors::{AuthenticatedPlayer, BrowserAuthenticatedPlayer, csrf_token},
+    patch::Patch,
     v1::PlayerSummary,
 };
 use axum::{
@@ -44,6 +45,9 @@ pub(crate) struct MeResponse {
     /// Optional plain-text site notice; null hides the banner.
     #[schema(required)]
     site_notice: Option<String>,
+    /// Optional LFS join URL (e.g. `lfs://join=...`) for the ZINC server.
+    #[schema(required)]
+    zinc_join_url: Option<String>,
     /// Maximum accepted size of one uploaded SPR replay, in bytes.
     max_spr_upload_bytes: usize,
 }
@@ -52,22 +56,15 @@ pub(crate) struct MeResponse {
 #[derive(Debug, Deserialize, ToSchema)]
 pub(crate) struct UpdateMeRequest {
     /// ISO 3166-1 alpha-2 nation code, or null to leave the nation unset.
-    #[serde(default, deserialize_with = "deserialize_patch_field")]
+    #[serde(default)]
     #[schema(value_type = Option<String>)]
-    country_code: Option<Option<String>>,
+    country_code: Patch<String>,
     /// FlagCDN code. Null uses the country flag; omitted keeps the current choice.
-    #[serde(default, deserialize_with = "deserialize_patch_field")]
+    #[serde(default)]
     #[schema(value_type = Option<String>)]
-    flag_code: Option<Option<String>>,
+    flag_code: Patch<String>,
     /// Public links. Omitted preserves links; an empty object clears them.
     profile_links: Option<ProfileLinks>,
-}
-
-// Missing leaves the field unchanged; null clears it.
-fn deserialize_patch_field<'de, D: serde::Deserializer<'de>>(
-    deserializer: D,
-) -> Result<Option<Option<String>>, D::Error> {
-    Option::<String>::deserialize(deserializer).map(Some)
 }
 
 pub(super) fn router() -> OpenApiRouter<ApiState> {
@@ -126,6 +123,12 @@ pub(crate) async fn get(
             .as_deref()
             .map(str::trim)
             .filter(|notice| !notice.is_empty())
+            .map(str::to_owned),
+        zinc_join_url: state
+            .zinc_join_url
+            .as_deref()
+            .map(str::trim)
+            .filter(|url| !url.is_empty())
             .map(str::to_owned),
         max_spr_upload_bytes: state.hotlaps.max_spr_upload_bytes(),
     }))
@@ -190,22 +193,20 @@ impl UpdateMeRequest {
         current_flag: Option<FlagCode>,
     ) -> Result<(Option<Country>, Option<FlagCode>), ApiError> {
         let country_code = match self.country_code {
-            None => current_country,
-            Some(code) => code
-                .as_deref()
-                .map(str::trim)
-                .map(|code| Country::from_alpha2(code.to_ascii_uppercase()))
-                .transpose()
-                .map_err(|_| {
+            Patch::Keep => current_country,
+            Patch::Clear => None,
+            Patch::Set(code) => Some(
+                Country::from_alpha2(code.trim().to_ascii_uppercase()).map_err(|_| {
                     ApiError::new(
                         StatusCode::BAD_REQUEST,
                         "invalid_country_code",
                         "Choose a valid country code",
                     )
                 })?,
+            ),
         };
         let flag_code = match self.flag_code {
-            Some(Some(code)) => {
+            Patch::Set(code) => {
                 let flag = FlagCode::parse(&code)
                     .filter(|flag| country_code.is_some_and(|country| country.allows_flag(*flag)))
                     .ok_or_else(|| {
@@ -217,8 +218,8 @@ impl UpdateMeRequest {
                     })?;
                 Some(flag)
             }
-            Some(None) => None,
-            None => current_flag
+            Patch::Clear => None,
+            Patch::Keep => current_flag
                 .filter(|flag| country_code.is_some_and(|country| country.allows_flag(*flag))),
         };
         Ok((country_code, flag_code))
@@ -244,7 +245,7 @@ mod tests {
                         ..Default::default()
                     },
                     site_notice: notice.map(str::to_owned),
-                    ..ApiState::for_tests(Default::default())
+                    ..ApiState::for_tests(sea_orm::DatabaseConnection::default())
                 };
                 let session = Session::new(
                     None,
@@ -257,7 +258,7 @@ mod tests {
                 assert_eq!(response.site_notice.as_deref(), expected);
                 assert!(!response.allow_uploads);
                 assert!(!response.authenticated);
-                assert!(response.csrf_token.is_empty());
+                assert_eq!(response.csrf_token, "");
                 assert!(session.is_empty().await);
             }
         }

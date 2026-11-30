@@ -15,16 +15,17 @@
 
 <div
 	class={cn(
-		'corner-ribbon pointer-events-none absolute top-0 z-10 aspect-square h-full max-h-36',
+		'corner-ribbon pointer-events-none absolute top-0 z-10 size-36',
 		corner === 'right' ? 'right-0' : 'left-0',
 		className,
 	)}
 	class:left={corner === 'left'}
 >
 	<span
-		class="absolute text-center text-2xl leading-8 font-bold tracking-wider text-white uppercase"
-		>{label}</span
+		class="absolute w-[85%] text-center text-sm leading-5 font-bold tracking-wide text-balance text-white uppercase"
 	>
+		{label}
+	</span>
 </div>
 
 <style>

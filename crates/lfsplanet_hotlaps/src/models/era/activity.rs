@@ -25,6 +25,22 @@ pub struct WorldRecordHolder {
     pub world_records: i64,
 }
 
+/// Current records grouped by the holder's current nation.
+#[derive(Debug, Clone, PartialEq, Eq, FromQueryResult)]
+pub struct NationWorldRecordHolder {
+    pub position: i64,
+    pub country_code: String,
+    pub world_records: i64,
+}
+
+/// Current records grouped by the holder's current active teams.
+#[derive(Debug, Clone, PartialEq, Eq, FromQueryResult)]
+pub struct TeamWorldRecordHolder {
+    pub position: i64,
+    pub team_id: i64,
+    pub world_records: i64,
+}
+
 /// Ranks an era's world record holders by record count, most records first.
 ///
 /// Shared by the world record table and the world record leader badge so the
@@ -61,6 +77,55 @@ struct SingleHotlapPlayer {
 }
 
 impl Era {
+    pub async fn list_nation_world_record_holders<C: ConnectionTrait>(
+        &self,
+        database: &C,
+    ) -> Result<Vec<NationWorldRecordHolder>, sea_orm::DbErr> {
+        NationWorldRecordHolder::find_by_statement(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            r"
+WITH totals AS (
+    SELECT player.country_code, COUNT(*)::BIGINT AS world_records
+    FROM hotlap_personal_best best
+    JOIN chart ON chart.id = best.chart_id
+    JOIN player ON player.id = best.player_id
+    WHERE chart.era_id = $1 AND best.position = 1 AND player.country_code IS NOT NULL
+    GROUP BY player.country_code
+)
+SELECT RANK() OVER (ORDER BY world_records DESC) AS position, country_code, world_records
+FROM totals ORDER BY position, country_code
+",
+            [self.id.into()],
+        ))
+        .all(database)
+        .await
+    }
+
+    pub async fn list_team_world_record_holders<C: ConnectionTrait>(
+        &self,
+        database: &C,
+    ) -> Result<Vec<TeamWorldRecordHolder>, sea_orm::DbErr> {
+        TeamWorldRecordHolder::find_by_statement(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            r"
+WITH totals AS (
+    SELECT team.id AS team_id, COUNT(*)::BIGINT AS world_records
+    FROM hotlap_personal_best best
+    JOIN chart ON chart.id = best.chart_id
+    JOIN team_member ON team_member.player_id = best.player_id
+    JOIN team ON team.id = team_member.team_id AND team.status = 'active'
+    WHERE chart.era_id = $1 AND best.position = 1
+    GROUP BY team.id
+)
+SELECT RANK() OVER (ORDER BY world_records DESC) AS position, team_id, world_records
+FROM totals ORDER BY position, team_id
+",
+            [self.id.into()],
+        ))
+        .all(database)
+        .await
+    }
+
     /// Counts each player's current individual-chart podium positions.
     pub async fn list_podium_counts<C: ConnectionTrait>(
         &self,

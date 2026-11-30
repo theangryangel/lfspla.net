@@ -7,6 +7,8 @@ import * as LfsplanetApi from "../index.js";
  */
 export interface ZincRaceResponse {
   race: LfsplanetApi.ZincRaceSummary;
+  /** Server-generated race report and chronological key moments. */
+  report: LfsplanetApi.ZincRaceReport;
   /** Classified drivers in order, then the rest by laps done. */
   results: LfsplanetApi.ZincRaceResult[];
 }

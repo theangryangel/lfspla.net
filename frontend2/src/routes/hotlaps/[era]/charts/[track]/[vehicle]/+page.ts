@@ -16,7 +16,7 @@ export const load: PageLoad = async ({
 }) => {
   const api = createApi(fetch);
   depends("app:hotlaps");
-  const { breadcrumbs, era } = await parent();
+  const { era } = await parent();
   const filters = {
     country: url.searchParams.get("country")?.toUpperCase() ?? "",
     controller: url.searchParams.get("controller") ?? "",
@@ -82,12 +82,6 @@ export const load: PageLoad = async ({
     track,
     vehicle,
     reason,
-    breadcrumbs: [
-      ...breadcrumbs,
-      {
-        label: `${track?.code ?? params.track} / ${vehicle?.code ?? params.vehicle}`,
-        href: `/hotlaps/${params.era}/charts/${encodeURIComponent(params.track)}/${encodeURIComponent(params.vehicle)}`,
-      },
-    ],
+    title: `${track?.code ?? params.track} / ${vehicle?.code ?? params.vehicle}`,
   };
 };

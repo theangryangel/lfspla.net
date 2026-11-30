@@ -13,6 +13,10 @@ export interface StatsResponse {
   spotlight_uploads: number;
   /** Ordered, eligible homepage cards. Unsupported selections are omitted. */
   spotlights: LfsplanetApi.SpotlightResponse[];
+  /** Active teams; disbanded teams are not counted. */
+  teams: number;
   /** All hotlaps whose validation state is valid. */
   validated_hotlaps: number;
+  /** ZINC races with results. */
+  zinc_races: number;
 }

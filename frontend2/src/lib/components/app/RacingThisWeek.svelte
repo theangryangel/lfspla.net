@@ -1,13 +1,14 @@
 <script lang="ts">
-	import ArrowRight from '@lucide/svelte/icons/arrow-right';
 	import DateTime from '#lib/components/app/DateTime.svelte';
 	import type { EventSummary } from '#lib/api.js';
-	import { Button } from '#lib/components/ui/button/index.js';
 	import Panel from './Panel.svelte';
 	import Thumbnail from './Thumbnail.svelte';
 	import Empty from './Empty.svelte';
 
-	let { events }: { events: EventSummary[] | null } = $props();
+	let {
+		events,
+		showEmpty = false,
+	}: { events: EventSummary[] | null; showEmpty?: boolean } = $props();
 	const days = $derived.by(() => {
 		const groups = new Map<string, EventSummary[]>();
 		for (const event of events ?? []) {
@@ -20,12 +21,14 @@
 	});
 </script>
 
-{#if events === null || events.length}
+{#if events === null || events.length || showEmpty}
 	<Panel title="Racing this week" appearance="data" surface={false} flush>
 		{#if events === null}
 			<Empty title="Events couldn’t be loaded">
 				<p>Please try again later.</p>
 			</Empty>
+		{:else if events.length === 0}
+			<Empty title="Nothing scheduled this week" />
 		{:else}
 			<ul class="racing-data text-sm">
 				{#each days as day (day.key)}
@@ -70,10 +73,5 @@
 				{/each}
 			</ul>
 		{/if}
-		<div class="flex justify-end pt-2">
-			<Button variant="link" href="/events">
-				All events <ArrowRight class="size-4" aria-hidden="true" />
-			</Button>
-		</div>
 	</Panel>
 {/if}

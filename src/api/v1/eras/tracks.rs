@@ -16,7 +16,7 @@ use utoipa_axum::{router::OpenApiRouter, routes};
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub(crate) struct TrackSummary {
     code: String,
-    name: String,
+    pub(crate) name: String,
     location: TrackLocationSummary,
     reverse: bool,
     open_configuration: bool,
@@ -79,7 +79,7 @@ pub(crate) async fn list_for_era(
             }
         })
         .transpose()
-        .map_err(|_| {
+        .map_err(|()| {
             ApiError::new(
                 axum::http::StatusCode::BAD_REQUEST,
                 "invalid_vehicle",

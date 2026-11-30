@@ -1,0 +1,4 @@
+kind: ZincTrack
+track: BL1
+times:
+  - set: { at: "06:00" }

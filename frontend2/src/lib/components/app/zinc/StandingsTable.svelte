@@ -3,23 +3,35 @@
 	import * as Table from '#lib/components/ui/table/index.js';
 	import DriverCell from './DriverCell.svelte';
 	import type { ZincStanding } from '#lib/api.js';
+	import SafetyRating from './SafetyRating.svelte';
 
-	let { standings }: { standings: ZincStanding[] } = $props();
+	let {
+		standings,
+		compact = false,
+	}: {
+		standings: ZincStanding[];
+		/** Points and wins only, for a narrow column. */
+		compact?: boolean;
+	} = $props();
+	const extra = $derived(compact ? 'hidden' : 'hidden sm:table-cell');
 </script>
 
 <TableFrame appearance="data">
-	<Table.Root
-		class="[&_th:first-child]:pl-4 [&_td:first-child]:pl-4 [&_th:last-child]:pr-4 [&_td:last-child]:pr-4"
-		aria-label="Standings"
-	>
+	<Table.Root aria-label="Standings">
 		<Table.Header>
 			<Table.Row>
 				<Table.Head class="w-14">#</Table.Head>
-				<Table.Head>Driver</Table.Head>
+				<Table.Head class="w-full">Driver</Table.Head>
 				<Table.Head class="text-right">Points</Table.Head>
+				<Table.Head
+					class={[extra, 'text-right']}
+					title="Safety Rating (0.00-4.99)"
+				>
+					SR
+				</Table.Head>
 				<Table.Head class="text-right">Wins</Table.Head>
-				<Table.Head class="hidden text-right sm:table-cell">Podiums</Table.Head>
-				<Table.Head class="hidden text-right sm:table-cell">Races</Table.Head>
+				<Table.Head class={[extra, 'text-right']}>Podiums</Table.Head>
+				<Table.Head class={[extra, 'text-right']}>Races</Table.Head>
 			</Table.Row>
 		</Table.Header>
 		<Table.Body>
@@ -34,14 +46,19 @@
 					<Table.Cell class="text-right font-semibold tabular-nums">
 						{standing.points.toLocaleString()}
 					</Table.Cell>
+					<Table.Cell
+						class={[extra, 'text-right font-mono font-semibold tabular-nums']}
+					>
+						<SafetyRating value={standing.safety_rating} />
+					</Table.Cell>
 					<Table.Cell class="text-right tabular-nums">
 						{standing.wins}
 					</Table.Cell>
-					<Table.Cell class="hidden text-right tabular-nums sm:table-cell">
+					<Table.Cell class={[extra, 'text-right tabular-nums']}>
 						{standing.podiums}
 					</Table.Cell>
 					<Table.Cell
-						class="hidden text-right tabular-nums text-muted-foreground sm:table-cell"
+						class={[extra, 'text-right tabular-nums text-muted-foreground']}
 					>
 						{standing.races}
 					</Table.Cell>

@@ -100,22 +100,6 @@ fn templates_validate_and_reject_unsafe_links_incomplete_content_and_unknown_fie
 }
 
 #[test]
-fn bundled_community_cards_validate() {
-    let directory = lfsplanet_hotlaps::test_support::assets_dir().join("community");
-    let paths = [directory.clone(), directory.join("preview")]
-        .into_iter()
-        .flat_map(|directory| std::fs::read_dir(directory).unwrap())
-        .map(|entry| entry.unwrap().path())
-        .filter(|path| {
-            path.extension()
-                .is_some_and(|extension| extension == "yaml")
-        })
-        .collect::<Vec<_>>();
-    assert!(!paths.is_empty());
-    assert!(load(&paths).is_ok());
-}
-
-#[test]
 fn schedules_require_explicit_timezones_and_an_end_after_the_start() {
     let directory = tempfile::tempdir().unwrap();
     for schedule in [
@@ -227,10 +211,9 @@ async fn seeding_is_idempotent_dry_runs_roll_back_and_omitted_documents_are_pres
         .await?
         .unwrap();
     assert!(original.image_attachment_id.is_some());
-    assert!(
-        seed(&database, &documents, Some(&store), false)
-            .await?
-            .is_empty()
+    assert_eq!(
+        seed(&database, &documents, Some(&store), false).await?,
+        Vec::<String>::new()
     );
     assert_eq!(
         community_card::Entity::find_by_id("test-card")

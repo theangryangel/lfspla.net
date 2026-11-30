@@ -17,6 +17,10 @@ use lfsplanet_hotlaps::{
     models::era::definition::EraDefinition,
     services::catalogue::{self as eras, EraSource, PendingEras, eras::EraChange},
 };
+use lfsplanet_zinc::services::catalogue::{
+    self as zinc, SourceCombo, SourceTrack, SourceVehicles, ZincComboDefinition,
+    ZincTrackDefinition, ZincVehiclesDefinition,
+};
 use object_store::ObjectStore;
 use sea_orm::{DatabaseConnection, DatabaseTransaction};
 use std::path::{Path, PathBuf};
@@ -30,6 +34,9 @@ enum Document {
     Vehicle(VehicleDefinition),
     Era(EraDefinition),
     CommunityCard(CommunityCardDefinition),
+    ZincVehicles(ZincVehiclesDefinition),
+    ZincTrack(ZincTrackDefinition),
+    ZincCombo(ZincComboDefinition),
 }
 
 /// Loaded and validated documents, grouped by owning crate.
@@ -38,6 +45,9 @@ pub(crate) struct Batch {
     core: Vec<SourceDefinition<CatalogueDefinition>>,
     eras: Vec<EraSource>,
     cards: Vec<SourceCard>,
+    zinc_vehicles: Vec<SourceVehicles>,
+    zinc_tracks: Vec<SourceTrack>,
+    zinc_combos: Vec<SourceCombo>,
 }
 
 /// Load and validate every file before the catalogue changes.
@@ -66,11 +76,27 @@ pub(crate) fn load(paths: &[PathBuf]) -> anyhow::Result<Batch> {
             Document::CommunityCard(definition) => {
                 batch.cards.push(SourceDefinition { source, definition });
             }
+            Document::ZincVehicles(definition) => {
+                batch
+                    .zinc_vehicles
+                    .push(SourceDefinition { source, definition });
+            }
+            Document::ZincTrack(definition) => {
+                batch
+                    .zinc_tracks
+                    .push(SourceDefinition { source, definition });
+            }
+            Document::ZincCombo(definition) => {
+                batch
+                    .zinc_combos
+                    .push(SourceDefinition { source, definition });
+            }
         }
     }
     core::load::validate(&batch.core)?;
     eras::load::prepare(&mut batch.eras)?;
     cards::validate(&batch.cards)?;
+    zinc::validate(&batch.zinc_vehicles, &batch.zinc_tracks, &batch.zinc_combos)?;
     Ok(batch)
 }
 
@@ -79,6 +105,7 @@ pub(crate) struct Applied {
     pub(crate) core: core::Applied,
     pub(crate) eras: Vec<EraSlug>,
     pub(crate) cards: Vec<String>,
+    pub(crate) zinc: zinc::Applied,
 }
 
 /// A batch applied inside a caller's transaction, with era badge rebuilds outstanding.
@@ -86,6 +113,7 @@ pub(crate) struct Pending {
     core: core::Applied,
     eras: PendingEras,
     cards: Vec<String>,
+    zinc: zinc::Applied,
 }
 
 impl Pending {
@@ -95,6 +123,7 @@ impl Pending {
             core: self.core,
             eras: self.eras.applied,
             cards: self.cards,
+            zinc: self.zinc,
         }
     }
 
@@ -104,6 +133,7 @@ impl Pending {
             core: self.core,
             eras: self.eras.finish(database).await?,
             cards: self.cards,
+            zinc: self.zinc,
         })
     }
 }
@@ -122,7 +152,19 @@ pub(crate) async fn apply_in(
     let cards = cards::apply(transaction, &batch.cards, object_store, dry_run).await?;
     // Always runs: it also checks ranking badge references the shared kinds may break.
     let eras = eras::seed_in(transaction, &batch.eras, dry_run, review).await?;
-    Ok(Pending { core, eras, cards })
+    let zinc = zinc::apply(
+        transaction,
+        &batch.zinc_vehicles,
+        &batch.zinc_tracks,
+        &batch.zinc_combos,
+    )
+    .await?;
+    Ok(Pending {
+        core,
+        eras,
+        cards,
+        zinc,
+    })
 }
 
 #[cfg(test)]
@@ -171,7 +213,7 @@ mod tests {
             (
                 "unknown.yaml",
                 "kind: Track\nid: BL1\n",
-                "expected one of Badge, Location, Vehicle, Era, CommunityCard",
+                "expected one of Badge, Location, Vehicle, Era, CommunityCard, ZincVehicles, ZincTrack, ZincCombo",
             ),
         ] {
             let path = write(directory.path(), name, body);

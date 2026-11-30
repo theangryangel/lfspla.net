@@ -6,6 +6,7 @@ pub mod v1;
 mod auth;
 mod error;
 mod pagination;
+pub(crate) mod patch;
 mod state;
 
 pub(crate) mod extractors;
@@ -58,7 +59,7 @@ pub async fn run(args: &Args) -> anyhow::Result<()> {
     let settings = Settings::load(&args.config)?;
     let database = db::connect(&settings.database, 10).await?;
 
-    let app = application(database, &settings)?;
+    let app = application(&database, &settings)?;
     let listener = tokio::net::TcpListener::bind(settings.web.listen)
         .await
         .with_context(|| format!("failed to listen on {}", settings.web.listen))?;
@@ -130,7 +131,7 @@ pub fn router(max_spr_upload_bytes: usize) -> Router<ApiState> {
 }
 
 /// Wires the public routes to runtime dependencies and middleware.
-pub fn application(database: DatabaseConnection, settings: &Settings) -> anyhow::Result<Router> {
+pub fn application(database: &DatabaseConnection, settings: &Settings) -> anyhow::Result<Router> {
     let object_store = storage::build(&settings.storage)?;
     let oauth = settings
         .lfs_net
@@ -143,6 +144,10 @@ pub fn application(database: DatabaseConnection, settings: &Settings) -> anyhow:
         object_store,
         hotlaps: settings.hotlaps.clone(),
         site_notice: settings.web.site_notice.clone(),
+        zinc_join_url: settings
+            .zinc
+            .as_ref()
+            .and_then(|zinc| zinc.join_url.clone()),
     };
 
     // Share SeaORM's SQLx 0.9 connection pool with the session store.
@@ -154,6 +159,9 @@ pub fn application(database: DatabaseConnection, settings: &Settings) -> anyhow:
         .with_path("/")
         .with_secure(settings.web.cookie_secure)
         .with_expiry(Expiry::OnInactivity(Duration::days(7)))
+        // Reads count as activity too; otherwise active users expire seven
+        // days after the last write that actually changed session data.
+        .with_always_save(true)
         .with_private(Key::from(settings.web.session_key.as_slice()));
     let app = router(settings.hotlaps.max_spr_upload_bytes())
         .route("/health/live", get(live))

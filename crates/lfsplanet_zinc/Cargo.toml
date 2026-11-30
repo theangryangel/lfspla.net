@@ -10,15 +10,18 @@ test-database = ["lfsplanet_core/test-database"]
 
 [dependencies]
 anyhow = { workspace = true }
+futures = { workspace = true }
 insim = { workspace = true, features = ["tokio"] }
 insim_extra = { workspace = true }
 lfsplanet_core = { workspace = true }
+rand = { workspace = true }
 sea-orm = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 time = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
+utoipa = { workspace = true }
 
 [dev-dependencies]
 insim = { workspace = true, features = ["test-util"] }

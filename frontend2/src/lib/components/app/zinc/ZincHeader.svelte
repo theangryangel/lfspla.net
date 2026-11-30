@@ -1,8 +1,10 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
+	import PlayIcon from '@lucide/svelte/icons/play';
 	import { page } from '$app/state';
-	import CornerRibbon from '#lib/components/app/CornerRibbon.svelte';
+	import { useSession } from '#lib/session.svelte.js';
 	import ZincElement from './ZincElement.svelte';
+	import RecordHighlight from '#lib/components/app/RecordHighlight.svelte';
 
 	/**
 	 * Every ZINC page's header: one background image, and ZINC's own
@@ -24,22 +26,46 @@
 		children?: Snippet;
 	} = $props();
 
+	const session = useSession();
+	const joinUrl = $derived(session.me.zinc_join_url);
+
 	const sections = [
-		{ href: '/zinc', label: 'Overview' },
-		{ href: '/zinc/standings', label: 'Standings' },
-		{ href: '/zinc/races', label: 'Races' },
-		{ href: '/zinc/fastest-laps', label: 'Fastest laps' },
+		{ href: '/zinc', label: 'Overview', match: ['/zinc'] },
+		{ href: '/zinc/standings', label: 'Standings', match: ['/zinc/standings'] },
+		{ href: '/zinc/races', label: 'Races', match: ['/zinc/races'] },
+		{
+			href: '/zinc/combos',
+			label: 'Series',
+			match: ['/zinc/combos', '/zinc/vehicles'],
+		},
+		{ href: '/zinc/about', label: 'About', match: ['/zinc/about'] },
 	];
-	const current = (href: string) =>
-		href === '/zinc'
-			? page.url.pathname === '/zinc'
-			: page.url.pathname === href || page.url.pathname.startsWith(`${href}/`);
+	// Loaded by ZINC's layout; left out if they couldn't be.
+	const figures = $derived(
+		(
+			[
+				['racers', 'racer', 'racers'],
+				['races', 'race', 'races'],
+			] as const
+		).flatMap(([key, one, many]) => {
+			const value = page.data.zincFigures?.[key] as number | null | undefined;
+			return value == null
+				? []
+				: [{ key, value, label: value === 1 ? one : many }];
+		}),
+	);
+	const current = (match: string[]) =>
+		match.some((href) =>
+			href === '/zinc'
+				? page.url.pathname === '/zinc'
+				: page.url.pathname === href ||
+					page.url.pathname.startsWith(`${href}/`),
+		);
 </script>
 
 <header
-	class="relative isolate overflow-hidden border-b border-white/15 text-white"
+	class="zinc-header dark relative isolate overflow-hidden border-b border-white/15 bg-zinc-950 text-white"
 >
-	{#if size === 'hero'}<CornerRibbon />{/if}
 	<img
 		src="/images/navigation/drivers.webp"
 		alt=""
@@ -51,15 +77,15 @@
 		]}
 	/>
 	<div
-		class="absolute inset-0 -z-20 bg-linear-to-r from-[#111113] via-[#111113]/90 to-[#111113]/35"
+		class="absolute inset-0 -z-20 bg-linear-to-r from-zinc-950 via-zinc-950/90 to-zinc-950/35"
 	></div>
 
 	{#if size === 'hero'}
 		<div
-			class="absolute inset-x-0 bottom-0 -z-10 h-1/3 bg-linear-to-t from-[#111113] to-transparent"
+			class="absolute inset-x-0 bottom-0 -z-10 h-1/3 bg-linear-to-t from-zinc-950 to-transparent"
 		></div>
 		<div
-			class="mx-auto grid w-full max-w-screen-2xl gap-8 px-4 py-10 md:grid-cols-[minmax(0,1fr)_auto] md:items-center md:px-6 md:py-14"
+			class="mx-auto grid w-full max-w-screen-2xl gap-6 px-4 py-6 md:grid-cols-[minmax(0,1fr)_auto] md:items-center md:px-6 md:py-8"
 		>
 			<div class="min-w-0">{@render children?.()}</div>
 			<div class="hidden md:block"><ZincElement /></div>
@@ -70,7 +96,7 @@
 
 	<nav
 		aria-label="ZINC"
-		class={size === 'hero' ? 'border-t border-white/10 bg-[#111113]/60' : ''}
+		class={size === 'hero' ? 'border-t border-white/10 bg-zinc-950/60' : ''}
 	>
 		<div
 			class="mx-auto flex w-full max-w-screen-2xl items-center gap-5 px-4 md:px-6"
@@ -90,14 +116,89 @@
 					<li>
 						<a
 							href={section.href}
-							aria-current={current(section.href) ? 'page' : undefined}
-							class="racing-section-title block border-b-2 border-transparent py-3 text-sm whitespace-nowrap text-white/70 transition-colors hover:text-white aria-[current=page]:border-brand-yellow aria-[current=page]:text-brand-yellow"
+							aria-current={current(section.match) ? 'page' : undefined}
+							class="racing-tab block border-b-2 border-transparent py-3 whitespace-nowrap text-white/70 transition-colors hover:text-white aria-[current=page]:border-brand-yellow aria-[current=page]:text-brand-yellow"
 						>
 							{section.label}
 						</a>
 					</li>
 				{/each}
 			</ul>
+			{#if joinUrl || figures.length}
+				<div class="ml-auto flex shrink-0 items-center gap-4 self-stretch">
+					{#if joinUrl}
+						<a
+							href={joinUrl}
+							class="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-brand-yellow/60 bg-brand-yellow/15 px-3 text-sm font-semibold whitespace-nowrap text-brand-yellow transition-colors hover:bg-brand-yellow hover:text-black focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-yellow"
+						>
+							<PlayIcon class="size-3.5 fill-current" aria-hidden="true" />
+							Join server
+						</a>
+					{/if}
+					{#if figures.length}
+						<!-- The site's record highlights, in ZINC's yellow, bleed to the
+						     viewport's right edge. -->
+						<div
+							class="zinc-figures hidden shrink-0 self-stretch sm:flex"
+						>
+							{#each figures as figure, index (figure.key)}
+								<RecordHighlight
+									title={figure.label}
+									showTitle={false}
+									compact
+									flushEnd={index === figures.length - 1}
+									class="content-center py-0 lg:w-auto lg:py-0 lg:pr-8 lg:pl-12"
+								>
+									<p class="flex items-baseline gap-1.5 whitespace-nowrap">
+										<span class="zinc-figure">
+											{figure.value.toLocaleString()}
+										</span>
+										<span class="racing-tab">{figure.label}</span>
+									</p>
+								</RecordHighlight>
+							{/each}
+						</div>
+					{/if}
+				</div>
+			{/if}
 		</div>
 	</nav>
 </header>
+
+<style>
+	.zinc-header {
+		container-type: inline-size;
+		--header-gutter: 1rem;
+	}
+	.zinc-figures {
+		--header-bleed: calc(
+			max(0px, (100cqw - 96rem) / 2) + var(--header-gutter)
+		);
+	}
+	@media (min-width: 48rem) {
+		.zinc-header {
+			--header-gutter: 1.5rem;
+		}
+	}
+	@media (min-width: 40rem) {
+		.zinc-figures :global(.record-highlight:last-child)::before {
+			right: calc(-1 * var(--header-bleed));
+		}
+	}
+	@media (min-width: 64rem) {
+		/* Overlap the slants, as the highlights do on the home page. */
+		.zinc-figures :global(.record-highlight + .record-highlight) {
+			margin-left: calc(-1 * var(--highlight-slant));
+		}
+		.zinc-figures :global(.record-highlight:last-child)::before {
+			clip-path: polygon(var(--highlight-slant) 0, 100% 0, 100% 100%, 0 100%);
+		}
+	}
+	.zinc-figure {
+		font-family: 'Barlow Condensed', sans-serif;
+		font-size: 1.5rem;
+		font-weight: 700;
+		font-style: italic;
+		line-height: 1;
+	}
+</style>

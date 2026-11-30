@@ -76,11 +76,29 @@ HTTP adapters resolve ownership and chart scope, and API conversion builds
 public responses. Services own complete workflows rather than these reads.
 
 The era combinations listing includes `participants`, counting drivers with a
-current valid personal best on each chart. `column=participants&order=desc`
-provides the era overview's "Most hotlapped combos" tab. PostgreSQL counts using
+current valid personal best on each chart. `column=participants` powers the
+shared "Find your next hotlap" dialog, with unclaimed charts, fewest drivers and most
+drivers views plus track/vehicle filters. Driver-count bounds filter before
+pagination. PostgreSQL counts using
 the existing personal-best chart indexes and sorts before pagination; repeated
 uploads do not inflate the counts. Catalogue sorts retain their existing default
 order and only count participants for the returned page.
+
+The era overview shows a short recent-laps feed and paginated world record
+holders, with personal, nation and team views. The nation and team endpoints
+aggregate current first places from the same chart personal-best projection as
+the personal view. They use current nationality and active team membership;
+players can contribute to multiple teams. The separate `/hotlaps/{era}/laps`
+page owns lap browsing, sorting and filters, including combinable world-record
+and personal-lap boolean filters in the shared filter bar. World records default
+to oldest first, with explicit column sorting taking precedence. Overview totals
+remain era-wide. The holder table and discovery dialog use the shared pagination
+component; dialog pages remain local and leave the page URL alone.
+
+The overview uses LayerChart for validated laps over time, grouped by UTC
+submission month with empty months included between the first and last lap.
+The monthly API counts all currently valid submissions, including imports and
+older personal bests, and shares the era statistics' one-hour cache lifetime.
 
 Each library's `src/services` owns complete application workflows:
 

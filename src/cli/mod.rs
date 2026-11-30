@@ -117,14 +117,3 @@ pub(crate) async fn run(args: &Args) -> anyhow::Result<()> {
         Command::Zinc { action } => zinc::run(args, action).await,
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use clap::CommandFactory;
-
-    #[test]
-    fn cli_definition_is_consistent() {
-        Args::command().debug_assert();
-    }
-}

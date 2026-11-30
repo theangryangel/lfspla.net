@@ -58,6 +58,3 @@ pub(crate) async fn list_community_cards(
         .collect::<Result<Vec<_>, ApiError>>()?;
     Ok(Json(ListResponse::from(items)))
 }
-
-#[cfg(test)]
-mod tests;

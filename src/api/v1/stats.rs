@@ -8,7 +8,10 @@ use crate::api::{
 };
 use axum::{Json, extract::State};
 use axum_response_cache::CacheLayer;
+use lfsplanet_core::models::team;
 use lfsplanet_hotlaps::models::site_stats::SiteStats;
+use lfsplanet_zinc::models::round;
+use sea_orm::{ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter};
 use serde::Serialize;
 use std::time::Duration;
 use utoipa::ToSchema;
@@ -23,6 +26,10 @@ pub(crate) struct StatsResponse {
     combinations: i64,
     /// All eras, including closed historical eras.
     eras: i64,
+    /// Active teams; disbanded teams are not counted.
+    teams: i64,
+    /// ZINC races with results.
+    zinc_races: i64,
     /// Number of validated uploads sampled, capped at 100. Includes demo laps; excludes historical imports.
     spotlight_uploads: i64,
     /// Ordered, eligible homepage cards. Unsupported selections are omitted.
@@ -54,7 +61,7 @@ pub(super) fn router() -> OpenApiRouter<ApiState> {
         // This endpoint has no parameters or personalised responses. Ignore
         // query strings so arbitrary URLs cannot grow the cache.
         CacheLayer::with_lifespan_and_keyer(
-            Duration::from_secs(60 * 60),
+            Duration::from_hours(1),
             |request: &axum::extract::Request| request.method().clone(),
         ),
     )
@@ -68,6 +75,13 @@ pub(crate) async fn get_stats(
     let totals = SiteStats::load(&state.database)
         .await
         .map_err(ApiError::database)?;
+    let (teams, zinc_races) = tokio::try_join!(
+        team::Entity::find()
+            .filter(team::Column::Status.eq(team::Status::Active))
+            .count(&state.database),
+        round::Entity::find().count(&state.database),
+    )
+    .map_err(ApiError::database)?;
     let locations = super::track_locations::TrackLocationSummary::load(&state.database).await?;
     let convert_combo =
         |combo: lfsplanet_hotlaps::models::site_stats::ComboSpotlight| -> Result<_, ApiError> {
@@ -137,6 +151,8 @@ pub(crate) async fn get_stats(
         drivers: totals.drivers,
         combinations: totals.combinations,
         eras: totals.eras,
+        teams: i64::try_from(teams).unwrap_or(i64::MAX),
+        zinc_races: i64::try_from(zinc_races).unwrap_or(i64::MAX),
         spotlight_uploads: totals.spotlight_uploads,
         spotlights,
     }))

@@ -3,8 +3,6 @@
 	import CompareButton from '#lib/components/app/CompareButton.svelte';
 	import Empty from '#lib/components/app/Empty.svelte';
 	import Flag from '#lib/components/app/Flag.svelte';
-	import PageIdentity from '#lib/components/app/PageIdentity.svelte';
-	import PageHeading from '#lib/components/app/PageHeading.svelte';
 	import { setQuery } from '#lib/query.js';
 	import FilterBar from '#lib/components/app/FilterBar.svelte';
 	import PaginationControls from '#lib/components/app/PaginationControls.svelte';
@@ -28,14 +26,10 @@
 </script>
 
 <main id="main" class="w-full min-w-0 flex-1">
-	<PageIdentity label="Driver directory identity">
-		<div class="py-2">
-			<PageHeading title="Drivers"
-				>Find drivers and explore their racing records.</PageHeading
-			>
-		</div>
-	</PageIdentity>
 	<div class="mx-auto w-full max-w-screen-2xl space-y-4 p-4 md:p-6">
+		<div class="flex flex-wrap items-center justify-between gap-3">
+			<h1 class="racing-page-title">Drivers</h1>
+		</div>
 		<FilterBar
 			filters={data.filters}
 			{loading}
@@ -72,11 +66,12 @@
 								<span class="min-w-0">
 									<span
 										class="block break-words font-semibold group-hover:underline"
-										>{player.display_name}</span
 									>
-									<span class="block break-words text-muted-foreground"
-										>{player.lfs_username}</span
-									>
+										{player.display_name}
+									</span>
+									<span class="block break-words text-muted-foreground">
+										{player.lfs_username}
+									</span>
 								</span>
 							</a>
 							<div class="shrink-0"><CompareButton driver={player} /></div>
@@ -87,13 +82,13 @@
 					Matches are shown in username order.
 				</p>
 			{:else if data.players.pagination.total_items > 0}
-				<Empty title="No drivers on this page"
-					><p>Choose an earlier page to see drivers.</p></Empty
-				>
+				<Empty title="No drivers on this page">
+					<p>Choose an earlier page to see drivers.</p>
+				</Empty>
 			{:else if hasFilters}
-				<Empty title="No matching drivers"
-					><p>Try changing the name or removing a filter.</p></Empty
-				>
+				<Empty title="No matching drivers">
+					<p>Try changing the name or removing a filter.</p>
+				</Empty>
 			{:else}
 				<Empty title="No drivers available" />
 			{/if}

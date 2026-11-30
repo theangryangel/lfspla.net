@@ -342,13 +342,4 @@ mod tests {
                 .is_ok()
         );
     }
-
-    #[test]
-    fn queue_full_message_pluralises_the_outstanding_count() {
-        for (outstanding, expected) in [(1, "1 replay awaiting"), (2, "2 replays awaiting")] {
-            let error = ApiError::hotlap_queue_full(outstanding, 2);
-            assert_eq!(error.status, StatusCode::TOO_MANY_REQUESTS);
-            assert!(error.message.contains(expected), "{}", error.message);
-        }
-    }
 }

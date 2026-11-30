@@ -19,11 +19,13 @@ const STANDINGS_SIZE: u64 = 100;
 mod badge;
 mod charts;
 mod rules;
+mod teams;
 
 pub use badge::RankingBadgeDefinition;
 pub use badge::RankingBadgeQualification;
 pub use charts::RankingWithCharts;
 pub use rules::RankingRules;
+pub use teams::TeamRankingRow;
 
 #[sea_orm::model]
 #[derive(Clone, Debug, PartialEq, DeriveEntityModel)]

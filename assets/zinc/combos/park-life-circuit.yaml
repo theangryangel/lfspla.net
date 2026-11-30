@@ -1,0 +1,4 @@
+kind: ZincCombo
+track: park-life-circuit
+length: { laps: 3 }
+classes: [Beginner, Entry, TBO]

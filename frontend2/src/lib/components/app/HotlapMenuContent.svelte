@@ -7,7 +7,9 @@
 		onNavigate = () => {},
 	}: { eras: EraSummary[]; onNavigate?: () => void } = $props();
 	const openEras = $derived([...eras].reverse().filter((era) => era.open));
-	const historicalEras = $derived([...eras].reverse().filter((era) => !era.open));
+	const historicalEras = $derived(
+		[...eras].reverse().filter((era) => !era.open),
+	);
 </script>
 
 <div
@@ -19,6 +21,13 @@
 			Eras group LFS versions with compatible physics and tracks, keeping
 			records fair when the game changes.
 		</p>
+		<a
+			href="/hotlaps"
+			onclick={onNavigate}
+			class="mt-4 inline-block text-sm font-semibold text-brand-yellow underline-offset-4 hover:underline"
+		>
+			Explore all eras
+		</a>
 	</div>
 	<div
 		class={[
@@ -57,8 +66,9 @@
 							</div>
 							<span
 								class="text-sm font-semibold text-brand-yellow underline-offset-4 group-hover:underline"
-								>View charts &amp; rankings</span
 							>
+								View charts &amp; rankings
+							</span>
 						</a>
 					{/each}
 				</div>
@@ -81,8 +91,9 @@
 							onclick={onNavigate}
 							aria-current={page.params.era === era.id ? 'page' : undefined}
 							class="h-auto min-h-8 w-full justify-start whitespace-normal py-1.5 text-left break-words"
-							>{era.title}</Button
 						>
+							{era.title}
+						</Button>
 					{/each}
 				</div>
 			</section>

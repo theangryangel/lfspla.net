@@ -4,12 +4,9 @@ import type { PageLoad } from "./$types";
 
 export const load: PageLoad = async ({ fetch, parent }) => {
   const api = createApi(fetch);
-  const { me, breadcrumbs } = await parent();
+  const { me } = await parent();
   return {
-    breadcrumbs: [
-      ...breadcrumbs,
-      { label: "Personal settings", href: "/account/personal" },
-    ],
+    title: "Personal settings",
     countries: me.authenticated
       ? await api.countries.listCountries().then((response) => response.items)
       : [],

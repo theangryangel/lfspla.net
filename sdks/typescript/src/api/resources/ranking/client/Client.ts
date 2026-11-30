@@ -466,6 +466,96 @@ export class RankingClient {
   }
 
   /**
+   * @param {LfsplanetApi.TeamsRequest} request
+   * @param {RankingClient.RequestOptions} requestOptions - Request-specific configuration.
+   *
+   * @throws {@link LfsplanetApi.NotFoundError}
+   * @throws {@link LfsplanetApi.ConflictError}
+   *
+   * @example
+   *     await client.ranking.teams({
+   *         era: "era",
+   *         ranking: "ranking"
+   *     })
+   */
+  public teams(
+    request: LfsplanetApi.TeamsRequest,
+    requestOptions?: RankingClient.RequestOptions,
+  ): core.HttpResponsePromise<LfsplanetApi.RankingStandingsTeamRankingEntryResponse> {
+    return core.HttpResponsePromise.fromPromise(
+      this.__teams(request, requestOptions),
+    );
+  }
+
+  private async __teams(
+    request: LfsplanetApi.TeamsRequest,
+    requestOptions?: RankingClient.RequestOptions,
+  ): Promise<
+    core.WithRawResponse<LfsplanetApi.RankingStandingsTeamRankingEntryResponse>
+  > {
+    const { era, ranking } = request;
+    let _headers: core.Fetcher.Args["headers"] = mergeHeaders(
+      this._options?.headers,
+      requestOptions?.headers,
+    );
+    const _response = await core.fetcher({
+      url: core.url.join(
+        (await core.Supplier.get(this._options.baseUrl)) ??
+          (await core.Supplier.get(this._options.environment)),
+        `api/v1/eras/${core.url.encodePathParam(era)}/rankings/${core.url.encodePathParam(ranking)}/teams`,
+      ),
+      method: "GET",
+      headers: _headers,
+      queryString: core.url
+        .queryBuilder()
+        .mergeAdditional(requestOptions?.queryParams)
+        .build(),
+      timeoutMs:
+        (requestOptions?.timeoutInSeconds ??
+          this._options?.timeoutInSeconds ??
+          60) * 1000,
+      maxRetries: requestOptions?.maxRetries ?? this._options?.maxRetries,
+      abortSignal: requestOptions?.abortSignal,
+      fetchFn: this._options?.fetch,
+      logging: this._options.logging,
+    });
+    if (_response.ok) {
+      return {
+        data: _response.body as LfsplanetApi.RankingStandingsTeamRankingEntryResponse,
+        rawResponse: _response.rawResponse,
+      };
+    }
+
+    if (_response.error.reason === "status-code") {
+      switch (_response.error.statusCode) {
+        case 404:
+          throw new LfsplanetApi.NotFoundError(
+            _response.error.body as LfsplanetApi.ErrorResponse,
+            _response.rawResponse,
+          );
+        case 409:
+          throw new LfsplanetApi.ConflictError(
+            _response.error.body as LfsplanetApi.ErrorResponse,
+            _response.rawResponse,
+          );
+        default:
+          throw new errors.LfsplanetApiError({
+            statusCode: _response.error.statusCode,
+            body: _response.error.body,
+            rawResponse: _response.rawResponse,
+          });
+      }
+    }
+
+    return handleNonStatusCodeError(
+      _response.error,
+      _response.rawResponse,
+      "GET",
+      "/api/v1/eras/{era}/rankings/{ranking}/teams",
+    );
+  }
+
+  /**
    * @param {LfsplanetApi.ListEraWorldRecordHoldersRequest} request
    * @param {RankingClient.RequestOptions} requestOptions - Request-specific configuration.
    *
@@ -556,6 +646,194 @@ export class RankingClient {
       _response.rawResponse,
       "GET",
       "/api/v1/eras/{era}/world-records",
+    );
+  }
+
+  /**
+   * @param {LfsplanetApi.ListEraNationWorldRecordHoldersRequest} request
+   * @param {RankingClient.RequestOptions} requestOptions - Request-specific configuration.
+   *
+   * @throws {@link LfsplanetApi.BadRequestError}
+   * @throws {@link LfsplanetApi.NotFoundError}
+   *
+   * @example
+   *     await client.ranking.listEraNationWorldRecordHolders({
+   *         era: "era"
+   *     })
+   */
+  public listEraNationWorldRecordHolders(
+    request: LfsplanetApi.ListEraNationWorldRecordHoldersRequest,
+    requestOptions?: RankingClient.RequestOptions,
+  ): core.HttpResponsePromise<LfsplanetApi.PaginatedResponseNationWorldRecordHolderResponse> {
+    return core.HttpResponsePromise.fromPromise(
+      this.__listEraNationWorldRecordHolders(request, requestOptions),
+    );
+  }
+
+  private async __listEraNationWorldRecordHolders(
+    request: LfsplanetApi.ListEraNationWorldRecordHoldersRequest,
+    requestOptions?: RankingClient.RequestOptions,
+  ): Promise<
+    core.WithRawResponse<LfsplanetApi.PaginatedResponseNationWorldRecordHolderResponse>
+  > {
+    const { era, page, per_page: perPage } = request;
+    const _queryParams: Record<string, unknown> = {
+      page,
+      per_page: perPage,
+    };
+    let _headers: core.Fetcher.Args["headers"] = mergeHeaders(
+      this._options?.headers,
+      requestOptions?.headers,
+    );
+    const _response = await core.fetcher({
+      url: core.url.join(
+        (await core.Supplier.get(this._options.baseUrl)) ??
+          (await core.Supplier.get(this._options.environment)),
+        `api/v1/eras/${core.url.encodePathParam(era)}/world-records/nations`,
+      ),
+      method: "GET",
+      headers: _headers,
+      queryString: core.url
+        .queryBuilder()
+        .addMany(_queryParams)
+        .mergeAdditional(requestOptions?.queryParams)
+        .build(),
+      timeoutMs:
+        (requestOptions?.timeoutInSeconds ??
+          this._options?.timeoutInSeconds ??
+          60) * 1000,
+      maxRetries: requestOptions?.maxRetries ?? this._options?.maxRetries,
+      abortSignal: requestOptions?.abortSignal,
+      fetchFn: this._options?.fetch,
+      logging: this._options.logging,
+    });
+    if (_response.ok) {
+      return {
+        data: _response.body as LfsplanetApi.PaginatedResponseNationWorldRecordHolderResponse,
+        rawResponse: _response.rawResponse,
+      };
+    }
+
+    if (_response.error.reason === "status-code") {
+      switch (_response.error.statusCode) {
+        case 400:
+          throw new LfsplanetApi.BadRequestError(
+            _response.error.body as LfsplanetApi.ErrorResponse,
+            _response.rawResponse,
+          );
+        case 404:
+          throw new LfsplanetApi.NotFoundError(
+            _response.error.body as LfsplanetApi.ErrorResponse,
+            _response.rawResponse,
+          );
+        default:
+          throw new errors.LfsplanetApiError({
+            statusCode: _response.error.statusCode,
+            body: _response.error.body,
+            rawResponse: _response.rawResponse,
+          });
+      }
+    }
+
+    return handleNonStatusCodeError(
+      _response.error,
+      _response.rawResponse,
+      "GET",
+      "/api/v1/eras/{era}/world-records/nations",
+    );
+  }
+
+  /**
+   * @param {LfsplanetApi.ListEraTeamWorldRecordHoldersRequest} request
+   * @param {RankingClient.RequestOptions} requestOptions - Request-specific configuration.
+   *
+   * @throws {@link LfsplanetApi.BadRequestError}
+   * @throws {@link LfsplanetApi.NotFoundError}
+   *
+   * @example
+   *     await client.ranking.listEraTeamWorldRecordHolders({
+   *         era: "era"
+   *     })
+   */
+  public listEraTeamWorldRecordHolders(
+    request: LfsplanetApi.ListEraTeamWorldRecordHoldersRequest,
+    requestOptions?: RankingClient.RequestOptions,
+  ): core.HttpResponsePromise<LfsplanetApi.PaginatedResponseTeamWorldRecordHolderResponse> {
+    return core.HttpResponsePromise.fromPromise(
+      this.__listEraTeamWorldRecordHolders(request, requestOptions),
+    );
+  }
+
+  private async __listEraTeamWorldRecordHolders(
+    request: LfsplanetApi.ListEraTeamWorldRecordHoldersRequest,
+    requestOptions?: RankingClient.RequestOptions,
+  ): Promise<
+    core.WithRawResponse<LfsplanetApi.PaginatedResponseTeamWorldRecordHolderResponse>
+  > {
+    const { era, page, per_page: perPage } = request;
+    const _queryParams: Record<string, unknown> = {
+      page,
+      per_page: perPage,
+    };
+    let _headers: core.Fetcher.Args["headers"] = mergeHeaders(
+      this._options?.headers,
+      requestOptions?.headers,
+    );
+    const _response = await core.fetcher({
+      url: core.url.join(
+        (await core.Supplier.get(this._options.baseUrl)) ??
+          (await core.Supplier.get(this._options.environment)),
+        `api/v1/eras/${core.url.encodePathParam(era)}/world-records/teams`,
+      ),
+      method: "GET",
+      headers: _headers,
+      queryString: core.url
+        .queryBuilder()
+        .addMany(_queryParams)
+        .mergeAdditional(requestOptions?.queryParams)
+        .build(),
+      timeoutMs:
+        (requestOptions?.timeoutInSeconds ??
+          this._options?.timeoutInSeconds ??
+          60) * 1000,
+      maxRetries: requestOptions?.maxRetries ?? this._options?.maxRetries,
+      abortSignal: requestOptions?.abortSignal,
+      fetchFn: this._options?.fetch,
+      logging: this._options.logging,
+    });
+    if (_response.ok) {
+      return {
+        data: _response.body as LfsplanetApi.PaginatedResponseTeamWorldRecordHolderResponse,
+        rawResponse: _response.rawResponse,
+      };
+    }
+
+    if (_response.error.reason === "status-code") {
+      switch (_response.error.statusCode) {
+        case 400:
+          throw new LfsplanetApi.BadRequestError(
+            _response.error.body as LfsplanetApi.ErrorResponse,
+            _response.rawResponse,
+          );
+        case 404:
+          throw new LfsplanetApi.NotFoundError(
+            _response.error.body as LfsplanetApi.ErrorResponse,
+            _response.rawResponse,
+          );
+        default:
+          throw new errors.LfsplanetApiError({
+            statusCode: _response.error.statusCode,
+            body: _response.error.body,
+            rawResponse: _response.rawResponse,
+          });
+      }
+    }
+
+    return handleNonStatusCodeError(
+      _response.error,
+      _response.rawResponse,
+      "GET",
+      "/api/v1/eras/{era}/world-records/teams",
     );
   }
 }

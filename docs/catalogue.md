@@ -336,6 +336,50 @@ expressions or database templates have been introduced.
 See the [badge rollout runbook](../deploy/runbooks/catalogue-badges.md) for the
 maintenance-window migration and rebuild sequence.
 
+## ZINC tyre choices
+
+Vehicle entries in `assets/zinc/vehicles.yaml` accept an optional `tyres` list:
+
+```yaml
+kind: ZincVehicles
+classes:
+  - name: Example
+    vehicles:
+      - vehicle: XRR
+        points_required: 0
+        tyres: [R2, R3]
+```
+
+Names use InSim's serde representation: `R1`, `R2`, `R3`, `R4`, `RoadSuper`,
+`RoadNormal`, `Hybrid`, and `Knobbly`. Omitted or empty lists allow any compound.
+Duplicates, unknown names, and the protocol sentinel `NoChange` are rejected.
+Choose compounds the vehicle actually supports; seeding does not verify its
+available garage options.
+
+Every wheel must use a permitted compound. Drivers may mix permitted compounds
+and switch between them during pit stops. ZINC rejects illegal join requests;
+an illegal pit change sends the driver to spectate with a message listing the
+permitted choices. Partial changes retain the compounds on unchanged wheels.
+Garage hints and the vehicle/combination pages show configured choices.
+
+Run `lfsplanet migrate` before seeding the updated vehicle catalogue. Existing
+vehicles remain unrestricted until choices are configured. Combo choices reload
+on rotation; restart ZINC after reseeding to refresh its licence ladder too.
+
+## ZINC event XP rate
+
+Admins can use `!xp rate 2` for double points and `!xp rate 1` to return to normal.
+`!xp` or `!xp rate` shows the configured rate and the current race's rate.
+Rates are whole numbers from 1 to 255 and apply to races starting after the
+command. Each race keeps its starting rate, including podium bonuses, even if
+an admin changes the setting before everyone finishes.
+
+The rate multiplies eligible finish points and class/podium bonuses. Safety
+rating, incident limits, disqualifications, and podium eligibility are unchanged.
+Changes are announced to the server; races with a boosted rate also announce it
+at the start. The setting lasts across rotations until changed and resets to
+normal when ZINC restarts. It does not require reseeding the catalogue.
+
 ## Deployment
 
 `just deploy` deploys the application and then runs `deploy/catalogue.py`.

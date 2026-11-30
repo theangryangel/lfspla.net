@@ -16,6 +16,7 @@ const COUNTRIES: [&str; 12] = [
     "GB", "DE", "FR", "FI", "SE", "NL", "PL", "US", "BR", "AU", "JP", "CA",
 ];
 
+#[allow(clippy::too_many_lines)]
 pub(super) async fn populate(
     database: &DatabaseConnection,
     options: &DemoArgs,

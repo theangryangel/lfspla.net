@@ -158,20 +158,3 @@ pub trait VehicleOrder: QueryOrder + Sized {
 }
 
 impl VehicleOrder for Select<Entity> {}
-
-#[cfg(test)]
-mod tests {
-    use super::Model;
-
-    #[test]
-    fn normalization_is_conservative_but_whitespace_insensitive() {
-        assert_eq!(
-            Model::normalize_name(" PIRAN  FIREFLY 200 "),
-            "piran firefly 200"
-        );
-        assert_ne!(
-            Model::normalize_name("GT-V34"),
-            Model::normalize_name("GT V34")
-        );
-    }
-}

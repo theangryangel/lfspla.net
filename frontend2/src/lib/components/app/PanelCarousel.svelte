@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { onMount, untrack, type Snippet } from 'svelte';
+	import { untrack, type Snippet } from 'svelte';
+	import { MediaQuery } from 'svelte/reactivity';
 	import emblaCarouselSvelte from 'embla-carousel-svelte';
 	import Fade from 'embla-carousel-fade';
 	import type { EmblaCarouselType } from 'embla-carousel';
@@ -14,7 +15,6 @@
 		id,
 		label,
 		title,
-		variant,
 		slides,
 		slideContent,
 		autoplayStep = 0,
@@ -22,7 +22,6 @@
 		id: string;
 		label: string;
 		title?: string;
-		variant: 'purple' | 'cyan';
 		slides: { id?: string; title: string; content?: Snippet }[];
 		slideContent?: Snippet<[number]>;
 		autoplayStep?: number;
@@ -35,15 +34,8 @@
 	let paused = $state(false);
 	let hovering = $state(false);
 	let focused = $state(false);
-	let reducedMotion = $state(true);
+	const reducedMotion = new MediaQuery('(prefers-reduced-motion: reduce)', true);
 	const plugins = [Fade()];
-	onMount(() => {
-		const preference = window.matchMedia('(prefers-reduced-motion: reduce)');
-		const syncMotion = () => (reducedMotion = preference.matches);
-		syncMotion();
-		preference.addEventListener('change', syncMotion);
-		return () => preference.removeEventListener('change', syncMotion);
-	});
 
 	// The homepage alternates ticks between panes so their fades never coincide.
 	$effect(() => {
@@ -78,7 +70,7 @@
 	}
 
 	function jump() {
-		return reducedMotion;
+		return reducedMotion.current;
 	}
 </script>
 
@@ -138,7 +130,7 @@
 			{/if}
 		{/snippet}
 		<div
-			class="min-h-0 flex-1 overflow-hidden border border-border dark:border-white/15"
+			class="min-h-0 flex-1 overflow-hidden border-t border-border"
 			use:emblaCarouselSvelte={{ options: { loop: true }, plugins }}
 			onemblaInit={init}
 		>
@@ -160,27 +152,6 @@
 				{/each}
 			</div>
 		</div>
-		<div
-			class="flex h-8 justify-center"
-			aria-label={slides.length > 1 ? `${label} slides` : undefined}
-		>
-			{#if slides.length > 1}
-				{#each slides as slide, index (slide.id ?? slide.title)}
-					<button
-						type="button"
-						class="carousel-dot flex h-8 w-4 cursor-pointer items-center justify-center rounded-sm focus-visible:outline-2 focus-visible:outline-ring"
-						data-active={index === selected}
-						data-variant={variant}
-						aria-label={`Show ${slide.title}`}
-						aria-current={index === selected ? 'true' : undefined}
-						aria-controls={`${id}-slides`}
-						onclick={() => api?.scrollTo(index, jump())}
-					>
-						<span class="size-2 rounded-full bg-border"></span>
-					</button>
-				{/each}
-			{/if}
-		</div>
 		<p
 			class="sr-only"
 			aria-live={paused || focused || hovering ? 'polite' : 'off'}
@@ -190,12 +161,3 @@
 		</p>
 	</Panel>
 </section>
-
-<style>
-	.carousel-dot[data-active='true'][data-variant='purple'] span {
-		background: var(--time-best);
-	}
-	.carousel-dot[data-active='true'][data-variant='cyan'] span {
-		background: var(--primary);
-	}
-</style>

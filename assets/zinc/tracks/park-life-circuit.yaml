@@ -1,0 +1,6 @@
+kind: ZincTrack
+name: Park Life Circuit
+track: SO6X
+layout: Park Life Circuit V1
+times:
+  - set: { at: "12:00" }

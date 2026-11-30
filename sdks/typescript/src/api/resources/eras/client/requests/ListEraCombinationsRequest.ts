@@ -15,6 +15,10 @@ export interface ListEraCombinationsRequest {
   track?: string;
   /** Exact canonical vehicle code. */
   vehicle?: string;
+  /** Include charts with at least this many currently ranked drivers. */
+  min_participants?: number;
+  /** Include charts with at most this many currently ranked drivers; zero finds unclaimed charts. */
+  max_participants?: number;
   /** Defaults to track. Participants counts drivers with a current valid personal best. */
   column?: LfsplanetApi.ListEraCombinationsRequestColumn;
   /** Defaults to asc. Ties use track and vehicle codes. */

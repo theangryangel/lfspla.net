@@ -95,10 +95,14 @@
 	}
 
 	$effect(() => {
-		track?.code;
+		void track?.code;
 		term = '';
 		capped = false;
-		load('');
+		void load('');
+		return () => {
+			clearTimeout(timer);
+			latest += 1;
+		};
 	});
 
 	onMount(() => {
@@ -106,8 +110,6 @@
 		// keyboard over the grid.
 		if (autofocus) filters?.focus({ preventScroll: true });
 	});
-
-	$effect(() => () => clearTimeout(timer));
 </script>
 
 <div

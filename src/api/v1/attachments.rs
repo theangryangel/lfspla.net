@@ -92,6 +92,13 @@ pub(crate) async fn download(
         .header(header::CONTENT_LENGTH, file.meta.size)
         .header(header::CACHE_CONTROL, "public, max-age=604800")
         .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
+        // Sandbox inline attachments (notably SVGs) so direct navigation cannot
+        // run scripts or access the application origin, while keeping inline
+        // `<style>` working for track outlines.
+        .header(
+            header::CONTENT_SECURITY_POLICY,
+            "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+        )
         .header(header::CONTENT_DISPOSITION, disposition)
         .body(Body::from_stream(file.into_stream()))
         .map_err(|error| ApiError::internal(&error, "attachment response"))
@@ -216,6 +223,10 @@ mod tests {
             assert_eq!(
                 response.headers()[header::X_CONTENT_TYPE_OPTIONS],
                 "nosniff"
+            );
+            assert_eq!(
+                response.headers()[header::CONTENT_SECURITY_POLICY],
+                "default-src 'none'; style-src 'unsafe-inline'; sandbox"
             );
             assert!(!response.headers().contains_key(header::LOCATION));
             assert_eq!(

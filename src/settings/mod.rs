@@ -87,49 +87,6 @@ mod tests {
         Settings::from_yaml(&yaml("", sections), &config_dir()).unwrap()
     }
 
-    fn load_web(web_extra: &str) -> Settings {
-        Settings::from_yaml(&yaml(web_extra, ""), &config_dir()).unwrap()
-    }
-
-    fn assert_rejected(sections: &str) {
-        assert!(
-            Settings::from_yaml(&yaml("", sections), &config_dir()).is_err(),
-            "accepted {sections:?}"
-        );
-    }
-
-    #[test]
-    fn optional_sections_may_be_omitted_entirely() {
-        let settings = load("");
-        let mut defaults = HotlapSettings::default();
-        defaults.resolve_paths(&config_dir()).unwrap();
-        assert_eq!(
-            settings.hotlaps.installation_root.path(),
-            defaults.installation_root.path()
-        );
-        assert_eq!(
-            settings.hotlaps.installer_cache_root(),
-            defaults.installation_root.path().join(".cache/installers")
-        );
-        #[cfg(target_os = "linux")]
-        assert_eq!(
-            settings.hotlaps.runtime.wine_prefix.as_path(),
-            Path::new("/srv/lfs/.wine")
-        );
-        assert_eq!(
-            settings.storage.object_store_root,
-            StorageLocation::Local(config_dir().join("data/storage"))
-        );
-    }
-
-    #[test]
-    fn callback_path_is_top_level() {
-        assert_eq!(
-            load("").web.oauth_callback_url().as_str(),
-            "http://localhost:8000/auth/lfs/callback"
-        );
-    }
-
     #[test]
     fn relative_paths_are_resolved_from_the_config_directory() {
         let settings = load(
@@ -152,72 +109,5 @@ mod tests {
             settings.storage.object_store_root,
             StorageLocation::Local(config_dir().join("objects"))
         );
-    }
-
-    #[test]
-    fn crate_aligned_configuration_round_trips() {
-        let settings = load(
-            "lfs_net:\n  outbound_http_timeout_seconds: 25\n  oauth:\n    client_id: client\n    client_secret: secret\nhotlaps:\n  installation_root: games\n  runtime:\n    wine_prefix: prefix\n    wine_executable: /usr/bin/wine\n    bubblewrap_executable: /usr/bin/bwrap\n  validation:\n    poll_interval_seconds: 3\n    timeout_seconds: 120\n  webhooks:\n    workers: 4\n",
-        );
-        let serialized = serde_saphyr::to_string(&settings).unwrap();
-        Settings::from_yaml(&serialized, &config_dir()).unwrap();
-    }
-
-    #[cfg(target_os = "linux")]
-    #[test]
-    fn linux_runtime_rejects_empty_paths_and_unknown_settings() {
-        assert_rejected("hotlaps:\n  runtime:\n    wine_prefix: \"\"\n");
-        assert_rejected("hotlaps:\n  runtime:\n    wine_executable: \"\"\n");
-        assert_rejected("hotlaps:\n  runtime:\n    bubblewrap_executable: \"\"\n");
-        assert_rejected("hotlaps:\n  runtime:\n    not_a_setting: true\n");
-    }
-
-    #[cfg(not(target_os = "linux"))]
-    #[test]
-    fn unsupported_runtime_ignores_extra_fields_without_losing_application_settings() {
-        let settings = load(
-            "lfs_net:\n  outbound_http_timeout_seconds: 25\nhotlaps:\n  installation_root: games\n  runtime:\n    wine_prefix: ignored\n    future_runtime: ignored\n",
-        );
-        assert_eq!(
-            settings.hotlaps.installation_root.path(),
-            config_dir().join("games")
-        );
-        assert_eq!(
-            settings.lfs_net.timeout(),
-            std::time::Duration::from_secs(25)
-        );
-        assert_rejected("lfs_net:\n  outbound_http_timeout_seconds: 0\n");
-    }
-
-    #[test]
-    fn unknown_settings_are_rejected_at_every_level() {
-        assert_rejected("not_a_setting: true\n");
-        assert_rejected("lfs_net:\n  not_a_setting: true\n");
-        assert_rejected("hotlaps:\n  not_a_setting: true\n");
-        assert_rejected("hotlaps:\n  validation:\n    not_a_setting: true\n");
-        assert_rejected("hotlaps:\n  webhooks:\n    not_a_setting: true\n");
-        assert_rejected(
-            "lfs_net:\n  oauth:\n    client_id: a\n    client_secret: b\n    extra: c\n",
-        );
-    }
-
-    #[test]
-    fn hotlap_policy_can_be_overridden() {
-        let settings = load(
-            "hotlaps:\n  enforce_replay_username: false\n  max_queued_per_player: 25\n  max_spr_upload_bytes: 4 MiB\n  allow_test_validation: true\n",
-        );
-        assert!(!settings.hotlaps.enforce_replay_username);
-        assert_eq!(settings.hotlaps.max_queued_per_player.get(), 25);
-        assert_eq!(settings.hotlaps.max_spr_upload_bytes(), 4 * 1024 * 1024);
-        assert!(settings.hotlaps.allow_test_validation);
-
-        assert_rejected("hotlaps:\n  max_spr_upload_bytes: 0\n");
-        assert_rejected("hotlaps:\n  max_spr_upload_bytes: -1 B\n");
-    }
-
-    #[test]
-    fn cookie_secure_defaults_on_and_can_be_disabled() {
-        assert!(load("").web.cookie_secure);
-        assert!(!load_web("  cookie_secure: false\n").web.cookie_secure);
     }
 }

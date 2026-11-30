@@ -23,4 +23,6 @@ export interface MeResponse {
   profile_links: LfsplanetApi.ProfileLinks | null;
   /** Optional plain-text site notice; null hides the banner. */
   site_notice: string | null;
+  /** Optional LFS join URL (e.g. `lfs://join=...`) for the ZINC server. */
+  zinc_join_url: string | null;
 }

@@ -5,6 +5,7 @@
  * drivers: LFS doesn't say whose fault it was.
  */
 export interface ZincIncidentCounts {
+  blue_flag_yields: number;
   blue_flags: number;
   collisions: number;
   object_hits: number;

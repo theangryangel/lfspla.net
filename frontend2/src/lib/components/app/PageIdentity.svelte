@@ -2,22 +2,23 @@
 	import type { Snippet } from 'svelte';
 	let {
 		label,
+		as = 'header',
 		children,
 		highlight,
-		overlay,
 	}: {
 		label: string;
+		/** `section` when stacked as one of several bands, as on a profile. */
+		as?: 'header' | 'section';
 		children?: Snippet;
 		highlight?: Snippet;
-		overlay?: Snippet;
 	} = $props();
 </script>
 
-<header
+<svelte:element
+	this={as}
 	class="page-identity relative border-b bg-card text-card-foreground"
 	aria-label={label}
 >
-	{@render overlay?.()}
 	<div
 		class="mx-auto grid w-full max-w-screen-2xl items-stretch gap-x-8 px-4 md:px-6"
 		class:lg:grid-cols-[minmax(0,1fr)_auto]={!!children && !!highlight}
@@ -31,7 +32,7 @@
 				{@render highlight()}
 			</div>{/if}
 	</div>
-</header>
+</svelte:element>
 
 <style>
 	.page-identity {

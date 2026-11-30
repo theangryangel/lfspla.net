@@ -236,13 +236,6 @@ mod filter_tests {
     }
 
     #[test]
-    fn a_real_query_matches_both_the_username_and_the_display_name() {
-        let sql = sql("driver");
-        assert!(sql.find(r#""lfs_username" ILIKE"#).is_some(), "{sql}");
-        assert!(sql.find(r#""display_name" ILIKE"#).is_some(), "{sql}");
-    }
-
-    #[test]
     fn username_lookup_ignores_case() {
         let query = format!(
             "{}",

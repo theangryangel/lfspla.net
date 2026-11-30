@@ -1,10 +1,13 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "@bprogress/core/css";
+@import "layerchart/core.css";
 @import "./lib/styles/ui.css";
 @import "@fontsource-variable/geist";
 @import "@fontsource/barlow-condensed/latin-700-italic.css";
 
+/* ZINC is always dark: its layout puts `zinc` on <html>, which is dark mode
+   under its own name, so mode-watcher (which owns `dark`) leaves it alone. */
 @custom-variant dark (&:is(.dark *));
 
 /* Neutral surfaces with cyan primary and accent, and timing colours. */
@@ -170,7 +173,12 @@
   }
 }
 
-/* Shared heading hierarchy; body and data text use the text-sm scale. */
+/*
+ * Shared heading hierarchy, in Barlow Condensed: text that names something.
+ * Exactly three levels. Everything that does something (buttons, menu
+ * triggers, inputs) and all body and data text stay in Geist at text-sm.
+ * See docs/design-language.md.
+ */
 .racing-page-title {
   font-family: var(--font-heading);
   font-size: 1.875rem;
@@ -182,6 +190,15 @@
 .racing-section-title {
   font-family: var(--font-heading);
   font-size: 1.5rem;
+  font-weight: 700;
+  font-style: italic;
+  line-height: 1.1;
+}
+
+/* Labels that name where you are: section bars and view tabs. */
+.racing-tab {
+  font-family: var(--font-heading);
+  font-size: 1.125rem;
   font-weight: 700;
   font-style: italic;
   line-height: 1.1;

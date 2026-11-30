@@ -6,13 +6,13 @@ import * as LfsplanetApi from "../index.js";
  * One driver's result in a race.
  */
 export interface ZincRaceResult {
-  /**
-   * Their fastest completed lap: a race lap as LFS timed it, not
-   * validated like a hotlap.
-   */
-  best_lap_ms: number | null;
+  best_lap_ms: LfsplanetApi.Milliseconds | null;
   /** Which lap it was, from 1. */
   best_lap_number: number | null;
+  /** Per-combo class label (e.g. `Class A`), if the race was multi-class. */
+  class: string | null;
+  /** Classified finishing position within `class` (from 1), if applicable. */
+  class_position: number | null;
   /** Classified position, from 1. */
   finish_position: number | null;
   /** Grid slot, from 1. */
@@ -21,7 +21,13 @@ export interface ZincRaceResult {
   pit_stops: number;
   player: LfsplanetApi.PlayerSummary;
   points: number;
-  race_time_ms: number | null;
-  status: LfsplanetApi.ZincEntryStatus;
+  race_time_ms: LfsplanetApi.Milliseconds | null;
+  /** Safety rating change from this race (e.g. `+0.18` or `-0.25`). */
+  safety_delta: number;
+  /** Clamped safety rating after this race (`0.00`-`4.99`). */
+  safety_rating_after: number;
+  status: LfsplanetApi.EntryStatus;
   vehicle: LfsplanetApi.ZincVehicle;
+  /** ZINC ladder variant slug (e.g. `fxo3`), if matched against the combo. */
+  zinc_vehicle_id: string | null;
 }

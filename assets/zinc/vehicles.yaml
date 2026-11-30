@@ -1,0 +1,403 @@
+kind: ZincVehicles
+# Permanent cumulative unlocks: eligible finish +1, class podium bonuses +3/+2/+1
+# when at least three drivers start in that class. Points are not spent.
+# Quick first-session rewards, regular road-car choices, then long-term race cars.
+# At 20-40 points/week, full GTR access starts after roughly 5-10 months.
+# Class names group race machinery; each vehicle has its own unlock threshold.
+classes:
+  - name: Beginner
+    description: Captain slow
+    vehicles:
+      - vehicle: UF1
+        id: uf1b
+        points_required: 0
+        h_tres: 20
+      - id: a4c485
+        vehicle: A4C485
+        points_required: 0
+
+  - name: Entry
+    description: Entry machinery and hot hatches
+    vehicles:
+      - vehicle: UF1
+        points_required: 3
+      - id: xfg90
+        vehicle: XFG
+        points_required: 6
+        h_tres: 20
+      - vehicle: 1DFF72
+        points_required: 15
+        h_tres: 15
+      - id: a6dfb4
+        vehicle: A6DFB4
+        points_required: 10
+        h_tres: 20
+
+  - name: TB3
+    description: Clubman touring cars and Baby UFR
+    vehicles:
+      - vehicle: XRG
+        points_required: 20
+      - id: ufb
+        vehicle: UFR
+        name: Baby UFR
+        points_required: 40
+        h_tres: 45
+      - id: fxo3
+        vehicle: FXO
+        name: FXO3
+        points_required: 50
+        h_tres: 31
+      - id: rb43
+        vehicle: RB4
+        name: RB43
+        points_required: 65
+        h_tres: 30
+      - id: xrt3
+        vehicle: XRT
+        name: XRT3
+        points_required: 80
+        h_tres: 30
+      - id: f7be47
+        vehicle: F7BE47
+        points_required: 30
+
+  - name: TBO
+    description: Unrestricted turbo road cars
+    vehicles:
+      - vehicle: XRT
+        points_required: 160
+      - vehicle: RB4
+        points_required: 140
+      - vehicle: FXO
+        points_required: 120
+      - id: 9e7fba
+        vehicle: 9E7FBA
+        points_required: 180
+      - id: 71e9a5
+        vehicle: 71E9A5
+        points_required: 220
+        tyres: [RoadSuper]
+      - id: 2d8d16
+        vehicle: 2D8D16
+        points_required: 100
+        tyres: [RoadSuper]
+
+  - name: Ronys
+    description: RandomCar PL200 balanced road cars on Road Super tyres
+    # Event configuration exclusions below are notes, not enforced by Zinc.
+    vehicles:
+      # 8JFZ SUPERCELESTRAL
+      - id: ronys-56d573
+        vehicle: "56D573"
+        points_required: 200
+        h_tres: 10
+        tyres: [RoadSuper]
+      # ACOSTA STARLIN
+      - id: ronys-b9747e
+        vehicle: "B9747E"
+        points_required: 325
+        h_tres: 19
+        h_mass: 180
+        tyres: [RoadSuper]
+      # ADDA AR-EIGHT V10
+      - id: ronys-5587cd
+        vehicle: "5587CD"
+        points_required: 550
+        h_tres: 35
+        tyres: [RoadSuper]
+      # BARSTOW MUSCLE IV
+      - id: ronys-b92df2
+        vehicle: "B92DF2"
+        points_required: 250
+        h_tres: 8
+        tyres: [RoadSuper]
+      # BAVARIA A34 N POWER
+      - id: ronys-c0d120
+        vehicle: "C0D120"
+        points_required: 275
+        h_tres: 1
+        tyres: [RoadSuper]
+      # CAMMERA 730 TURBO
+      - id: ronys-4b83b7
+        vehicle: "4B83B7"
+        points_required: 300
+        h_tres: 11
+        tyres: [RoadSuper]
+      # CZR LUXURY SEDAN
+      - id: ronys-bd69b6
+        vehicle: "BD69B6"
+        points_required: 350
+        h_tres: 17
+        tyres: [RoadSuper]
+      # DASH 46
+      - id: ronys-e28e9a
+        vehicle: "E28E9A"
+        points_required: 200
+        h_tres: 12
+        tyres: [RoadSuper]
+      # DORITO FD7
+      - id: ronys-b488fe
+        vehicle: "B488FE"
+        points_required: 250
+        h_tres: 12
+        tyres: [RoadSuper]
+      # DORITO FD7 SR
+      - id: ronys-6450b4
+        vehicle: "6450B4"
+        points_required: 375
+        h_tres: 21
+        tyres: [RoadSuper]
+      # FEND TORUS
+      - id: ronys-4d8e4c
+        vehicle: "4D8E4C"
+        points_required: 125
+        h_tres: 2
+        tyres: [RoadSuper]
+      # FEND TORUS T
+      - id: ronys-f88735
+        vehicle: "F88735"
+        points_required: 400
+        h_tres: 28
+        tyres: [RoadSuper]
+      # FRAUD WHEELER E2
+      - id: ronys-5e9e67
+        vehicle: "5E9E67"
+        points_required: 175
+        h_tres: 12
+        tyres: [RoadSuper]
+      # FREUD SERRA
+      - id: ronys-9719ce
+        vehicle: "9719CE"
+        points_required: 150
+        tyres: [RoadSuper]
+      # FXO Turbo
+      - id: ronys-fxo
+        vehicle: "FXO"
+        points_required: 100
+        h_tres: 5
+        tyres: [RoadSuper]
+      # FZ50
+      - id: ronys-fz5
+        vehicle: "FZ5"
+        points_required: 175
+        h_tres: 19
+        tyres: [RoadSuper]
+      # FZ70 4GTS
+      - id: ronys-4f25e3
+        vehicle: "4F25E3"
+        points_required: 575
+        h_tres: 40
+        tyres: [RoadSuper]
+      # GT-V 2600GTX
+      - id: ronys-9fe8e6
+        vehicle: "9FE8E6"
+        points_required: 225
+        tyres: [RoadSuper]
+      # GT-V32 SC
+      - id: ronys-4ea759
+        vehicle: "4EA759"
+        points_required: 275
+        h_tres: 4
+        tyres: [RoadSuper]
+      # GT-V34
+      - id: ronys-a90406
+        vehicle: "A90406"
+        points_required: 300
+        h_tres: 6
+        tyres: [RoadSuper]
+      # GT-V34 MINE9
+      - id: ronys-256994
+        vehicle: "256994"
+        points_required: 600
+        h_tres: 48
+        tyres: [RoadSuper]
+      # HIMALAYA 1000T10
+      - id: ronys-72441b
+        vehicle: "72441B"
+        points_required: 350
+        h_tres: 14
+        tyres: [RoadSuper]
+      # IMPREZZIVE B2
+      - id: ronys-2dc3b3
+        vehicle: "2DC3B3"
+        points_required: 375
+        h_tres: 19
+        tyres: [RoadSuper]
+      # MZ-S ROADSTER
+      - id: ronys-640c27
+        vehicle: "640C27"
+        points_required: 150
+        h_mass: 140
+        tyres: [RoadSuper]
+      # MZG SEDAN
+      - id: ronys-702a5d
+        vehicle: "702A5D"
+        points_required: 400
+        h_tres: 16
+        tyres: [RoadSuper]
+      # N.400S
+      - id: ronys-2d8f2a
+        vehicle: "2D8F2A"
+        points_required: 425
+        h_tres: 22
+        tyres: [RoadSuper]
+      # PIRAN FIREFLY 200
+      - id: ronys-41a2a0
+        vehicle: "41A2A0"
+        points_required: 175
+        h_mass: 75
+        tyres: [RoadSuper]
+      # POSCHER CAYNAM 718
+      - id: ronys-a949f9
+        vehicle: "A949F9"
+        points_required: 475
+        h_tres: 16
+        tyres: [RoadSuper]
+      # Raceabout 06
+      - id: ronys-rac
+        vehicle: "RAC"
+        points_required: 225
+        h_tres: 23
+        h_mass: 160
+        tyres: [RoadSuper]
+      # RB4 GT
+      - id: ronys-rb4
+        vehicle: "RB4"
+        points_required: 125
+        h_tres: 1
+        tyres: [RoadSuper]
+      # ROKU TROENO
+      - id: ronys-440cb0
+        vehicle: "440CB0"
+        points_required: 200
+        h_mass: 40
+        tyres: [RoadSuper]
+      # SALIVA15
+      - id: ronys-8e9739
+        vehicle: "8E9739"
+        points_required: 250
+        tyres: [RoadSuper]
+      # TALOT SUNS LOMIS
+      - id: ronys-33c881
+        vehicle: "33C881"
+        points_required: 275
+        h_tres: 10
+        h_mass: 102
+        tyres: [RoadSuper]
+      # VSI-V2000
+      - id: ronys-99d573
+        vehicle: "99D573"
+        points_required: 300
+        tyres: [RoadSuper]
+      # XF COUPE TURBO
+      - id: ronys-dc52a5
+        vehicle: "DC52A5"
+        points_required: 325
+        h_mass: 25
+        tyres: [RoadSuper]
+      # XF TURBO 5
+      - id: ronys-343381
+        vehicle: "343381"
+        points_required: 375
+        h_mass: 10
+        tyres: [RoadSuper]
+      # XM-5 94 TURBO
+      - id: ronys-ae6aad
+        vehicle: "AE6AAD"
+        points_required: 425
+        h_tres: 7
+        h_mass: 120
+        tyres: [RoadSuper]
+      # XR GT Turbo
+      - id: ronys-xrt
+        vehicle: "XRT"
+        points_required: 150
+        h_tres: 2
+        tyres: [RoadSuper]
+
+  - name: Super Touring
+    description: Super Touring and lightweight sports cars
+    vehicles:
+      - vehicle: RAC
+        points_required: 300
+      - vehicle: FZ5
+        points_required: 350
+      - id: "9283e8"
+        vehicle: "9283E8"
+        points_required: 250
+        tyres: [RoadSuper]
+      - vehicle: LX6
+        points_required: 450
+
+  - name: GT2
+    description: NDR GT2, GT4, and JGT machinery
+    vehicles:
+      - id: fz2
+        vehicle: FZR
+        name: FZ2
+        points_required: 800
+        h_tres: 20
+      - id: fx2
+        vehicle: FXR
+        name: FX2
+        points_required: 650
+        h_tres: 23
+      - id: xr2
+        vehicle: XRR
+        name: XR2
+        points_required: 725
+        h_tres: 24
+      - id: f1a4ef
+        vehicle: F1A4EF
+        points_required: 550
+      - id: 882a02
+        vehicle: 882A02
+        points_required: 500
+      - id: "79e657"
+        vehicle: "79E657"
+        points_required: 450
+      - id: 93b221
+        vehicle: 93B221
+        points_required: 400
+      - id: 511c29
+        vehicle: 511C29
+        points_required: 350
+
+  - name: GTR
+    description: Unrestricted GTR and GT3
+    vehicles:
+      - vehicle: FXR
+        points_required: 900
+      - vehicle: XRR
+        points_required: 1050
+      - vehicle: FZR
+        points_required: 1200
+      - id: 6c995f
+        vehicle: 6C995F
+        points_required: 1400
+      - id: c4cf5c
+        vehicle: C4CF5C
+        points_required: 1300
+      - id: 898a50
+        vehicle: 898A50
+        points_required: 1600
+      - id: fac497
+        vehicle: FAC497
+        points_required: 1500
+      - id: "639406"
+        vehicle: "639406"
+        points_required: 1700
+      - id: 82b303
+        vehicle: 82B303
+        points_required: 1800
+
+  - name: Prototype
+    description: Premier prototypes
+    vehicles:
+      - id: 8a8457
+        vehicle: 8A8457
+        points_required: 2500
+      - id: 1bcf4f
+        vehicle: 1BCF4F
+        points_required: 2000

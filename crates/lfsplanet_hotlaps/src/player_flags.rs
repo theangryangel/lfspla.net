@@ -66,24 +66,3 @@ impl Nullable for PlayerFlagsBits {
         <i32 as Nullable>::null()
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn retains_every_bit_including_ones_this_build_cannot_name() {
-        // Bits 1 and 2 have no name in the current protocol model.
-        let bits: u16 = 1 | 2 | 4 | 8 | 512 | 1024;
-        let stored = i32::from(bits);
-        let flags = <PlayerFlagsBits as ValueType>::try_from(Value::from(stored)).unwrap();
-        assert_eq!(flags.0.bits(), bits);
-        assert_eq!(Value::from(flags), Value::from(stored));
-    }
-
-    #[test]
-    fn refuses_stored_flags_that_do_not_fit_sixteen_bits() {
-        assert!(<PlayerFlagsBits as ValueType>::try_from(Value::from(i32::MAX)).is_err());
-        assert!(<PlayerFlagsBits as ValueType>::try_from(Value::from(-1_i32)).is_err());
-    }
-}

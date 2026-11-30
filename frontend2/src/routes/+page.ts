@@ -20,13 +20,32 @@ export const load: PageLoad = async ({ depends, fetch }) => {
     }
     return items;
   }
-  const [stats, authoredCards, events] = await Promise.all([
+  const [
+    stats,
+    authoredCards,
+    events,
+    zincStandings,
+    zincRaces,
+    recentHotlaps,
+  ] = await Promise.all([
     api.stats.getStats().catch(() => null),
     api.communityCards
       .listCommunityCards()
       .then((response) => response.items)
       .catch(() => null),
     upcomingEvents().catch(() => null),
+    api.zinc.listZincStandings({ per_page: 5 }).catch(() => null),
+    api.zinc.listZincRaces({ per_page: 1 }).catch(() => null),
+    api.hotlaps
+      .listHotlaps({
+        state: "valid",
+        column: "submitted",
+        order: "desc",
+        page: 1,
+        per_page: 8,
+      })
+      .then((response) => response.items)
+      .catch(() => null),
   ]);
   // Fisher–Yates gives every ordering equal probability without retaining state.
   function shuffled<T>(items: readonly T[]): T[] {
@@ -41,6 +60,8 @@ export const load: PageLoad = async ({ depends, fetch }) => {
   return {
     stats: stats ? { ...stats, spotlights: shuffled(stats.spotlights) } : null,
     communityCards,
+    recentHotlaps,
     upcomingEvents: events,
+    zinc: { standings: zincStandings, races: zincRaces },
   };
 };

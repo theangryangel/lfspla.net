@@ -7,14 +7,17 @@
 		pagination,
 		label = 'items',
 		pageKey = 'page',
+		onPageChange,
 	}: {
 		pagination: PaginationMetadata;
 		label?: string;
 		pageKey?: string;
+		onPageChange?: (page: number) => void;
 	} = $props();
 
 	function changePage(page: number) {
 		const target = Math.max(1, Math.min(page, pagination.total_pages));
+		if (onPageChange) return onPageChange(target);
 		void setQuery({ [pageKey]: String(target) });
 	}
 </script>

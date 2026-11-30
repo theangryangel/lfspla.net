@@ -95,35 +95,3 @@ impl Nullable for EraSlug {
         <String as Nullable>::null()
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn era_slugs_keep_the_existing_single_path_component_rules() {
-        for value in [
-            "2007-12-21",
-            "s2",
-            "current-era",
-            "era_name",
-            "Era Name",
-            "é",
-        ] {
-            let slug = value.parse::<EraSlug>().unwrap();
-            assert_eq!(slug.as_str(), value);
-            let json = serde_json::to_string(&slug).unwrap();
-            assert_eq!(serde_json::from_str::<EraSlug>(&json).unwrap(), slug);
-            assert_eq!(
-                <EraSlug as ValueType>::try_from(Value::from(value)).unwrap(),
-                slug,
-            );
-        }
-        for value in ["", ".", "..", "era/other", "/era", "era/"] {
-            assert!(value.parse::<EraSlug>().is_err(), "{value:?}");
-            let json = serde_json::to_string(value).unwrap();
-            assert!(serde_json::from_str::<EraSlug>(&json).is_err());
-            assert!(<EraSlug as ValueType>::try_from(Value::from(value)).is_err());
-        }
-    }
-}

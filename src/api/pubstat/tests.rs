@@ -217,7 +217,7 @@ async fn published_bests_are_complete_filtered_and_era_scoped(
     .await?
     .unwrap();
     sqlx::raw_sql(
-        r#"
+        r"
 UPDATE player SET country_code = 'GB' WHERE lfs_username = 'worker-test';
 INSERT INTO player (lfs_username, display_name, country_code)
 SELECT 'import-' || n, 'Imported', 'FR' FROM generate_series(1,120) n;
@@ -235,7 +235,7 @@ INSERT INTO era (slug, title, version_requirement, installation_id)
 VALUES ('2020-01-01', 'Other era', '>=0.7A', '0.7');
 INSERT INTO chart (era_id, track_id, vehicle_id)
 SELECT id, 'BL1', 'XFG' FROM era WHERE slug = '2020-01-01';
-"#,
+",
     )
     .execute(&pool)
     .await?;
@@ -334,7 +334,7 @@ async fn mods_are_available_in_every_action_and_output(pool: sqlx::PgPool) -> an
         .execute(&pool)
         .await?;
     sqlx::raw_sql(
-        r#"
+        r"
 INSERT INTO vehicle (id, kind, name, normalized_name, license, version)
 VALUES ('ABCDEF', 'mod', 'Test mod', 'test mod', 's3', 1);
 INSERT INTO chart (era_id, track_id, vehicle_id)
@@ -348,7 +348,7 @@ FROM player JOIN chart ON chart.vehicle_id = 'ABCDEF'
 WHERE player.lfs_username = 'worker-test';
 INSERT INTO hotlap_personal_best (chart_id, player_id, hotlap_id, position)
 SELECT chart_id, player_id, id, 1 FROM hotlap WHERE vehicle = 'ABCDEF';
-"#,
+",
     )
     .execute(&pool)
     .await?;
@@ -413,7 +413,7 @@ fn compression_test_app() -> Router {
                     laptime: 30000,
                     flags_hlaps: 1,
                     racername: "compression fixture".into(),
-                    timestamp: 1000000,
+                    timestamp: 1_000_000,
                 };
                 32
             ]

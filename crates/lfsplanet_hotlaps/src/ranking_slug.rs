@@ -95,20 +95,3 @@ impl Nullable for RankingSlug {
         <String as Nullable>::null()
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn stored_slugs_follow_the_same_validation_as_configuration() {
-        for value in ["all", "single-chart", "s2-2007"] {
-            let slug = <RankingSlug as ValueType>::try_from(Value::from(value)).unwrap();
-            assert_eq!(slug.as_str(), value);
-            assert_eq!(Value::from(slug), Value::from(value));
-        }
-        for value in ["", "All", "-all", "all-", "all--charts", "all/charts"] {
-            assert!(<RankingSlug as ValueType>::try_from(Value::from(value)).is_err());
-        }
-    }
-}

@@ -16,6 +16,7 @@ pub struct ApiState {
     pub(crate) object_store: Arc<dyn ObjectStore>,
     pub(crate) hotlaps: HotlapSettings,
     pub(crate) site_notice: Option<String>,
+    pub(crate) zinc_join_url: Option<String>,
 }
 
 #[cfg(test)]
@@ -28,6 +29,7 @@ impl ApiState {
             object_store: Arc::new(object_store::memory::InMemory::new()),
             hotlaps: HotlapSettings::default(),
             site_notice: None,
+            zinc_join_url: None,
         }
     }
 }

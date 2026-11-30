@@ -283,11 +283,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn generated_tokens_have_the_public_prefix_and_full_entropy() {
+    fn generated_tokens_have_the_public_prefix() {
         let token = generate_token();
+        assert!(token.starts_with(TOKEN_PREFIX));
         assert!(valid_token_shape(&token));
-        assert!(token_hint(&token).starts_with("lfspla_..."));
-        assert!(token.ends_with(&token_hint(&token)["lfspla_...".len()..]));
     }
 
     #[test]

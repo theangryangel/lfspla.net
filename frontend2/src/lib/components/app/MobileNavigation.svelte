@@ -1,13 +1,15 @@
 <script lang="ts">
 	import DestinationMenuContent from './DestinationMenuContent.svelte';
 	import HotlapMenuContent from './HotlapMenuContent.svelte';
+	import { accountLinks } from './navigation.js';
 	import type { EraSummary } from '#lib/api.js';
 	import { Button } from '#lib/components/ui/button/index.js';
-	import type { Session } from '#lib/session.svelte.js';
+	import { useSession } from '#lib/session.svelte.js';
 	import MenuIcon from '@lucide/svelte/icons/menu';
 	import XIcon from '@lucide/svelte/icons/x';
 
-	let { eras, session }: { eras: EraSummary[]; session: Session } = $props();
+	let { eras }: { eras: EraSummary[] } = $props();
+	const session = useSession();
 	let mobileOpen = $state(false);
 
 	function closeMobileMenu() {
@@ -69,26 +71,13 @@
 				</h2>
 				<div class="mt-1 border-l pl-3">
 					{#if session.signedIn}
-						<a
-							class="block rounded-md px-2 py-1.5 text-sm transition-colors hover:bg-accent hover:text-accent-foreground"
-							href="/account/hotlaps"
-							onclick={closeMobileMenu}>My hotlaps</a
-						>
-						<a
-							class="block rounded-md px-2 py-1.5 text-sm transition-colors hover:bg-accent hover:text-accent-foreground"
-							href="/account/personal"
-							onclick={closeMobileMenu}>Personal settings</a
-						>
-						<a
-							class="block rounded-md px-2 py-1.5 text-sm transition-colors hover:bg-accent hover:text-accent-foreground"
-							href="/account/tokens"
-							onclick={closeMobileMenu}>Personal access tokens</a
-						>
-						<a
-							class="block rounded-md px-2 py-1.5 text-sm transition-colors hover:bg-accent hover:text-accent-foreground"
-							href="/account/webhooks"
-							onclick={closeMobileMenu}>Webhooks</a
-						>
+						{#each accountLinks as link (link.href)}
+							<a
+								class="block rounded-md px-2 py-1.5 text-sm transition-colors hover:bg-accent hover:text-accent-foreground"
+								href={link.href}
+								onclick={closeMobileMenu}>{link.label}</a
+							>
+						{/each}
 						<button
 							class="block w-full rounded-md px-2 py-1.5 text-left text-sm transition-colors hover:bg-accent hover:text-accent-foreground disabled:opacity-50"
 							disabled={session.pending}

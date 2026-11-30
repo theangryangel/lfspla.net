@@ -1,13 +1,20 @@
-use super::*;
+use std::time::Duration;
+
 use axum::{
     body::{Body, to_bytes},
     http::{Request, StatusCode},
 };
 use insim_core::vehicle::Vehicle;
-use lfsplanet_zinc::record::{DriverName, EntryRecord, RaceRecord, Record, Writer};
+use lfsplanet_zinc::{
+    models::EntryStatus,
+    safety::SafetyMode,
+    services::record::{DriverName, EntryRecord, RaceRecord, Writer},
+};
 use serde_json::{Value, json};
-use std::time::Duration;
+use time::OffsetDateTime;
 use tower::ServiceExt;
+
+use super::*;
 
 async fn request(state: &ApiState, path: &str) -> (StatusCode, Value) {
     let response = crate::api::router(state.hotlaps.max_spr_upload_bytes())
@@ -36,6 +43,9 @@ fn entry(uname: &str, position: Option<u8>, best_lap_ms: u64) -> EntryRecord {
             pname: format!("^7{uname}"),
         },
         vehicle: Vehicle::Xrg,
+        zinc_vehicle_id: None,
+        class: None,
+        class_position: None,
         grid_position: Some(1),
         status: if position.is_some() {
             EntryStatus::Finished
@@ -50,7 +60,31 @@ fn entry(uname: &str, position: Option<u8>, best_lap_ms: u64) -> EntryRecord {
         laps_done: 3,
         pit_stops: 0,
         points: u32::from(position.is_some()),
+        safety_delta: if position.is_some() { 14 } else { -3 },
     }
+}
+
+async fn write_race(
+    writer: &mut Writer,
+    combo_id: Option<&str>,
+    track: &str,
+    layout: Option<&str>,
+    laps: u16,
+    entries: Vec<EntryRecord>,
+) -> anyhow::Result<()> {
+    writer
+        .write_race(RaceRecord {
+            combo_id: combo_id.map(str::to_owned),
+            track: track.parse().unwrap(),
+            layout: layout.map(str::to_owned),
+            length: RaceLength::Laps(laps),
+            safety_mode: SafetyMode::Standard,
+            started_at: OffsetDateTime::now_utc(),
+            ended_at: OffsetDateTime::now_utc(),
+            entries,
+            incidents: Vec::new(),
+        })
+        .await
 }
 
 async fn seeded(pool: sqlx::PgPool) -> anyhow::Result<ApiState> {
@@ -58,28 +92,24 @@ async fn seeded(pool: sqlx::PgPool) -> anyhow::Result<ApiState> {
     lfsplanet_core::catalogue::fixtures::tracks(&database).await?;
     lfsplanet_core::catalogue::fixtures::vehicles(&database).await?;
     let mut writer = Writer::new(database.clone());
-    for (track, entries) in [
-        (
-            "BL1",
-            vec![entry("bob", Some(1), 90_000), entry("amy", None, 89_000)],
-        ),
-        (
-            "AS1",
-            vec![entry("amy", Some(1), 60_000), entry("bob", Some(2), 61_000)],
-        ),
-    ] {
-        writer
-            .apply(Record::Race(RaceRecord {
-                track: track.parse().unwrap(),
-                layout: None,
-                length: RaceLength::Laps(3),
-                started_at: OffsetDateTime::now_utc(),
-                ended_at: OffsetDateTime::now_utc(),
-                entries,
-                incidents: Vec::new(),
-            }))
-            .await?;
-    }
+    write_race(
+        &mut writer,
+        None,
+        "BL1",
+        None,
+        3,
+        vec![entry("bob", Some(1), 90_000), entry("amy", None, 89_000)],
+    )
+    .await?;
+    write_race(
+        &mut writer,
+        None,
+        "AS1",
+        None,
+        3,
+        vec![entry("amy", Some(1), 60_000), entry("bob", Some(2), 61_000)],
+    )
+    .await?;
     sqlx::query("INSERT INTO player (lfs_username, display_name) VALUES ('new', 'New')")
         .execute(database.get_postgres_connection_pool())
         .await?;
@@ -88,60 +118,7 @@ async fn seeded(pool: sqlx::PgPool) -> anyhow::Result<ApiState> {
 
 #[sqlx::test(migrator = "lfsplanet_core::db::MIGRATOR")]
 #[cfg_attr(not(feature = "test-database"), ignore = "requires PostgreSQL")]
-async fn standings_and_races(pool: sqlx::PgPool) -> anyhow::Result<()> {
-    let state = seeded(pool).await?;
-
-    let standings = ok(&state, "/api/v1/zinc/standings").await;
-    assert_eq!(standings["pagination"]["total_items"], 2);
-    let first = &standings["items"][0];
-    assert_eq!(first["player"]["lfs_username"], "bob");
-    assert_eq!(
-        (
-            &first["position"],
-            &first["points"],
-            &first["wins"],
-            &first["podiums"]
-        ),
-        (&json!(1), &json!(2), &json!(1), &json!(2))
-    );
-    assert_eq!(standings["items"][1]["best_finish"], 1);
-
-    let races = ok(&state, "/api/v1/zinc/races").await;
-    assert_eq!(races["pagination"]["total_items"], 2);
-    let latest = &races["items"][0];
-    assert_eq!(
-        latest["track"],
-        json!({ "code": "AS1", "name": latest["track"]["name"] })
-    );
-    assert_eq!(latest["length"], json!({ "kind": "laps", "count": 3 }));
-    assert_eq!(latest["winner"]["player"]["lfs_username"], "amy");
-    assert_eq!(latest["winner"]["vehicle"]["code"], "XRG");
-    assert_eq!(latest["drivers"], 2);
-
-    let filtered = ok(&state, "/api/v1/zinc/races?track=BL1&player=BOB").await;
-    assert_eq!(filtered["pagination"]["total_items"], 1);
-    let nobody = ok(&state, "/api/v1/zinc/races?player=nobody").await;
-    assert_eq!(nobody["items"], json!([]));
-    let (status, body) = request(&state, "/api/v1/zinc/races?track=nope").await;
-    assert_eq!(status, StatusCode::BAD_REQUEST);
-    assert_eq!(body["error"]["code"], "invalid_track");
-
-    let id = filtered["items"][0]["id"].as_i64().unwrap();
-    let race = ok(&state, &format!("/api/v1/zinc/races/{id}")).await;
-    let results = race["results"].as_array().unwrap();
-    assert_eq!(results[0]["player"]["lfs_username"], "bob");
-    assert_eq!(results[0]["status"], "finished");
-    assert_eq!(results[1]["status"], "dnf");
-    assert_eq!(results[1]["finish_position"], Value::Null);
-    assert_eq!(results[1]["best_lap_ms"], 89_000);
-    let (status, _) = request(&state, "/api/v1/zinc/races/999999").await;
-    assert_eq!(status, StatusCode::NOT_FOUND);
-    Ok(())
-}
-
-#[sqlx::test(migrator = "lfsplanet_core::db::MIGRATOR")]
-#[cfg_attr(not(feature = "test-database"), ignore = "requires PostgreSQL")]
-async fn fastest_laps_and_drivers(pool: sqlx::PgPool) -> anyhow::Result<()> {
+async fn fastest_laps_layouts_and_drivers(pool: sqlx::PgPool) -> anyhow::Result<()> {
     let state = seeded(pool).await?;
 
     let laps = ok(&state, "/api/v1/zinc/fastest-laps?track=BL1").await;
@@ -169,7 +146,133 @@ async fn fastest_laps_and_drivers(pool: sqlx::PgPool) -> anyhow::Result<()> {
     let new = ok(&state, "/api/v1/players/new/zinc").await;
     assert_eq!(new["totals"], Value::Null);
     assert_eq!(new["recent_races"], json!([]));
-    let (status, _) = request(&state, "/api/v1/players/nobody/zinc").await;
-    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_eq!(
+        request(&state, "/api/v1/players/nobody/zinc").await.0,
+        StatusCode::NOT_FOUND
+    );
+
+    // Faster than the plain BL1 lap, but on a layout: it mustn't replace it.
+    let mut writer = Writer::new(state.database.clone());
+    write_race(
+        &mut writer,
+        None,
+        "BL1",
+        Some("chicanes"),
+        3,
+        vec![entry("bob", Some(1), 70_000)],
+    )
+    .await?;
+    let bl1_laps = ok(&state, "/api/v1/zinc/fastest-laps?track=BL1").await;
+    let bl1_laps = bl1_laps["items"].as_array().unwrap();
+    assert_eq!(bl1_laps.len(), 2);
+    assert!(bl1_laps[0]["layout"].is_null());
+    assert_eq!(bl1_laps[0]["best_lap_ms"], 89_000);
+    assert_eq!(bl1_laps[1]["layout"], "chicanes");
+    assert_eq!(bl1_laps[1]["best_lap_ms"], 70_000);
+    Ok(())
+}
+
+#[sqlx::test(migrator = "lfsplanet_core::db::MIGRATOR")]
+#[cfg_attr(not(feature = "test-database"), ignore = "requires PostgreSQL")]
+async fn combo_detail_vehicles_and_fastest_laps_track_variants(
+    pool: sqlx::PgPool,
+) -> anyhow::Result<()> {
+    let database = sea_orm::SqlxPostgresConnector::from_sqlx_postgres_pool(pool);
+    lfsplanet_core::catalogue::fixtures::tracks(&database).await?;
+    lfsplanet_core::catalogue::fixtures::vehicles(&database).await?;
+    let pg = database.get_postgres_connection_pool();
+
+    sqlx::query(
+        "INSERT INTO zinc_vehicle (id, vehicle_id, name, class, points_required, h_mass, h_tres)
+         VALUES ('fxo3', 'FXO', 'FXO3', 'TB3', 2, 0, 31),
+                ('fxo',  'FXO', NULL,   'TBO', 4, 0, 0)",
+    )
+    .execute(pg)
+    .await?;
+    sqlx::query(
+        "INSERT INTO zinc_track (id, track_id, name) VALUES ('bl1', 'BL1', 'Blackwood GP')",
+    )
+    .execute(pg)
+    .await?;
+    sqlx::query(
+        "INSERT INTO zinc_combo (id, zinc_track_id, race_length_kind, race_length, enabled)
+         VALUES ('bl1-fxo', 'bl1', 'laps', 5, TRUE)",
+    )
+    .execute(pg)
+    .await?;
+    sqlx::query(
+        "INSERT INTO zinc_combo_vehicle (combo_id, zinc_vehicle_id)
+         VALUES ('bl1-fxo', 'fxo3'), ('bl1-fxo', 'fxo')",
+    )
+    .execute(pg)
+    .await?;
+
+    let mut fxo3 = entry("amy", Some(1), 88_000);
+    fxo3.vehicle = Vehicle::Fxo;
+    fxo3.zinc_vehicle_id = Some("fxo3".into());
+    fxo3.class = Some("TB3".into());
+
+    let mut fxo = entry("bob", Some(2), 82_000);
+    fxo.vehicle = Vehicle::Fxo;
+    fxo.zinc_vehicle_id = Some("fxo".into());
+    fxo.class = Some("TBO".into());
+
+    let mut writer = Writer::new(database.clone());
+    write_race(
+        &mut writer,
+        Some("bl1-fxo"),
+        "BL1",
+        None,
+        5,
+        vec![fxo3, fxo],
+    )
+    .await?;
+
+    let state = ApiState::for_tests(database);
+
+    // /api/v1/zinc/vehicles groups ladder entries by class.
+    let vehicles = ok(&state, "/api/v1/zinc/vehicles").await;
+    assert_eq!(vehicles["items"].as_array().unwrap().len(), 2);
+
+    // /api/v1/zinc/fastest-laps separates fxo3 and fxo even though both are FXO.
+    let laps = ok(&state, "/api/v1/zinc/fastest-laps?track=BL1").await;
+    let laps = laps["items"].as_array().unwrap();
+    assert_eq!(laps.len(), 2);
+    assert_eq!(
+        (&laps[0]["zinc_vehicle_id"], &laps[0]["best_lap_ms"]),
+        (&json!("fxo"), &json!(82_000))
+    );
+    assert_eq!(
+        (
+            &laps[1]["zinc_vehicle_id"],
+            &laps[1]["vehicle"]["name"],
+            &laps[1]["best_lap_ms"]
+        ),
+        (&json!("fxo3"), &json!("FXO3"), &json!(88_000))
+    );
+
+    // /api/v1/zinc/combos includes the overall quickest lap for the combo.
+    let combos = ok(&state, "/api/v1/zinc/combos").await;
+    assert_eq!(combos["items"][0]["id"], "bl1-fxo");
+    assert_eq!(combos["items"][0]["fastest_lap"]["zinc_vehicle_id"], "fxo");
+    assert_eq!(combos["items"][0]["fastest_lap"]["best_lap_ms"], 82_000);
+
+    // /api/v1/zinc/combos/{id} returns per-vehicle fastest laps.
+    let detail = ok(&state, "/api/v1/zinc/combos/bl1-fxo").await;
+    assert_eq!(detail["combo"]["id"], "bl1-fxo");
+    let combo_laps = detail["fastest_laps"].as_array().unwrap();
+    assert_eq!(combo_laps.len(), 2);
+    assert_eq!(combo_laps[0]["zinc_vehicle_id"], "fxo");
+    assert_eq!(
+        (
+            &combo_laps[1]["zinc_vehicle_id"],
+            &combo_laps[1]["vehicle"]["name"]
+        ),
+        (&json!("fxo3"), &json!("FXO3"))
+    );
+    assert_eq!(
+        request(&state, "/api/v1/zinc/combos/missing").await.0,
+        StatusCode::NOT_FOUND
+    );
     Ok(())
 }

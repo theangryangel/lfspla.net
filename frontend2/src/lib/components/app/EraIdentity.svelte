@@ -20,7 +20,7 @@
 <PageIdentity label="Era identity">
 	<div class="relative space-y-2 py-1">
 		<div class="flex flex-wrap items-center gap-3">
-			<h1 class="racing-page-title">{era.title}</h1>
+			<h1 class="racing-page-title">{era.title} Hotlaps</h1>
 		</div>
 		<p class="max-w-prose text-sm text-muted-foreground">
 			{#if era.open}Replays recorded with LFS {era.version_requirement}.
@@ -37,7 +37,7 @@
 					class="w-auto px-6 lg:w-auto lg:px-8"
 				>
 					<p class="text-right text-2xl font-bold tabular-nums">
-						{stat.value == null ? '—' : stat.value.toLocaleString()}
+						{stat.value == null ? '-' : stat.value.toLocaleString()}
 					</p>
 				</RecordHighlight>
 			{/each}

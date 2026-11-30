@@ -99,13 +99,13 @@ mod tests {
     async fn top_rated_weights_votes_before_filtering_and_pagination(
         pool: sqlx::PgPool,
     ) -> anyhow::Result<()> {
+        use serde_json::{Value, json};
         let database = sea_orm::SqlxPostgresConnector::from_sqlx_postgres_pool(pool);
         lfsplanet_core::catalogue::fixtures::vehicles(&database).await?;
         let template = Entity::find_by_id("XFG".parse::<lfsplanet_core::vehicle_id::VehicleId>()?)
             .one(&database)
             .await?
             .unwrap();
-        use serde_json::{Value, json};
         let available_mod =
             |id, name, rating: Value, votes: Value| (id, name, rating, votes, true, "mod");
         for (id, name, rating, votes, available, kind) in [
@@ -242,7 +242,10 @@ mod tests {
         assert_eq!(found["pagination"]["total_items"], 1);
         for query in ["?q=XFG", "?q=%25", "?page=100"] {
             let found = body(request(state.clone(), query).await).await;
-            assert!(found["items"].as_array().unwrap().is_empty());
+            assert_eq!(
+                found["items"].as_array().unwrap().as_slice(),
+                &[] as &[serde_json::Value]
+            );
         }
 
         let filtered = body(request(state.clone(),

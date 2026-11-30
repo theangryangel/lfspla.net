@@ -4,7 +4,7 @@ import type { PageLoad } from "./$types";
 
 export const load: PageLoad = async ({ fetch, parent, url }) => {
   const api = createApi(fetch);
-  const { me, breadcrumbs } = await parent();
+  const { me } = await parent();
   const [webhooks, options, notifications] = me.authenticated
     ? await Promise.all([
         api.webhooks.listWebhooks().then((response) => response.items),
@@ -19,10 +19,7 @@ export const load: PageLoad = async ({ fetch, parent, url }) => {
       ])
     : [[], null, null];
   return {
-    breadcrumbs: [
-      ...breadcrumbs,
-      { label: "Webhooks", href: "/account/webhooks" },
-    ],
+    title: "Webhooks",
     webhooks,
     options,
     notifications,

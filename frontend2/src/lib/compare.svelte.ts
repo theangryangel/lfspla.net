@@ -1,11 +1,11 @@
-import { getContext, setContext } from "svelte";
+import { createContext } from "svelte";
 import type { PlayerSummary } from "./api.js";
 
 export type CompareDriver = Pick<
   PlayerSummary,
   "lfs_username" | "display_name" | "country_code" | "flag_code"
 >;
-const KEY = Symbol("compare");
+const [getComparison, setComparisonContext] = createContext<Comparison>();
 const STORAGE_KEY = "lfspla.compare-drivers";
 export class Comparison {
   drivers = $state<CompareDriver[]>([]);
@@ -67,8 +67,8 @@ export class Comparison {
   }
 }
 export function setComparison() {
-  return setContext(KEY, new Comparison());
+  return setComparisonContext(new Comparison());
 }
 export function useComparison() {
-  return getContext<Comparison>(KEY);
+  return getComparison();
 }

@@ -1,7 +1,7 @@
 <script lang="ts">
 	import type { TrackLocation } from '#lib/api.js';
 	import Thumbnail from './Thumbnail.svelte';
-	import { CARD } from './picker.js';
+	import { CARD } from '#lib/picker.js';
 	import { cn } from '#lib/utils.js';
 
 	let { location }: { location: TrackLocation } = $props();

@@ -3,18 +3,14 @@ import { LfsplanetApiError } from "@lfsplanet/sdk";
 import { apiErrorMessage, createApi } from "#lib/api.js";
 import type { PageLoad } from "./$types";
 
-export const load: PageLoad = async ({ params, fetch, parent }) => {
+export const load: PageLoad = async ({ params, fetch }) => {
   const id = Number(params.team);
   if (!Number.isSafeInteger(id) || id <= 0) error(404, "Team not found");
   try {
     const detail = await createApi(fetch).teams.getTeam({ id });
-    const { breadcrumbs } = await parent();
     return {
       ...detail,
-      breadcrumbs: [
-        ...breadcrumbs,
-        { label: detail.team.name, href: `/teams/${id}` },
-      ],
+      title: detail.team.name,
     };
   } catch (cause) {
     error(

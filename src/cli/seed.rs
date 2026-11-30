@@ -54,7 +54,7 @@ pub(crate) async fn run(args: &super::Args, options: &SeedArgs) -> anyhow::Resul
     report_applied(
         &applied.eras,
         options.dry_run,
-        !applied.core.is_empty() || !applied.cards.is_empty(),
+        !applied.core.is_empty() || !applied.cards.is_empty() || !applied.zinc.is_empty(),
     );
     let verb = if options.dry_run {
         "would change"
@@ -67,10 +67,15 @@ pub(crate) async fn run(args: &super::Args, options: &SeedArgs) -> anyhow::Resul
         ("Vehicle", &applied.core.vehicles),
         ("Badge", &applied.core.badges),
         ("Community card", &applied.cards),
+        ("ZINC track", &applied.zinc.tracks),
+        ("ZINC combo", &applied.zinc.combos),
     ] {
         for id in ids {
             println!("{label} {id} {verb}.");
         }
+    }
+    if applied.zinc.vehicles_changed {
+        println!("ZINC vehicles {verb}.");
     }
     Ok(())
 }

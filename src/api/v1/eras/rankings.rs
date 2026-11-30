@@ -119,6 +119,17 @@ pub(crate) struct NationRankingEntryResponse {
     contributing_charts: i64,
 }
 
+/// One row in a team points ranking, using current active team membership.
+#[derive(Debug, Serialize, ToSchema)]
+pub(crate) struct TeamRankingEntryResponse {
+    position: i64,
+    team: crate::api::v1::teams::TeamSummary,
+    points: i64,
+    handicap_ms: Milliseconds,
+    contributing_laps: i64,
+    contributing_charts: i64,
+}
+
 /// A player's contribution to a country's score in one ranking.
 #[derive(Debug, Serialize, ToSchema)]
 pub(crate) struct NationContributionResponse {
@@ -146,6 +157,7 @@ pub(super) fn router() -> OpenApiRouter<ApiState> {
         .routes(routes!(detail))
         .routes(routes!(players))
         .routes(routes!(nations))
+        .routes(routes!(teams))
         .routes(routes!(nation_contributions))
 }
 
@@ -427,6 +439,68 @@ pub(crate) async fn nations(
     }))
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/eras/{era}/rankings/{ranking}/teams",
+    tag = "ranking",
+    params(
+        ("era" = String, Path, description = "Target era identifier"),
+        ("ranking" = String, Path, description = "Ranking identifier")
+    ),
+    responses(
+        (status = 200, description = "Team ranking standings", body = RankingStandings<TeamRankingEntryResponse>),
+        (status = 404, description = "Era or ranking not found", body = ErrorResponse),
+        (status = 409, description = "Ranking chart selection is not configured", body = ErrorResponse)
+    )
+)]
+pub(crate) async fn teams(
+    Path((era_id, ranking_id)): Path<(String, String)>,
+    State(state): State<ApiState>,
+) -> Result<Json<RankingStandings<TeamRankingEntryResponse>>, ApiError> {
+    let era = extract::resolve_era(&state.database, &era_id).await?;
+    let ranking = lfsplanet_hotlaps::models::Ranking::find(&state.database, era.id, &ranking_id)
+        .await
+        .map_err(ApiError::database)?
+        .ok_or_else(|| ApiError::not_found("ranking_not_found", "Ranking"))?;
+    let total_charts = ranking
+        .chart_count(&state.database)
+        .await
+        .map_err(ApiError::database)?;
+    if total_charts == 0 {
+        return Err(ranking_not_configured());
+    }
+
+    let rows = ranking
+        .teams(&state.database)
+        .await
+        .map_err(ApiError::database)?;
+
+    let mut teams = crate::api::v1::teams::TeamSummary::load_by_ids(
+        &state.database,
+        rows.iter().map(|row| row.team_id),
+    )
+    .await?;
+
+    Ok(Json(RankingStandings {
+        id: ranking.slug.to_string(),
+        title: ranking.title,
+        total_charts,
+        entries: rows
+            .into_iter()
+            .filter_map(|row| {
+                Some(TeamRankingEntryResponse {
+                    position: row.position,
+                    team: teams.remove(&row.team_id)?,
+                    points: row.points,
+                    handicap_ms: row.handicap_ms,
+                    contributing_laps: row.contributing_laps,
+                    contributing_charts: row.contributing_charts,
+                })
+            })
+            .collect(),
+    }))
+}
+
 fn ranking_not_configured() -> ApiError {
     ApiError::new(
         StatusCode::CONFLICT,
@@ -475,4 +549,87 @@ pub(crate) async fn nation_contributions(
             .map(NationContributionResponse::from)
             .collect::<Vec<_>>(),
     )))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::{
+        body::{Body, to_bytes},
+        http::Request,
+    };
+    use tower::ServiceExt;
+
+    async fn get(state: &ApiState, path: &str) -> (StatusCode, serde_json::Value) {
+        let response = router()
+            .with_state(state.clone())
+            .split_for_parts()
+            .0
+            .oneshot(Request::builder().uri(path).body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        let status = response.status();
+        let body = to_bytes(response.into_body(), 1024 * 1024).await.unwrap();
+        (status, serde_json::from_slice(&body).unwrap())
+    }
+
+    #[sqlx::test(migrator = "lfsplanet_core::db::MIGRATOR")]
+    #[cfg_attr(not(feature = "test-database"), ignore = "requires PostgreSQL")]
+    async fn team_standings_endpoint_reports_entries_and_missing_configuration(
+        pool: sqlx::PgPool,
+    ) -> anyhow::Result<()> {
+        sqlx::raw_sql(lfsplanet_hotlaps::test_support::FIXTURE_SQL)
+            .execute(&pool)
+            .await?;
+        let database = sea_orm::SqlxPostgresConnector::from_sqlx_postgres_pool(pool.clone());
+        let state = ApiState::for_tests(database.clone());
+        let path = "/api/v1/eras/2026-09-23/rankings/all/teams";
+        let (status, body) = get(&state, path).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["total_charts"], 1);
+        assert_eq!(body["entries"], serde_json::json!([]));
+        sqlx::query("INSERT INTO team (name, tag) VALUES ('Test Team', '[T]')")
+            .execute(&pool)
+            .await?;
+        sqlx::query("INSERT INTO team_member (team_id, player_id) SELECT team.id, player.id FROM team, player WHERE team.name = 'Test Team' AND player.lfs_username = 'worker-test'")
+            .execute(&pool).await?;
+        let hotlap = lfsplanet_hotlaps::models::hotlap::Entity::find()
+            .one(&database)
+            .await?
+            .unwrap();
+        lfsplanet_hotlaps::models::Hotlap::validate_owned_for_testing(
+            &database,
+            hotlap.id,
+            hotlap.player_id,
+        )
+        .await?;
+        let (status, body) = get(&state, path).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["entries"][0]["position"], 1);
+        assert_eq!(body["entries"][0]["team"]["name"], "Test Team");
+        assert_eq!(body["entries"][0]["team"]["tag"], "[T]");
+        assert_eq!(body["entries"][0]["team"]["member_count"], 1);
+        assert_eq!(body["entries"][0]["points"], 10);
+        assert_eq!(body["entries"][0]["contributing_laps"], 1);
+        assert_eq!(body["entries"][0]["contributing_charts"], 1);
+        assert_eq!(
+            get(&state, "/api/v1/eras/2026-09-23/rankings/missing/teams")
+                .await
+                .0,
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            get(&state, "/api/v1/eras/missing/rankings/all/teams")
+                .await
+                .0,
+            StatusCode::NOT_FOUND
+        );
+        sqlx::query("DELETE FROM ranking_chart_membership")
+            .execute(&pool)
+            .await?;
+        let (status, body) = get(&state, path).await;
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert_eq!(body["error"]["code"], "ranking_not_configured");
+        Ok(())
+    }
 }

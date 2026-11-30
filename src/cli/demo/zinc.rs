@@ -1,0 +1,454 @@
+//! Synthetic ZINC races between the demo players already in the database,
+//! written through ZINC's own writer so they land exactly as a real race would.
+//!
+//! When seeded `zinc_combo` rows exist in the database, demo races draw from
+//! those real combos (recording `combo_id`, `zinc_vehicle_id`, `class`,
+//! `class_position`, and class podium bonuses). Otherwise it falls back to a
+//! built-in list so unit tests work without a database.
+
+use std::{
+    collections::{BTreeSet, HashMap},
+    time::Duration,
+};
+
+use anyhow::ensure;
+use insim_core::{track::Track, vehicle::Vehicle};
+use lfsplanet_zinc::{
+    models::{
+        combo, combo_vehicle, entry::EntryStatus, incident::IncidentKind, track as zinc_track,
+        vehicle as zinc_vehicle,
+    },
+    race_length::RaceLength,
+    services::record::{DriverName, EntryRecord, IncidentRecord, RaceRecord, Writer},
+};
+use rand::{RngExt, seq::SliceRandom};
+use sea_orm::{
+    ColumnTrait, ConnectionTrait, DatabaseConnection, DbBackend, EntityTrait, QueryFilter,
+    Statement,
+};
+use time::OffsetDateTime;
+
+/// Fallback layouts when no seeded `zinc_combo` rows are present.
+const LAYOUTS: [&str; 3] = ["ZINC chicanes", "ZINC short", "ZINC reverse loop"];
+
+/// Fallback combos when no seeded `zinc_combo` rows are present.
+const FALLBACK_COMBOS: [(Track, Vehicle, u64); 6] = [
+    (Track::Bl1, Vehicle::Xrg, 92_000),
+    (Track::Bl1, Vehicle::Fxo, 88_000),
+    (Track::So1, Vehicle::Xfg, 75_000),
+    (Track::As1, Vehicle::Uf1, 68_000),
+    (Track::Fe1, Vehicle::Xrt, 64_000),
+    (Track::Ky1, Vehicle::Fzr, 58_000),
+];
+
+const MIN_CLASS_STARTERS: usize = 3;
+const CLASS_BONUS_POINTS: [u32; 3] = [3, 2, 1];
+
+/// A demo player as ZINC sees them.
+pub(super) struct Driver {
+    pub username: String,
+    pub name: String,
+    /// Lap pace multiplier (thousandths).
+    pub pace: u64,
+}
+
+#[derive(Clone)]
+struct DemoComboVehicle {
+    zinc_vehicle_id: Option<String>,
+    vehicle: Vehicle,
+    class: Option<String>,
+    /// Multiplier (thousandths) relative to the fastest class on the combo.
+    class_pace: u64,
+}
+
+#[derive(Clone)]
+struct DemoCombo {
+    combo_id: Option<String>,
+    track: Track,
+    layout: Option<String>,
+    laps: u16,
+    baseline_ms: u64,
+    vehicles: Vec<DemoComboVehicle>,
+}
+
+/// Writes `count` races between demo players, those with demo hotlaps.
+pub(super) async fn populate(
+    database: &DatabaseConnection,
+    rng: &mut impl RngExt,
+    count: u32,
+    now: OffsetDateTime,
+) -> anyhow::Result<()> {
+    let rows = database
+        .query_all_raw(Statement::from_string(
+            DbBackend::Postgres,
+            "SELECT lfs_username, display_name FROM player
+             WHERE EXISTS (SELECT 1 FROM hotlap
+                 WHERE hotlap.player_id = player.id AND hotlap.source = 'demo')
+             ORDER BY id"
+                .to_owned(),
+        ))
+        .await?;
+    ensure!(
+        !rows.is_empty(),
+        "there are no demo players to race: run demo without --zinc-only first"
+    );
+    let drivers = rows
+        .into_iter()
+        .map(|row| {
+            Ok(Driver {
+                username: row.try_get("", "lfs_username")?,
+                name: row.try_get("", "display_name")?,
+                pace: rng.random_range(1000..1500),
+            })
+        })
+        .collect::<Result<Vec<_>, sea_orm::DbErr>>()?;
+    let combos = load_seeded_combos(database).await?;
+    let mut writer = Writer::new(database.clone());
+    let generated = if combos.is_empty() {
+        races(rng, drivers, count, now)
+    } else {
+        races_from_combos(rng, drivers, &combos, count, now)
+    };
+    for race in generated {
+        writer.write_race(race).await?;
+    }
+    Ok(())
+}
+
+async fn load_seeded_combos(database: &DatabaseConnection) -> anyhow::Result<Vec<DemoCombo>> {
+    let combos = combo::Entity::find()
+        .filter(combo::Column::Enabled.eq(true))
+        .all(database)
+        .await?;
+    if combos.is_empty() {
+        return Ok(Vec::new());
+    }
+    let tracks: HashMap<String, zinc_track::Model> = zinc_track::Entity::find()
+        .all(database)
+        .await?
+        .into_iter()
+        .map(|t| (t.id.clone(), t))
+        .collect();
+    let vehicles: HashMap<String, zinc_vehicle::Model> = zinc_vehicle::Entity::find()
+        .all(database)
+        .await?
+        .into_iter()
+        .map(|v| (v.id.clone(), v))
+        .collect();
+    let combo_vehicles = combo_vehicle::Entity::find().all(database).await?;
+
+    let mut by_combo: HashMap<String, Vec<zinc_vehicle::Model>> = HashMap::new();
+    for entry in combo_vehicles {
+        if let Some(zv) = vehicles.get(&entry.zinc_vehicle_id).cloned() {
+            by_combo.entry(entry.combo_id).or_default().push(zv);
+        }
+    }
+
+    let mut result = Vec::new();
+    for row in combos {
+        let Some(track) = tracks.get(&row.zinc_track_id) else {
+            continue;
+        };
+        let Some(entries) = by_combo.remove(&row.id) else {
+            continue;
+        };
+        if entries.is_empty() {
+            continue;
+        }
+        // Order distinct class names alphabetically so e.g. faster classes sit
+        // ahead of slower ones.
+        let class_order: Vec<String> = entries
+            .iter()
+            .filter_map(|zv| zv.class.clone())
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect();
+        let demo_vehicles: Vec<DemoComboVehicle> = entries
+            .into_iter()
+            .map(|zv| {
+                let tier = zv
+                    .class
+                    .as_ref()
+                    .and_then(|c| class_order.iter().position(|other| other == c))
+                    .unwrap_or(0);
+                DemoComboVehicle {
+                    zinc_vehicle_id: Some(zv.id),
+                    vehicle: zv.vehicle_id.0,
+                    class: zv.class,
+                    class_pace: 1000 + u64::try_from(tier).unwrap_or(0) * 55,
+                }
+            })
+            .collect();
+        let laps = match RaceLength::from_columns(&row.race_length_kind, Some(row.race_length)) {
+            Some(RaceLength::Laps(laps)) => laps.clamp(3, 12),
+            _ => 5,
+        };
+        result.push(DemoCombo {
+            combo_id: Some(row.id),
+            track: track.track_id.0,
+            layout: track.layout.clone(),
+            laps,
+            baseline_ms: 75_000,
+            vehicles: demo_vehicles,
+        });
+    }
+    Ok(result)
+}
+
+/// `count` races over the last 30 days using the built-in fallback combos.
+pub(super) fn races(
+    rng: &mut impl RngExt,
+    mut drivers: Vec<Driver>,
+    count: u32,
+    now: OffsetDateTime,
+) -> Vec<RaceRecord> {
+    drivers.shuffle(rng);
+    drivers.truncate(40);
+    let profiles = drivers;
+    let regulars = profiles.len();
+    let mut races: Vec<RaceRecord> = (0..count)
+        .map(|_| {
+            let (track, vehicle, baseline) =
+                FALLBACK_COMBOS[rng.random_range(0..FALLBACK_COMBOS.len())];
+            let field = rng.random_range(4..=16).min(regulars);
+            let mut drivers: Vec<&Driver> = profiles.iter().collect();
+            drivers.shuffle(rng);
+            drivers.truncate(field);
+            let laps: u16 = rng.random_range(3..=8);
+            let ended_at = now - time::Duration::seconds(rng.random_range(0..30 * 86_400));
+            let (layout, baseline_ms) = if rng.random_range(0..3) == 0 {
+                let layout = LAYOUTS[rng.random_range(0..LAYOUTS.len())];
+                (
+                    Some(layout.to_owned()),
+                    baseline * rng.random_range(80..120) / 100,
+                )
+            } else {
+                (None, baseline)
+            };
+            let combo = DemoCombo {
+                combo_id: None,
+                track,
+                layout,
+                laps,
+                baseline_ms,
+                vehicles: vec![DemoComboVehicle {
+                    zinc_vehicle_id: None,
+                    vehicle,
+                    class: None,
+                    class_pace: 1000,
+                }],
+            };
+            race(rng, &drivers, &combo, ended_at)
+        })
+        .collect();
+    races.sort_by_key(|race| race.started_at);
+    races
+}
+
+fn races_from_combos(
+    rng: &mut impl RngExt,
+    mut drivers: Vec<Driver>,
+    combos: &[DemoCombo],
+    count: u32,
+    now: OffsetDateTime,
+) -> Vec<RaceRecord> {
+    drivers.shuffle(rng);
+    drivers.truncate(40);
+    let profiles = drivers;
+    let regulars = profiles.len();
+    let mut races: Vec<RaceRecord> = (0..count)
+        .map(|_| {
+            let combo = &combos[rng.random_range(0..combos.len())];
+            let field = rng.random_range(6..=18).min(regulars);
+            let mut drivers: Vec<&Driver> = profiles.iter().collect();
+            drivers.shuffle(rng);
+            drivers.truncate(field);
+            let ended_at = now - time::Duration::seconds(rng.random_range(0..30 * 86_400));
+            race(rng, &drivers, combo, ended_at)
+        })
+        .collect();
+    races.sort_by_key(|race| race.started_at);
+    races
+}
+
+#[allow(clippy::too_many_lines)]
+fn race(
+    rng: &mut impl RngExt,
+    drivers: &[&Driver],
+    combo: &DemoCombo,
+    ended_at: OffsetDateTime,
+) -> RaceRecord {
+    let mut runners: Vec<_> = drivers
+        .iter()
+        .enumerate()
+        .map(|(grid, profile)| {
+            let choice = &combo.vehicles[rng.random_range(0..combo.vehicles.len())];
+            let pace = profile.pace + rng.random_range(0..60);
+            let best = combo.baseline_ms * choice.class_pace / 1000 * pace / 1000;
+            let lap_times: Vec<u64> = (0..combo.laps)
+                .map(|_| best + rng.random_range(0..2_500))
+                .collect();
+            let retired = rng.random_range(0..8) == 0;
+            (*profile, choice, grid, best, lap_times, retired)
+        })
+        .collect();
+    // ZINC only records a race someone finished.
+    if runners.iter().all(|runner| runner.5) {
+        runners[0].5 = false;
+    }
+    let leader = runners
+        .iter()
+        .filter(|runner| !runner.5)
+        .map(|runner| runner.4.iter().sum::<u64>())
+        .min()
+        .unwrap_or(0);
+    let mut runners: Vec<_> = runners
+        .into_iter()
+        .map(|(profile, choice, grid, best, lap_times, retired)| {
+            let mut elapsed = 0;
+            let mut completed = 0;
+            for lap in &lap_times {
+                elapsed += lap;
+                completed += 1;
+                if elapsed >= leader {
+                    break;
+                }
+            }
+            (profile, choice, grid, best, elapsed, completed, retired)
+        })
+        .collect();
+    runners.sort_by_key(|(_, _, _, _, total, completed, retired)| {
+        (*retired, std::cmp::Reverse(*completed), *total)
+    });
+    let name = |profile: &Driver| DriverName {
+        uname: profile.username.clone(),
+        pname: profile.name.clone(),
+    };
+    let mut entries: Vec<EntryRecord> = runners
+        .iter()
+        .enumerate()
+        .map(
+            |(position, (profile, choice, grid, best, total, completed, retired))| {
+                let laps_done = if *retired {
+                    rng.random_range(0..*completed)
+                } else {
+                    *completed
+                };
+                EntryRecord {
+                    driver: name(profile),
+                    vehicle: choice.vehicle,
+                    zinc_vehicle_id: choice.zinc_vehicle_id.clone(),
+                    class: choice.class.clone(),
+                    class_position: None,
+                    grid_position: u8::try_from(grid + 1).ok(),
+                    status: if *retired {
+                        EntryStatus::Dnf
+                    } else {
+                        EntryStatus::Finished
+                    },
+                    finish_position: (!retired)
+                        .then(|| u8::try_from(position + 1).ok())
+                        .flatten(),
+                    confirm: None,
+                    race_time: (!retired).then(|| Duration::from_millis(*total)),
+                    best_lap: (laps_done > 0).then(|| Duration::from_millis(*best)),
+                    best_lap_number: (laps_done > 0).then(|| rng.random_range(1..=laps_done)),
+                    laps_done,
+                    pit_stops: 0,
+                    points: u32::from(!retired),
+                    safety_delta: 0,
+                }
+            },
+        )
+        .collect();
+
+    // Assign class_position and class/podium bonus points matching ZINC's rules.
+    let mut starters_by_group: HashMap<Option<String>, usize> = HashMap::new();
+    for entry in &entries {
+        *starters_by_group.entry(entry.class.clone()).or_default() += 1;
+    }
+    let mut next_pos: HashMap<Option<String>, u8> = HashMap::new();
+    for entry in &mut entries {
+        if entry.finish_position.is_none() {
+            continue;
+        }
+        let pos = next_pos.entry(entry.class.clone()).or_insert(0);
+        *pos = pos.saturating_add(1);
+        if entry.class.is_some() {
+            entry.class_position = Some(*pos);
+        }
+        let starters = starters_by_group.get(&entry.class).copied().unwrap_or(0);
+        if starters >= MIN_CLASS_STARTERS
+            && let Some(&bonus) = pos
+                .checked_sub(1)
+                .and_then(|idx| CLASS_BONUS_POINTS.get(usize::from(idx)))
+        {
+            entry.points = entry.points.saturating_add(bonus);
+        }
+    }
+
+    let started_at = ended_at
+        - time::Duration::milliseconds(
+            i64::try_from(runners.iter().map(|runner| runner.4).max().unwrap_or(0)).unwrap_or(0),
+        );
+    let incidents: Vec<IncidentRecord> = (0..rng.random_range(0..4))
+        .map(|_| {
+            let driver = drivers[rng.random_range(0..drivers.len())];
+            let other = drivers[rng.random_range(0..drivers.len())];
+            let kind = [
+                IncidentKind::Collision,
+                IncidentKind::YellowFlag,
+                IncidentKind::ObjectHit,
+            ][rng.random_range(0..3)];
+            IncidentRecord {
+                driver: name(driver),
+                other: (kind == IncidentKind::Collision && other.username != driver.username)
+                    .then(|| name(other)),
+                kind,
+                lap: Some(rng.random_range(1..=combo.laps)),
+                at: started_at,
+                closing_speed: (kind == IncidentKind::Collision)
+                    .then(|| rng.random_range(2.0..25.0)),
+                detail: None,
+            }
+        })
+        .collect();
+    let safety_mode = lfsplanet_zinc::safety::SafetyMode::Standard;
+    let human_starters = entries.len();
+    for entry in &mut entries {
+        let driver_incidents = incidents
+            .iter()
+            .filter(|inc| inc.driver.uname.eq_ignore_ascii_case(&entry.driver.uname))
+            .map(|inc| lfsplanet_zinc::safety::ScoringIncident {
+                kind: inc.kind,
+                lap: inc.lap,
+                closing_speed: inc.closing_speed,
+                other: inc.other.as_ref().map(|d| d.uname.to_lowercase()),
+                occurred_at: Some(inc.at),
+            })
+            .collect();
+        entry.safety_delta = lfsplanet_zinc::safety::compute_race_delta(
+            safety_mode,
+            human_starters,
+            &lfsplanet_zinc::safety::ScoringEntry {
+                status: entry.status,
+                confirm: entry.confirm,
+                laps_done: entry.laps_done,
+                race_time: entry.race_time,
+                best_lap: entry.best_lap,
+                incidents: driver_incidents,
+            },
+        );
+    }
+    RaceRecord {
+        combo_id: combo.combo_id.clone(),
+        track: combo.track,
+        layout: combo.layout.clone(),
+        length: RaceLength::Laps(combo.laps),
+        safety_mode,
+        started_at,
+        ended_at,
+        entries,
+        incidents,
+    }
+}

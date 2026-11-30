@@ -99,7 +99,7 @@ pub(crate) async fn compare(
             }
         })
         .transpose()
-        .map_err(|_| invalid_comparison_filter())?;
+        .map_err(|()| invalid_comparison_filter())?;
     let era_id = query.era.trim();
     let era = extract::resolve_era(&state.database, era_id).await?;
     let track = track.map(|track| track.to_string());
@@ -158,11 +158,11 @@ impl From<PlayerComparison> for PlayerComparisonResponse {
         let right: PlayerSummary = comparison.right.player.into();
         Self {
             left: ComparedPlayerResponse {
-                results: response::chart_result_responses(comparison.left.results, left.clone()),
+                results: response::chart_result_responses(comparison.left.results, &left),
                 player: left,
             },
             right: ComparedPlayerResponse {
-                results: response::chart_result_responses(comparison.right.results, right.clone()),
+                results: response::chart_result_responses(comparison.right.results, &right),
                 player: right,
             },
         }

@@ -6,32 +6,35 @@
 			<a
 				href="/teams?mine=true"
 				class="text-primary underline-offset-4 hover:underline"
-				>My teams filter</a
 			>
+				My teams filter
+			</a>
 			to find your memberships. Already listed as an owner? Open that team to manage
 			it. To start a new team, choose
 			<a
 				href="/teams/new"
-				class="text-primary underline-offset-4 hover:underline">Create team</a
-			>; you'll become its first owner.
+				class="text-primary underline-offset-4 hover:underline"
+			>
+				Create team
+			</a>; you'll become its first owner.
 		</p>
 	</section>
 	<section class="space-y-2">
 		<h3 class="font-semibold">Edit team details</h3>
 		<p class="leading-relaxed text-muted-foreground">
-			Owners can choose <strong class="font-medium text-foreground"
-				>Edit team</strong
-			>
-			beside the breadcrumbs on their team page. Update the name, tag, description,
-			website, disciplines or application status, then save your changes.
+			Owners can choose <strong class="font-medium text-foreground">
+				Edit team
+			</strong>
+			at the top of their team page. Update the name, tag, description, website, disciplines
+			or application status, then save your changes.
 		</p>
 	</section>
 	<section class="space-y-2">
 		<h3 class="font-semibold">Invite or join drivers</h3>
 		<p class="leading-relaxed text-muted-foreground">
-			Owners choose <strong class="font-medium text-foreground"
-				>Invite members</strong
-			>
+			Owners choose <strong class="font-medium text-foreground">
+				Invite members
+			</strong>
 			to create a shareable link, with optional expiry and join limits. Copy it before
 			closing; the full link is only shown once. Recipients sign in and confirm joining.
 			Owners can revoke links at any time.
@@ -66,8 +69,8 @@
 		<h3 class="font-semibold">Disband or reactivate</h3>
 		<p class="leading-relaxed text-muted-foreground">
 			Owners can change the team's status through
-			<strong class="font-medium text-foreground">Manage team</strong> beside the
-			breadcrumbs. Disbanding keeps the team and roster visible, closes applications
+			<strong class="font-medium text-foreground">Manage team</strong> at the top
+			of the team page. Disbanding keeps the team and roster visible, closes applications
 			and revokes invite links. Reactivating lets you reopen applications and create
 			fresh invites; old links stay revoked.
 		</p>

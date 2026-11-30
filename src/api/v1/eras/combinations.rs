@@ -15,7 +15,7 @@ use lfsplanet_hotlaps::models::chart::{
 use sea_orm::{
     AccessMode, ColumnTrait, ConnectionTrait, EntityTrait, FromQueryResult, IsolationLevel,
     PaginatorTrait, QueryFilter, QueryOrder, QuerySelect, QueryTrait, TransactionTrait,
-    sea_query::Expr,
+    sea_query::{Expr, ExprTrait},
 };
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
@@ -27,6 +27,12 @@ pub(crate) struct CombinationQuery {
     track: Option<String>,
     /// Exact canonical vehicle code.
     vehicle: Option<String>,
+    /// Include charts with at least this many currently ranked drivers.
+    #[param(minimum = 0)]
+    min_participants: Option<i64>,
+    /// Include charts with at most this many currently ranked drivers; zero finds unclaimed charts.
+    #[param(minimum = 0)]
+    max_participants: Option<i64>,
     /// Defaults to track. Participants counts drivers with a current valid personal best.
     #[serde(default)]
     #[param(inline)]
@@ -78,6 +84,16 @@ pub(crate) async fn list(
     Query(pagination): Query<PaginationQuery>,
 ) -> Result<Json<PaginatedResponse<Combination>>, ApiError> {
     let offset = pagination.offset()?;
+    if query.min_participants.is_some_and(|value| value < 0)
+        || query.max_participants.is_some_and(|value| value < 0)
+        || matches!((query.min_participants, query.max_participants), (Some(min), Some(max)) if min > max)
+    {
+        return Err(ApiError::new(
+            axum::http::StatusCode::BAD_REQUEST,
+            "invalid_participants",
+            "Use non-negative driver counts with minimum no greater than maximum",
+        ));
+    }
     let transaction = state
         .database
         .begin_with_config(
@@ -92,6 +108,22 @@ pub(crate) async fn list(
     }
     if let Some(vehicle) = query.vehicle {
         select = select.filter(ChartColumn::VehicleId.eq(vehicle.to_ascii_uppercase()));
+    }
+    if let Some(minimum) = query.min_participants {
+        select = select.filter(
+            Expr::cust(
+                "(SELECT COUNT(*) FROM hotlap_personal_best pb WHERE pb.chart_id = chart.id)",
+            )
+            .gte(minimum),
+        );
+    }
+    if let Some(maximum) = query.max_participants {
+        select = select.filter(
+            Expr::cust(
+                "(SELECT COUNT(*) FROM hotlap_personal_best pb WHERE pb.chart_id = chart.id)",
+            )
+            .lte(maximum),
+        );
     }
     let total = select
         .clone()
@@ -354,6 +386,29 @@ WHERE hotlap.state = 'pending' AND player.lfs_username = 'second-driver';
         let Json(filtered) = load("vehicle=xrg&column=participants&order=asc").await?;
         assert_eq!(filtered.pagination.total_items, 1);
         assert_eq!(filtered.items[0].participants, 2);
+        for (search, total, expected) in [
+            ("max_participants=0", 2, 0),
+            ("min_participants=1&max_participants=1", 1, 1),
+            ("min_participants=2", 1, 2),
+        ] {
+            let Json(result) = load(search).await?;
+            assert_eq!(result.pagination.total_items, total);
+            assert!(
+                result
+                    .items
+                    .iter()
+                    .all(|item| item.participants == expected)
+            );
+        }
+        let Json(empty) = load("min_participants=3").await?;
+        assert_eq!(empty.pagination.total_items, 0);
+        for search in [
+            "min_participants=-1",
+            "max_participants=-1",
+            "min_participants=2&max_participants=1",
+        ] {
+            assert!(load(search).await.is_err());
+        }
         assert!(serde_urlencoded::from_str::<CombinationQuery>("column=invalid").is_err());
         assert!(serde_urlencoded::from_str::<CombinationQuery>("order=invalid").is_err());
         Ok(())

@@ -119,7 +119,7 @@ impl PlayerResponse {
             .iter()
             .map(|era| (era.id.clone(), era.badges.clone()))
             .collect();
-        let highlights = chart_result_responses(profile.highlights, player.clone())
+        let highlights = chart_result_responses(profile.highlights, &player)
             .into_iter()
             .map(|hotlap| {
                 let badges = badges_by_era

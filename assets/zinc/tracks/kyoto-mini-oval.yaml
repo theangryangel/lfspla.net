@@ -1,0 +1,6 @@
+kind: ZincTrack
+name: Kyoto Mini Oval
+track: KY1X
+layout: Mini Oval
+times:
+  - set: { at: "12:00" }

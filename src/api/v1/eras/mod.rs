@@ -44,6 +44,8 @@ pub(super) fn router(max_spr_upload_bytes: usize) -> OpenApiRouter<ApiState> {
         .merge(upload::router(max_spr_upload_bytes))
         .merge(vehicles::router())
         .routes(routes!(world_records::list))
+        .routes(routes!(world_records::nations))
+        .routes(routes!(world_records::teams))
 }
 
 #[utoipa::path(

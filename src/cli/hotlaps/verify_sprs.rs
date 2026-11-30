@@ -30,6 +30,7 @@ pub(crate) enum Scope {
     Player { username: String },
 }
 
+#[allow(clippy::too_many_lines)]
 pub(super) async fn run(args: &Args, scope: &Scope, delete_invalid: bool) -> anyhow::Result<()> {
     let settings = Settings::load(&args.config)?;
     let database = db::connect(&settings.database, 2).await?;

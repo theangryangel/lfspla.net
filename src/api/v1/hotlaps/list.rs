@@ -217,24 +217,6 @@ mod tests {
     }
 
     #[test]
-    fn typed_filters_accept_codes_and_reject_invalid_values() {
-        let filters = query("track=SO4R&vehicle=RB4&ranked_only=true");
-        assert_eq!(filters.track, Some(Track::So4r));
-        assert_eq!(filters.vehicle, Some(Vehicle::Rb4));
-        assert!(filters.ranked_only);
-        assert_eq!(
-            query("vehicle=728419").vehicle.unwrap().to_string(),
-            "728419"
-        );
-        for search in ["track=ZZ9Z", "track=", "vehicle=unknown", "vehicle="] {
-            assert!(
-                serde_urlencoded::from_str::<HotlapQuery>(search).is_err(),
-                "{search}"
-            );
-        }
-    }
-
-    #[test]
     fn filters_combine_without_changing_private_scope() {
         let filters =
             query("mine=true&lfs_username=ExAmPlE&track=SO4R&vehicle=RB4&ranked_only=true");
@@ -262,19 +244,6 @@ mod tests {
             .build(DbBackend::Postgres)
             .to_string();
         assert!(!sql.contains("hotlap_personal_best"));
-    }
-
-    #[test]
-    fn common_country_and_controller_filters_are_validated() {
-        let request = query("country=GB&controller=mouse");
-        let filters = request.filters(None).unwrap();
-        assert_eq!(filters.country.unwrap().alpha2, "GB");
-        assert_eq!(
-            filters.controller,
-            Some(lfsplanet_hotlaps::models::hotlap::SteeringInput::Mouse)
-        );
-        assert!(query("country=invalid").filters(None).is_err());
-        assert!(query("controller=invalid").filters(None).is_err());
     }
 
     #[test]

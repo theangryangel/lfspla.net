@@ -14,5 +14,7 @@ export interface ZincStanding {
   /** From 1. */
   position: number;
   races: number;
+  /** Current safety rating (`0.00`-`4.99`, neutral `2.50`). */
+  safety_rating: number;
   wins: number;
 }

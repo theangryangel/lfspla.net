@@ -144,10 +144,7 @@ the API enforces the pause even before a tab refreshes.
 
 `lfsplanet zinc run` connects to an LFS server over InSim and runs the ZINC
 rotation, points and licences there. The `zinc` section is optional, and only
-that command reads it; within it, `licences` and `combos` are required. Before
-connecting, it checks that every track and vehicle named here is in the
-catalogue (mods need `lfsplanet vehicles sync` first), and loads every driver's
-points so far. Rounds, results, points and incidents are written to the
+that command reads it. Rounds, results, points and incidents are written to the
 database as they happen.
 
 ```yaml
@@ -161,69 +158,32 @@ zinc:
       - A tribute to clean community racing.
       - Type ^3!help^7 for commands.
     button: LET'S RACE # CLOSE if left out
-  # Rung n needs n points, and rungs stack. The first is every driver's start.
-  licences:
-    - [UF1, XFG]
-    - [1DFF72]
-    - [XFR]
-    - [XRG]
-    - [XRT, RB4, FXO]
-    - [LX4]
-  # Reshuffled each pass.
-  combos:
-    - name: Park Life Circuit
-      track: SO6X
-      layout: Park Life Circuit V1 # loaded with /axload
-      length: { laps: 3 }
-      vehicles: [UF1, XFG, 1DFF72, XFR, XRG, XRT, RB4, FXO, LX4]
-      times: [{ set: { at: "12:00" } }]
-    - name: Fern Bay Club
-      track: FE1
-      length: { laps: 3 }
-      must_pit: true
-      start: reverse
-      vehicles: [UF1, XFG, 1DFF72]
-      times:
-        - set: { at: "00:00" }
-        - set: { at: "12:00" }
-        - set: { at: "17:00", date: 21 Mar, speed: 60 } # into the night
-    - name: Aston Cadet
-      track: AS1
-      length: { laps: 3 }
-      start: random
-      vehicles: [UF1, XFG, 1DFF72, XFR, XRG, XRT, RB4, FXO, LX4]
-      times: [live]
-    - name: Kyoto Mini Oval
-      track: KY1X
-      layout: Mini Oval
-      length: { laps: 5 }
-      vehicles: [UF1]
-      times: [{ set: { at: "12:00" } }]
-    - name: Blackwood GP
-      track: BL1
-      length: { laps: 3 }
-      vehicles: [UF1, XFG, 1DFF72, XFR, XRG, XRT, RB4, FXO, LX4]
-      times: [{ set: { at: "06:00" } }]
-    - name: Blackwood Rallycross
-      track: BL3
-      length: { laps: 3 }
-      start: random
-      vehicles: [UF1, 1DFF72]
-      times: [{ set: { at: "12:00" } }]
 ```
 
-Each combo takes:
+The licence ladder (`zinc_vehicle`), circuits (`zinc_track`), and race rotation
+(`zinc_combo`) live in PostgreSQL and are seeded from `assets/zinc/` with
+`lfsplanet seed`:
 
-- `track` and `length`. `length` is `untimed`, `practice`, `{ laps: n }` or
-  `{ hours: n }`; LFS runs 1 to 99 laps, tens of laps up to 1000, or 1 to 48
-  hours.
-- `name`, shown in place of the track code.
-- `layout`, a layout saved on the server.
-- `vehicles`. Empty allows every car, mods included; licences narrow it per
-  driver.
-- `times`, one picked at random each visit. Each is `live` or `set` with
-  `at` (`HH:MM`), `date` (`21 Mar`), `utc` (hours) and `speed` (0, the default,
-  stops the clock). Empty leaves the server's clock alone.
-- `start` (`fixed`, `finish` (the default), `reverse` or `random`),
-  `must_pit`, `wind` (0 for none) and `races` before the next combo (1 by
-  default).
+```sh
+lfsplanet seed assets/zinc/vehicles.yaml assets/zinc/tracks/*.yaml assets/zinc/combos/*.yaml
+```
+
+Any mods named there need `lfsplanet vehicles sync` first so they exist in the
+catalogue. Newly seeded, edited, or disabled combos take effect on the next
+rotation without restarting `lfsplanet zinc run`.
+
+- `ZincVehicles` (`assets/zinc/vehicles.yaml`) lists each ZINC vehicle with its
+  base `vehicle` code, optional `id` (defaults to lowercase `vehicle`),
+  optional `name`, and `points_required`.
+- `ZincTrack` (`assets/zinc/tracks/*.yaml`) defines a distinct circuit (standard
+  track or custom layout): optional `id` (defaults to the filename stem), base
+  `track` code, optional `name` (defaults to the core track name), optional
+  `layout` (loaded with `/axload`), and `times` (curated times of day that work
+  well on that circuit; each is `live` or `set` with `at`, `date`, `utc` and
+  `speed`).
+- `ZincCombo` (`assets/zinc/combos/*.yaml`) pairs a `zinc_track` with a race
+  format: optional `id` (defaults to the filename stem), `track` (a
+  `zinc_track` id), `length` (`{ laps: n }` or `{ hours: n }`), `vehicles` or
+  per-combo `classes` (`[{ name, vehicles }]`), optional `times` override,
+  `start` (`fixed`, `finish`, `reverse` or `random`), `must_pit`, `wind`,
+  `races` (1 by default) and `enabled` (`true` by default).

@@ -10,9 +10,8 @@ export const load: PageLoad = async ({
   params,
 }) => {
   depends("app:hotlaps");
-  const { me, breadcrumbs } = await parent();
-  const trail = [...breadcrumbs, { label: "My submissions" }];
-  if (!me.authenticated) return { hotlaps: null, breadcrumbs: trail };
+  const { me } = await parent();
+  if (!me.authenticated) return { hotlaps: null, title: "My submissions" };
   const api = createApi(fetch);
   const page = url.searchParams.get("page");
   const hotlaps = await api.hotlaps
@@ -31,5 +30,5 @@ export const load: PageLoad = async ({
     });
   if (hotlaps?.items.some((lap) => !lap.submission))
     throw new Error("Upload details are missing from the response.");
-  return { hotlaps, breadcrumbs: trail };
+  return { hotlaps, title: "My submissions" };
 };

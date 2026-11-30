@@ -4,6 +4,7 @@
 	import { MediaQuery } from 'svelte/reactivity';
 	import { setHelp, type HelpTopic } from '#lib/help.svelte.js';
 	import HelpSidebar from '#lib/components/app/HelpSidebar.svelte';
+	import HelpButton from '#lib/components/app/HelpButton.svelte';
 	import LoadingProgress from '#lib/components/app/LoadingProgress.svelte';
 	import MoonIcon from '@lucide/svelte/icons/moon';
 	import SunIcon from '@lucide/svelte/icons/sun';
@@ -30,6 +31,7 @@
 	import GlobalNavigation from '#lib/components/app/GlobalNavigation.svelte';
 	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
 	import MobileNavigation from '#lib/components/app/MobileNavigation.svelte';
+	import { accountLinks } from '#lib/components/app/navigation.js';
 	import Wordmark from '#lib/components/app/Wordmark.svelte';
 	import { setApi } from '#lib/api.js';
 	import { setSession } from '#lib/session.svelte.js';
@@ -61,14 +63,20 @@
 	const api = setApi();
 	const session = setSession(() => data.me, api);
 
-	// Routes inherit their title from the final breadcrumb, with optional overrides.
 	const pageTitle = $derived(
 		page.status === 404
 			? 'Page not found'
 			: page.status >= 400
 				? 'Something went wrong'
-				: (page.data.title ?? page.data.breadcrumbs?.at(-1)?.label ?? 'Home'),
+				: (page.data.title ?? 'Home'),
 	);
+
+	const accountIcons = {
+		'/account/hotlaps': TimerIcon,
+		'/account/personal': SettingsIcon,
+		'/account/tokens': KeyRoundIcon,
+		'/account/webhooks': WebhookIcon,
+	};
 
 	onMount(() => {
 		const refresh = () => {
@@ -98,9 +106,9 @@
 		inert={help.open && helpTopic !== null && !wide.current}
 		data-sveltekit-preload-data="false"
 	>
-		<a class="sr-only focus:not-sr-only focus:p-4" href="#main"
-			>Skip to content</a
-		>
+		<a class="sr-only focus:not-sr-only focus:p-4" href="#main">
+			Skip to content
+		</a>
 		{#if session.me.site_notice}
 			<aside
 				aria-label="Site notice"
@@ -130,6 +138,8 @@
 					<GlobalNavigation eras={data.eras} />
 				</div>
 				<div class="ml-auto flex items-center gap-4">
+					<!-- Only on pages with help, which the topic above decides. -->
+					{#if helpTopic}<HelpButton topic={helpTopic} />{/if}
 					<Button
 						variant="outline"
 						size="icon"
@@ -142,7 +152,7 @@
 							<SunIcon class="size-4" aria-hidden="true" />
 						{/if}
 					</Button>
-					<MobileNavigation eras={data.eras} {session} />
+					<MobileNavigation eras={data.eras} />
 					{#if session.signedIn}
 						<div class="hidden sm:block">
 							<DropdownMenu.Root>
@@ -165,11 +175,11 @@
 												code={session.player?.flag_code}
 												fallback={session.player?.country_code}
 											/>
-											<span class="hidden max-w-40 truncate sm:inline"
-												>{session.pending
+											<span class="hidden max-w-40 truncate sm:inline">
+												{session.pending
 													? 'Signing out...'
-													: session.displayName}</span
-											>
+													: session.displayName}
+											</span>
 											<ChevronDownIcon
 												class="hidden size-4 sm:inline"
 												aria-hidden="true"
@@ -182,62 +192,37 @@
 									sideOffset={6}
 									class="dark w-60 max-w-[calc(100vw-2rem)] border border-white/15 bg-[#111113] shadow-2xl ring-0"
 								>
-									<DropdownMenu.Item>
-										{#snippet child({ props })}<a
-												{...props}
-												href="/account/hotlaps"
-												><TimerIcon
-													class="size-4 text-muted-foreground"
-													aria-hidden="true"
-												/>My hotlaps</a
-											>{/snippet}
-									</DropdownMenu.Item>
-									<DropdownMenu.Item>
-										{#snippet child({ props })}<a
-												{...props}
-												href="/account/personal"
-												><SettingsIcon
-													class="size-4 text-muted-foreground"
-													aria-hidden="true"
-												/>Personal settings</a
-											>{/snippet}
-									</DropdownMenu.Item>
-									<DropdownMenu.Item>
-										{#snippet child({ props })}<a
-												{...props}
-												href="/account/tokens"
-												><KeyRoundIcon
-													class="size-4 text-muted-foreground"
-													aria-hidden="true"
-												/>Personal access tokens</a
-											>{/snippet}
-									</DropdownMenu.Item>
-									<DropdownMenu.Item>
-										{#snippet child({ props })}<a
-												{...props}
-												href="/account/webhooks"
-												><WebhookIcon
-													class="size-4 text-muted-foreground"
-													aria-hidden="true"
-												/>Webhooks</a
-											>{/snippet}
-									</DropdownMenu.Item>
+									{#each accountLinks as link (link.href)}
+										{@const Icon = accountIcons[link.href]}
+										<DropdownMenu.Item>
+											{#snippet child({ props })}<a
+													{...props}
+													href={link.href}
+												>
+													<Icon
+														class="size-4 text-muted-foreground"
+														aria-hidden="true"
+													/>{link.label}
+												</a>{/snippet}
+										</DropdownMenu.Item>
+									{/each}
 									<DropdownMenu.Separator />
 									<DropdownMenu.Item
 										disabled={session.pending}
 										onSelect={session.signOut}
-										><LogOutIcon
+									>
+										<LogOutIcon
 											class="size-4 text-muted-foreground"
 											aria-hidden="true"
-										/>Sign out</DropdownMenu.Item
-									>
+										/>Sign out
+									</DropdownMenu.Item>
 								</DropdownMenu.Content>
 							</DropdownMenu.Root>
 						</div>
 					{:else}
-						<Button class="hidden sm:inline-flex" onclick={session.signIn}
-							>Sign in with LFS</Button
-						>
+						<Button class="hidden sm:inline-flex" onclick={session.signIn}>
+							Sign in with LFS
+						</Button>
 					{/if}
 				</div>
 			</div>
@@ -261,8 +246,10 @@
 					Independent community project - Not affiliated with
 					<a
 						class="hover:text-foreground hover:underline"
-						href="https://www.lfs.net/">Live for Speed</a
+						href="https://www.lfs.net/"
 					>
+						Live for Speed
+					</a>
 				</span>
 				<nav
 					aria-label="Project"
@@ -271,23 +258,30 @@
 					<a
 						class="hover:text-foreground hover:underline"
 						href="/api/docs"
-						data-sveltekit-reload>API docs</a
+						data-sveltekit-reload
 					>
+						API docs
+					</a>
 					<a
 						class="hover:text-foreground hover:underline"
-						href="https://www.lfs.net/forum/565-LFS-Planet-Forum">Forum</a
+						href="https://www.lfs.net/forum/565-LFS-Planet-Forum"
 					>
+						Forum
+					</a>
 					<a
 						class="hover:text-foreground hover:underline"
 						href="https://www.lfs.net/forum/565-LFS-Planet-Forum"
 						target="_blank"
-						rel="noopener noreferrer">Report a problem</a
+						rel="noopener noreferrer"
 					>
+						Report a problem
+					</a>
 					<a
 						class="hover:text-foreground hover:underline"
 						href="https://github.com/theangryangel/lfspla.net/blob/main/CONTRIBUTING.md"
-						>Get involved</a
 					>
+						Get involved
+					</a>
 				</nav>
 			</div>
 		</footer>
