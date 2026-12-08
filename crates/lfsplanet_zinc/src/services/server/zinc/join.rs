@@ -8,7 +8,7 @@ use insim::{
 use insim_extra::kitcar::{Context, Effects, director::Handicap};
 
 use super::{
-    Msg, Zinc, active_combo, active_combo_meta,
+    Msg, Zinc, active_combo, active_combo_meta, director_setting_up,
     licence::{Driver, LadderEntry, MTC_MAX_BYTES, fit_chat, format_handicap},
 };
 use crate::{
@@ -331,7 +331,7 @@ impl Zinc {
 
 /// List each variant of the selected car, with its garage setup and access rules.
 pub(super) fn car_selected(zinc: &mut Zinc, slc: &Slc, cx: &Context<'_>) -> Effects<Msg> {
-    if slc.ucid == ConnectionId::LOCAL || slc.cname == Vehicle::Unknown {
+    if slc.ucid == ConnectionId::LOCAL || slc.cname == Vehicle::Unknown || director_setting_up(cx) {
         return Effects::none();
     }
     let Some(&driver) = zinc.connected.get(&slc.ucid) else {
@@ -390,6 +390,10 @@ pub(super) fn join_request(zinc: &mut Zinc, npl: &Npl, cx: &Context<'_>) -> Effe
         tracing::info!(uname, car = %npl.cname, %why, "join refused");
         reject(npl.ucid, why)
     };
+
+    if director_setting_up(cx) {
+        return refuse("^3Setting up, please wait...".into());
+    }
 
     if let Some(combo) = active_combo(cx).filter(|combo| !combo.vehicles.is_empty())
         && !combo

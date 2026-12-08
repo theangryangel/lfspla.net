@@ -2,10 +2,10 @@
 
 use insim_extra::ui::Node;
 
-use super::dialog::{Dialog, secondary_style, table_row, text_style};
+use super::dialog::{Align, Dialog, table_header, table_row};
 
 pub(crate) const PER_PAGE: usize = 8;
-const WIDTH: u16 = 92;
+const WIDTH: u16 = 86;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct TopEntry {
@@ -46,21 +46,22 @@ pub(crate) fn render<M: Clone>(view: &TopView, map: impl Fn(TopOut) -> M) -> Nod
             dialog = dialog.line("Could not load standings right now. Please try again.");
         }
         TopView::Loaded(data) => {
-            dialog = dialog.child(table_row(
-                &[(14, "Position"), (50, "Driver"), (20, "Points")],
-                secondary_style(),
-            ));
+            dialog = dialog.child(table_header(&[
+                (18, Align::Center, "Position"),
+                (48, Align::Left, "Driver"),
+                (18, Align::Right, "Points"),
+            ]));
             if data.entries.is_empty() {
                 dialog = dialog.line("No points yet - finish a race cleanly!");
             }
-            for entry in &data.entries {
+            for (index, entry) in data.entries.iter().enumerate() {
                 dialog = dialog.child(table_row(
+                    index,
                     &[
-                        (14, &entry.position.to_string()),
-                        (50, &entry.uname),
-                        (20, &entry.points.to_string()),
+                        (18, Align::Center, &entry.position.to_string()),
+                        (48, Align::Left, &entry.uname),
+                        (18, Align::Right, &entry.points.to_string()),
                     ],
-                    text_style(),
                 ));
             }
             if data.pages > 1 {
@@ -68,5 +69,5 @@ pub(crate) fn render<M: Clone>(view: &TopView, map: impl Fn(TopOut) -> M) -> Nod
             }
         }
     }
-    dialog.button("Close", map(TopOut::Close)).build()
+    dialog.close(map(TopOut::Close)).build()
 }

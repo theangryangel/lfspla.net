@@ -19,7 +19,7 @@ use std::{
 
 use insim::{
     identifiers::{ConnectionId, PlayerId},
-    insim::{JrrAction, PlayerType},
+    insim::{JrrAction, Npl, PlayerType, TinyType},
 };
 use insim_extra::{
     chat::ChatCommand,
@@ -135,9 +135,10 @@ pub(crate) enum Msg {
         ucid: ConnectionId,
         result: Result<TopPage, String>,
     },
+    PlayersLoaded(Result<Vec<Npl>, String>),
     RotateLoaded {
         ucid: ConnectionId,
-        result: Result<String, String>,
+        result: Result<(String, Combo), String>,
     },
 }
 
@@ -302,13 +303,19 @@ impl Zinc {
                 let _ = self.connected.insert(ucid, driver);
                 let mut effects = self.welcome(ucid, uname, driver, existing);
                 if let Some(pending) = self.pending_joins.remove(&ucid) {
-                    effects = effects.and(self.check_licence(
-                        ucid,
-                        uname,
-                        &pending,
-                        driver,
-                        active_combo_meta(cx),
-                    ));
+                    if director_setting_up(cx) {
+                        effects = effects
+                            .packet(jrr_reply(ucid, JrrAction::Reject))
+                            .message("^3Setting up, please wait...", ucid);
+                    } else {
+                        effects = effects.and(self.check_licence(
+                            ucid,
+                            uname,
+                            &pending,
+                            driver,
+                            active_combo_meta(cx),
+                        ));
+                    }
                 }
                 effects.and(self.recheck_tyres(cx))
             }
@@ -336,6 +343,14 @@ impl Zinc {
             Msg::TopLoaded { ucid, result }
         })
     }
+}
+
+/// Whether the race director is currently setting up or rotating a combo,
+/// so players shouldn't be allowed onto the grid yet.
+pub(super) fn director_setting_up(cx: &Context<'_>) -> bool {
+    cx.director().is_some_and(|director| {
+        director.loading || (!director.ready && cx.world().session().is_none())
+    })
 }
 
 /// The director's active combo, if it matches the track currently loaded.
@@ -388,6 +403,9 @@ fn started(zinc: &mut Zinc, _: &Started, cx: &Context<'_>) -> Effects<Msg> {
             effects.and(zinc.load_connecting_driver(conn.ucid, &conn.uname, &conn.pname, true));
     }
     effects
+        .request_all(TinyType::Npl, |res: insim::Result<Vec<Npl>>| {
+            Msg::PlayersLoaded(res.map_err(|err| err.to_string()))
+        })
         .and(zinc.recheck_tyres(cx))
         .and(zinc.announce_venue_if_changed(cx))
 }
@@ -476,12 +494,22 @@ fn message(zinc: &mut Zinc, msg: Msg, cx: &Context<'_>) -> Effects<Msg> {
             }
             Effects::none()
         }
+        Msg::PlayersLoaded(Ok(players)) => players
+            .into_iter()
+            .filter(|npl| npl.nump != 0)
+            .fold(Effects::none(), |effects, npl| {
+                effects.and(zinc.observe_setup(&npl, cx))
+            }),
+        Msg::PlayersLoaded(Err(error)) => {
+            tracing::warn!(%error, "failed to load active player setups on startup");
+            Effects::none()
+        }
         Msg::RotateLoaded { ucid, result } => match result {
-            Ok(combo_id) => Effects::new()
+            Ok((combo_id, combo)) => Effects::new()
                 .message(format!("^3Moving on to {combo_id}"), ucid)
-                .director(DirectorCommand::Rotate),
+                .director(DirectorCommand::Next(combo)),
             Err(error) => {
-                tracing::warn!(?ucid, %error, "failed to queue requested combo");
+                tracing::warn!(?ucid, %error, "failed to load requested combo");
                 Effects::new().message(format!("^1{error}"), ucid)
             }
         },
@@ -578,9 +606,6 @@ fn command(zinc: &mut Zinc, caller: Caller, cmd: Cmd, cx: &Context<'_>) -> Effec
         }
         Cmd::Rotate { combo } => match combo {
             None => {
-                if let Some(rotation) = &zinc.rotation {
-                    rotation.clear_queued();
-                }
                 tracing::info!(uname = %caller.uname, "admin asked to rotate");
                 caller
                     .reply("^3Moving on to the next track")
@@ -597,7 +622,7 @@ fn command(zinc: &mut Zinc, caller: Caller, cmd: Cmd, cx: &Context<'_>) -> Effec
                 );
                 let ucid = caller.ucid;
                 Effects::new().keyed_task(LoadTask::Rotate, async move {
-                    let result = map_err_string(rotation.queue_combo(&combo).await);
+                    let result = map_err_string(rotation.load_combo(&combo).await);
                     Msg::RotateLoaded { ucid, result }
                 })
             }

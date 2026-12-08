@@ -162,6 +162,12 @@
 							Minimum SR {safetyRating(data.combo.min_safety_rating)}
 						</Badge>
 					{/if}
+					{#if data.combo.min_players != null}
+						<Badge variant="outline">
+							Min {data.combo.min_players}
+							{data.combo.min_players === 1 ? 'player' : 'players'}
+						</Badge>
+					{/if}
 					{#if safetyLabel}
 						<Badge
 							variant="outline"

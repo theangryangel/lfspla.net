@@ -173,6 +173,12 @@
 												{safetyLabel}
 											</Badge>
 										{/if}
+										{#if combo.min_players != null}
+											<Badge variant="outline" class="text-muted-foreground">
+												Min {combo.min_players}
+												{combo.min_players === 1 ? 'player' : 'players'}
+											</Badge>
+										{/if}
 									</div>
 								</Table.Cell>
 

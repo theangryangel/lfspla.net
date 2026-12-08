@@ -45,7 +45,6 @@ export * from "./ListResponseTrackSummary.js";
 export * from "./ListResponseVehicleSummary.js";
 export * from "./ListResponseWebhookResponse.js";
 export * from "./ListResponseZincCombo.js";
-export * from "./ListResponseZincFastestLap.js";
 export * from "./ListResponseZincVehicleClass.js";
 export * from "./MeResponse.js";
 export * from "./Milliseconds.js";

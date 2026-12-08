@@ -21,6 +21,8 @@ export namespace ListResponseZincCombo {
       fastest_lap: LfsplanetApi.ZincFastestLap | null;
       id: string;
       length: LfsplanetApi.ZincRaceLength | null;
+      /** Optional minimum connected player count required for automatic rotation. */
+      min_players: number | null;
       /** Optional minimum safety rating (`0.00`-`4.99`) configured for this combo. */
       min_safety_rating: number | null;
       must_pit: boolean;

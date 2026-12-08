@@ -1,5 +1,6 @@
 kind: ZincCombo
 track: we1
 length: { laps: 3 }
+min_players: 5
 classes: [Beginner, Entry, GT2, GTR]
 vehicles: [xrg, ufb, rb4, xrt]

@@ -135,6 +135,10 @@ pub struct ZincComboDefinition {
     /// Optional minimum safety rating (`0.00..=4.99`) enforced on join for this combo.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub min_safety_rating: Option<f64>,
+    /// Optional minimum connected player count required for automatic rotation.
+    /// Omitted means no minimum; manual `!rotate <id>` always bypasses it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_players: Option<u16>,
     /// Races before the next combo comes up.
     #[serde(default = "one")]
     pub races: u32,
@@ -314,6 +318,13 @@ impl ZincComboDefinition {
             if let Some(min_sr) = self.min_safety_rating {
                 let _ =
                     f64_to_hundredths(min_sr).map_err(|err| anyhow!("min_safety_rating: {err}"))?;
+            }
+            if let Some(min_players) = self.min_players {
+                ensure!(min_players >= 1, "min_players must be at least 1");
+                ensure!(
+                    i16::try_from(min_players).is_ok(),
+                    "min_players exceeds i16::MAX"
+                );
             }
             let mut seen_vehicles = HashSet::new();
             for vehicle in &self.vehicles {

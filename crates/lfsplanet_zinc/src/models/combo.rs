@@ -29,6 +29,7 @@ pub struct Model {
     pub times: Option<Json>,
     pub safety_mode: Option<SafetyMode>,
     pub min_safety_rating: Option<i16>,
+    pub min_players: Option<i16>,
     pub enabled: bool,
     pub weight: f64,
 }

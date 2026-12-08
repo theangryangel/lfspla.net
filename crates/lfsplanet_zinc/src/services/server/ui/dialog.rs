@@ -1,11 +1,36 @@
-//! Zinc's shared dialog shell and table layout. Only the shell and actual
-//! controls paint a background; labels stay transparent over the single panel.
+//! Zinc's shared dialog shell and table layout: one light-grey LFS panel
+//! (visible day and night) with compact 4-unit rows and dark header/zebra/
+//! control bands.
 
 use insim::insim::BtnStyle;
 use insim_extra::ui::{self, Node};
 
-const PAD: u16 = 4;
-const LINE_HEIGHT: u16 = 5;
+const PAD: u16 = 1;
+const TITLE_HEIGHT: u16 = 5;
+const HEADER_HEIGHT: u16 = LINE_HEIGHT;
+const LINE_HEIGHT: u16 = 4;
+const CONTROL_HEIGHT: u16 = 5;
+const PAGE_WIDTH: u16 = 14;
+const BACK_WIDTH: u16 = 6;
+const CLOSE_WIDTH: u16 = 14;
+const ARROW_WIDTH: u16 = 8;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::services::server) enum Align {
+    Left,
+    Center,
+    Right,
+}
+
+impl Align {
+    fn apply(self, style: BtnStyle) -> BtnStyle {
+        match self {
+            Self::Left => style.align_left(),
+            Self::Center => style,
+            Self::Right => style.align_right(),
+        }
+    }
+}
 
 pub(in crate::services::server) fn inner_width(width: u16) -> u16 {
     width.saturating_sub(2 * PAD)
@@ -36,26 +61,30 @@ pub(in crate::services::server) fn paginate(
     (page.min(pages - 1), pages)
 }
 
-// Leave enough horizontal room for five-unit text at common widescreen ratios.
+// Leave enough horizontal room for four-unit text at common widescreen ratios.
 // LFS otherwise compresses long button labels to fit, making dense tables tiny.
 pub(in crate::services::server) fn text_capacity(width: u16) -> usize {
-    usize::from(width) * 2 / 3
+    usize::from(width) * 4 / 5
 }
 
 fn preferred_width(text: &str) -> usize {
-    visible_len(text).saturating_mul(3).div_ceil(2)
+    visible_len(text).saturating_mul(5).div_ceil(4)
 }
 
 pub(in crate::services::server) fn text_style() -> BtnStyle {
     BtnStyle::default().white().align_left()
 }
 
-pub(in crate::services::server) fn secondary_style() -> BtnStyle {
-    BtnStyle::default().light_grey().align_left()
+fn table_header_style() -> BtnStyle {
+    BtnStyle::default().yellow()
 }
 
 fn control_style() -> BtnStyle {
-    BtnStyle::default().light().black()
+    BtnStyle::default().dark().white()
+}
+
+fn primary_control_style() -> BtnStyle {
+    BtnStyle::default().dark().green()
 }
 
 /// Wrap by visible characters, keeping LFS colour codes attached and carrying
@@ -144,27 +173,79 @@ fn visible_len(text: &str) -> usize {
     length
 }
 
-/// Transparent cells with consistent gutters. Each cell wraps independently;
-/// the tallest cell determines the row height.
-pub(in crate::services::server) fn table_row<M>(cells: &[(u16, &str)], style: BtnStyle) -> Node<M> {
-    let mut height = LINE_HEIGHT;
-    let mut row = ui::row([]);
-    for &(width, text) in cells {
-        let lines = wrap(text, text_capacity(width.saturating_sub(2)));
-        let cell_height = u16::try_from(lines.len())
-            .unwrap_or(u16::MAX)
-            .saturating_mul(LINE_HEIGHT);
-        height = height.max(cell_height);
-        let cell = ui::col(lines.into_iter().map(|line| {
-            ui::text(line, style)
-                .w(width.saturating_sub(2))
-                .h(LINE_HEIGHT)
-        }))
+/// Dark-backed table header strip with per-column alignment.
+pub(in crate::services::server) fn table_header<M>(cells: &[(u16, Align, &str)]) -> Node<M> {
+    let total_width: u16 = cells.iter().map(|&(w, _, _)| w).sum();
+    let mut row = ui::background(BtnStyle::default().dark())
+        .w(total_width)
+        .h(HEADER_HEIGHT)
+        .flex()
+        .flex_row();
+    for &(width, align, text) in cells {
+        row = row.with_child(
+            ui::text(text, align.apply(table_header_style()))
+                .w(width)
+                .h(HEADER_HEIGHT)
+                .flex_shrink(0),
+        );
+    }
+    row
+}
+
+/// Compact zebra-striped table row: odd rows paint a full-width dark band,
+/// even rows stay transparent over the light dialog panel.
+pub(in crate::services::server) fn table_row<M>(
+    row_index: usize,
+    cells: &[(u16, Align, &str)],
+) -> Node<M> {
+    let styled: Vec<_> = cells
+        .iter()
+        .map(|&(width, align, text)| (width, align, text, BtnStyle::default().white()))
+        .collect();
+    table_row_styled(row_index, &styled)
+}
+
+/// Zebra-striped table row with per-cell text colours (e.g. muted label + bright value).
+pub(in crate::services::server) fn table_row_styled<M>(
+    row_index: usize,
+    cells: &[(u16, Align, &str, BtnStyle)],
+) -> Node<M> {
+    let wrapped: Vec<(u16, Align, BtnStyle, Vec<String>)> = cells
+        .iter()
+        .map(|&(width, align, text, style)| (width, align, style, wrap(text, text_capacity(width))))
+        .collect();
+    let height = wrapped
+        .iter()
+        .map(|(_, _, _, lines)| {
+            u16::try_from(lines.len())
+                .unwrap_or(u16::MAX)
+                .saturating_mul(LINE_HEIGHT)
+        })
+        .max()
+        .unwrap_or(LINE_HEIGHT)
+        .max(LINE_HEIGHT);
+    let total_width: u16 = cells.iter().map(|&(w, _, _, _)| w).sum();
+    let mut row = if row_index % 2 == 1 {
+        ui::background(BtnStyle::default().dark())
+            .w(total_width)
+            .h(height)
+            .flex()
+            .flex_row()
+    } else {
+        ui::row([]).w(total_width).h(height)
+    };
+    for (width, align, style, lines) in wrapped {
+        let styled = align.apply(style);
+        let cell = ui::col(
+            lines
+                .into_iter()
+                .map(|line| ui::text(line, styled).w(width).h(LINE_HEIGHT)),
+        )
         .w(width)
         .flex_shrink(0);
         row = row.with_child(cell);
     }
-    row.h(height).mb(2)
+    row
 }
 
 /// Width may be chosen for a table, or inferred from text and bounded for
@@ -172,9 +253,17 @@ pub(in crate::services::server) fn table_row<M>(cells: &[(u16, &str)], style: Bt
 pub(in crate::services::server) struct Dialog<M> {
     title: String,
     width: Option<u16>,
+    back: Option<M>,
+    close: Option<M>,
     body: Vec<Body<M>>,
-    footer: Vec<Node<M>>,
-    navigation: Option<Node<M>>,
+    footer: Vec<(String, M)>,
+    pagination: Option<Pagination<M>>,
+}
+
+struct Pagination<M> {
+    label: String,
+    prev: Node<M>,
+    next: Node<M>,
 }
 
 enum Body<M> {
@@ -189,10 +278,22 @@ impl<M> Dialog<M> {
         Self {
             title: title.into(),
             width: None,
+            back: None,
+            close: None,
             body: Vec::new(),
             footer: Vec::new(),
-            navigation: None,
+            pagination: None,
         }
+    }
+
+    pub(in crate::services::server) fn back(mut self, msg: M) -> Self {
+        self.back = Some(msg);
+        self
+    }
+
+    pub(in crate::services::server) fn close(mut self, msg: M) -> Self {
+        self.close = Some(msg);
+        self
     }
 
     pub(in crate::services::server) fn width(mut self, width: u16) -> Self {
@@ -223,8 +324,7 @@ impl<M> Dialog<M> {
     }
 
     pub(in crate::services::server) fn button(mut self, label: &str, msg: M) -> Self {
-        self.footer
-            .push(ui::clickable(label, control_style(), msg).h(7).flex_grow(1));
+        self.footer.push((label.to_owned(), msg));
         self
     }
 
@@ -237,26 +337,17 @@ impl<M> Dialog<M> {
         let arrow = |label, target: Option<usize>| {
             match target {
                 Some(page) => ui::clickable(label, control_style(), msg(page)),
-                None => ui::text(label, BtnStyle::default().grey()),
+                None => ui::text(label, BtnStyle::default().dark().grey()),
             }
-            .w(14)
-            .h(7)
+            .w(ARROW_WIDTH)
+            .h(CONTROL_HEIGHT)
+            .flex_shrink(0)
         };
-        self.navigation = Some(
-            ui::row([
-                arrow("<", page.checked_sub(1)),
-                ui::text(
-                    format!("{} / {}", page + 1, pages),
-                    BtnStyle::default().light_grey(),
-                )
-                .w(24)
-                .h(7),
-                arrow(">", (page + 1 < pages).then_some(page + 1)),
-            ])
-            .gap(2)
-            .justify_center()
-            .mt(2),
-        );
+        self.pagination = Some(Pagination {
+            label: format!("{} / {}", page + 1, pages),
+            prev: arrow("<", page.checked_sub(1)),
+            next: arrow(">", (page + 1 < pages).then_some(page + 1)),
+        });
         self
     }
 
@@ -276,17 +367,16 @@ impl<M> Dialog<M> {
             )
         });
         let inner = inner_width(width);
-        let heading = ui::col(
-            wrap(&self.title, usize::from(inner / 2))
-                .into_iter()
-                .map(|line| {
-                    ui::text(line, BtnStyle::default().yellow().align_left())
-                        .w(inner)
-                        .h(7)
-                }),
-        )
-        .mb(3);
-        let mut panel = ui::background(BtnStyle::default().dark())
+        let (page_label, prev, next) = match self.pagination {
+            Some(pagination) => (
+                Some(pagination.label),
+                Some(pagination.prev),
+                Some(pagination.next),
+            ),
+            None => (None, None, None),
+        };
+        let heading = build_heading(&self.title, inner, self.back, self.close, page_label);
+        let mut panel = ui::background(BtnStyle::default().light())
             .w(width)
             .flex()
             .flex_col()
@@ -300,27 +390,24 @@ impl<M> Dialog<M> {
                             .into_iter()
                             .map(|line| ui::text(line, text_style()).w(inner).h(LINE_HEIGHT)),
                     )
-                    .mb(2),
+                    .mb(1),
                 ),
                 Body::RawLine(text) => {
-                    panel.with_child(ui::text(text, text_style()).w(inner).h(LINE_HEIGHT).mb(2))
+                    panel.with_child(ui::text(text, text_style()).w(inner).h(LINE_HEIGHT))
                 }
                 Body::Choice(label, msg) => panel.with_child(
                     ui::col(wrap(&label, text_capacity(inner)).into_iter().map(|line| {
                         ui::clickable(line, control_style().align_left(), msg.clone())
                             .w(inner)
-                            .h(7)
+                            .h(LINE_HEIGHT)
                     }))
-                    .mb(2),
+                    .mb(1),
                 ),
                 Body::Child(node) => panel.with_child(*node),
             };
         }
-        if let Some(navigation) = self.navigation {
-            panel = panel.with_child(navigation.w(inner));
-        }
-        if !self.footer.is_empty() {
-            panel = panel.with_child(ui::row(self.footer).w(inner).gap(2).mt(3));
+        if let Some(footer) = build_footer(self.footer, prev, next, inner) {
+            panel = panel.with_child(footer);
         }
         ui::container()
             .position_fixed()
@@ -330,6 +417,102 @@ impl<M> Dialog<M> {
             .items_center()
             .justify_center()
             .with_child(panel)
+    }
+}
+
+fn build_heading<M>(
+    title: &str,
+    inner: u16,
+    back: Option<M>,
+    close: Option<M>,
+    page_label: Option<String>,
+) -> Node<M> {
+    let mut reserved = 0_u16;
+    if back.is_some() {
+        reserved += BACK_WIDTH + 1;
+    }
+    if page_label.is_some() {
+        reserved += PAGE_WIDTH + 1;
+    }
+    if close.is_some() {
+        reserved += CLOSE_WIDTH + 1;
+    }
+    let title_width = inner.saturating_sub(reserved);
+    let title_col = ui::col(
+        wrap(title, usize::from(title_width / 2))
+            .into_iter()
+            .map(|line| {
+                ui::text(line, BtnStyle::default().yellow().align_left())
+                    .w(title_width)
+                    .h(TITLE_HEIGHT)
+            }),
+    )
+    .flex_grow(1);
+    let mut bar = ui::row([]).w(inner).gap(1).mb(1);
+    if let Some(msg) = back {
+        bar = bar.with_child(
+            ui::clickable("<", control_style(), msg)
+                .w(BACK_WIDTH)
+                .h(TITLE_HEIGHT)
+                .flex_shrink(0),
+        );
+    }
+    bar = bar.with_child(title_col);
+    if let Some(label) = page_label {
+        bar = bar.with_child(
+            ui::text(label, BtnStyle::default().white().align_right())
+                .w(PAGE_WIDTH)
+                .h(TITLE_HEIGHT)
+                .flex_shrink(0),
+        );
+    }
+    if let Some(msg) = close {
+        bar = bar.with_child(
+            ui::clickable("Close", control_style(), msg)
+                .w(CLOSE_WIDTH)
+                .h(TITLE_HEIGHT)
+                .flex_shrink(0),
+        );
+    }
+    bar
+}
+
+fn build_footer<M>(
+    mut buttons: Vec<(String, M)>,
+    prev: Option<Node<M>>,
+    next: Option<Node<M>>,
+    width: u16,
+) -> Option<Node<M>> {
+    let primary = buttons.pop().map(|(label, msg)| {
+        ui::clickable(label, primary_control_style(), msg)
+            .h(CONTROL_HEIGHT)
+            .flex_grow(1)
+    });
+    let mut left: Vec<Node<M>> = buttons
+        .into_iter()
+        .map(|(label, msg)| {
+            let btn_width = u16::try_from(preferred_width(&label).saturating_add(4))
+                .unwrap_or(24)
+                .clamp(18, 36);
+            ui::clickable(label, control_style(), msg)
+                .w(btn_width)
+                .h(CONTROL_HEIGHT)
+                .flex_shrink(0)
+        })
+        .collect();
+    left.extend(prev);
+    left.extend(next);
+
+    match (left.is_empty(), primary) {
+        (true, None) => None,
+        (true, Some(primary)) => Some(ui::row([primary]).w(width).mt(1)),
+        (false, None) => Some(ui::row(left).w(width).gap(1).mt(1)),
+        (false, Some(primary)) => Some(
+            ui::row([ui::row(left).gap(1).flex_shrink(0), primary])
+                .w(width)
+                .gap(1)
+                .mt(1),
+        ),
     }
 }
 
@@ -370,7 +553,7 @@ mod tests {
     }
 
     #[test]
-    fn shell_sizes_to_content_and_only_controls_have_extra_backgrounds() {
+    fn shell_sizes_to_content_and_centres_flush_bands() {
         let small = drawn(
             Dialog::new("Stats")
                 .line("Loading...")
@@ -378,32 +561,39 @@ mod tests {
                 .build(),
         );
         let large = drawn(Dialog::new("Welcome").line("A long welcome message with enough text to grow the dialog beyond the minimum width.").line("Another paragraph.").button("Close", ()).build());
-        let background =
-            |buttons: &[Btn]| buttons.iter().find(|b| b.text.is_empty()).unwrap().clone();
-        let small_bg = background(&small);
-        let large_bg = background(&large);
-        assert!(large_bg.w > small_bg.w && large_bg.h > small_bg.h);
+        let bounds = |buttons: &[Btn]| {
+            let l = buttons.iter().map(|b| u16::from(b.l)).min().unwrap();
+            let t = buttons.iter().map(|b| u16::from(b.t)).min().unwrap();
+            let r = buttons
+                .iter()
+                .map(|b| u16::from(b.l) + u16::from(b.w))
+                .max()
+                .unwrap();
+            let b = buttons
+                .iter()
+                .map(|b| u16::from(b.t) + u16::from(b.h))
+                .max()
+                .unwrap();
+            (l, t, r - l, b - t)
+        };
+        let (_, _, small_w, small_h) = bounds(&small);
+        let (_, _, large_w, large_h) = bounds(&large);
+        assert!(large_w > small_w && large_h > small_h);
         for buttons in [&small, &large] {
-            let panel = background(buttons);
-            assert!((199..=201).contains(&(u16::from(panel.l) * 2 + u16::from(panel.w))));
-            assert!((199..=201).contains(&(u16::from(panel.t) * 2 + u16::from(panel.h))));
-            for btn in buttons {
-                assert!(
-                    btn.l >= panel.l
-                        && u16::from(btn.l) + u16::from(btn.w)
-                            <= u16::from(panel.l) + u16::from(panel.w)
-                );
-                assert!(
-                    btn.t >= panel.t
-                        && u16::from(btn.t) + u16::from(btn.h)
-                            <= u16::from(panel.t) + u16::from(panel.h)
-                );
-                if !btn.text.is_empty() && btn.text != "Close" {
-                    assert!(!btn.bstyle.flags.intersects(
-                        BtnStyleFlags::DARK | BtnStyleFlags::LIGHT | BtnStyleFlags::CLICK
-                    ));
-                }
-            }
+            let (l, t, w, h) = bounds(buttons);
+            assert!((199..=201).contains(&(l * 2 + w)));
+            assert!((199..=201).contains(&(t * 2 + h)));
+            let panel = buttons.iter().find(|b| b.text.is_empty()).unwrap();
+            let close = buttons.iter().find(|b| b.text == "Close").unwrap();
+            assert!(close.bstyle.flags.contains(BtnStyleFlags::CLICK));
+            assert!(close.bstyle.flags.contains(BtnStyleFlags::DARK));
+            assert!(
+                u16::from(close.t) + u16::from(close.h) <= u16::from(panel.t) + u16::from(panel.h)
+            );
+            assert_eq!(
+                u16::from(close.l) + u16::from(close.w),
+                u16::from(panel.l) + u16::from(panel.w) - PAD
+            );
         }
     }
 
@@ -411,24 +601,52 @@ mod tests {
     fn table_wraps_cells_without_overlapping_the_next_row() {
         let buttons = drawn(
             Dialog::new("Table")
-                .width(80)
+                .width(74)
+                .child(table_header(&[
+                    (24, Align::Left, "Name"),
+                    (48, Align::Center, "Status"),
+                ]))
                 .child(table_row(
+                    0,
                     &[
-                        (24, "A vehicle with a long name that needs wrapping"),
-                        (48, "Available"),
+                        (
+                            24,
+                            Align::Left,
+                            "A vehicle with a long name that needs wrapping",
+                        ),
+                        (48, Align::Center, "Available"),
                     ],
-                    text_style(),
                 ))
                 .child(table_row(
-                    &[(24, "Next vehicle"), (48, "Locked")],
-                    text_style(),
+                    1,
+                    &[
+                        (24, Align::Left, "Next vehicle"),
+                        (48, Align::Center, "Locked"),
+                    ],
                 ))
                 .button("Close", ())
                 .build(),
         );
         let at = |text| buttons.iter().find(|btn| btn.text == text).unwrap();
         assert_eq!(at("Available").l, at("Locked").l);
-        assert_eq!(at("Available").t, at("A vehicle with").t);
-        assert!(at("Next vehicle").t >= at("Available").t + 4 * u8::try_from(LINE_HEIGHT).unwrap());
+        assert_eq!(at("Available").t, at("A vehicle with a").t);
+        assert_eq!(
+            at("Next vehicle").t,
+            at("Available").t + 3 * u8::try_from(LINE_HEIGHT).unwrap()
+        );
+        // Header and odd data rows get full-width dark zebra bands; table cells
+        // never paint light or clickable flags.
+        assert!(
+            !at("Next vehicle")
+                .bstyle
+                .flags
+                .intersects(BtnStyleFlags::LIGHT | BtnStyleFlags::CLICK)
+        );
+        let zebra_bg = buttons
+            .iter()
+            .find(|btn| btn.text.is_empty() && btn.t == at("Next vehicle").t && btn.w == 72)
+            .expect("odd table row should have a full-width dark zebra band");
+        assert!(zebra_bg.bstyle.flags.contains(BtnStyleFlags::DARK));
+        assert_eq!(zebra_bg.h, u8::try_from(LINE_HEIGHT).unwrap());
     }
 }

@@ -1,12 +1,15 @@
 //! The `!rank` card: one driver's standing, loaded on demand when opened.
 
+use insim::insim::BtnStyle;
 use insim_extra::ui::{Component, Effects, Node, Ui};
 
-use super::dialog::{Dialog, inner_width, paginate, table_row, text_capacity, text_style, wrap};
+use super::dialog::{
+    Align, Dialog, inner_width, paginate, table_header, table_row, table_row_styled,
+};
 use crate::safety::format_rating;
 
-const WIDTH: u16 = 80;
-const CARS_LINES_PER_PAGE: usize = 8;
+const WIDTH: u16 = 78;
+const CARS_PER_PAGE: usize = 8;
 const CLASSES_PER_PAGE: usize = 6;
 
 /// Where a driver stands among everyone with a recorded race.
@@ -82,38 +85,46 @@ impl Component for RankCard {
                 if let Some((name, vehicles)) =
                     self.class.and_then(|index| standing.classes.get(index))
                 {
-                    dialog = Dialog::new(format!("Unlocked cars / {name}")).width(WIDTH);
-                    let lines: Vec<_> = vehicles
+                    let inner = inner_width(WIDTH);
+                    dialog = Dialog::new(format!("Unlocked cars / {name}"))
+                        .width(WIDTH)
+                        .child(table_header(&[(inner, Align::Left, "Vehicle")]));
+                    let (page, pages) = paginate(vehicles.len(), CARS_PER_PAGE, self.page);
+                    for (index, vehicle) in vehicles
                         .iter()
-                        .flat_map(|vehicle| wrap(vehicle, text_capacity(inner_width(WIDTH))))
-                        .collect();
-                    let (page, pages) = paginate(lines.len(), CARS_LINES_PER_PAGE, self.page);
-                    for line in lines
-                        .iter()
-                        .skip(page * CARS_LINES_PER_PAGE)
-                        .take(CARS_LINES_PER_PAGE)
+                        .skip(page * CARS_PER_PAGE)
+                        .take(CARS_PER_PAGE)
+                        .enumerate()
                     {
-                        dialog = dialog.raw_line(line);
+                        dialog = dialog.child(table_row(index, &[(inner, Align::Left, vehicle)]));
                     }
                     if pages > 1 {
                         dialog = dialog.pagination(page, pages, RankMsg::Page);
                     }
-                    dialog = dialog.button("Back", RankMsg::Back);
+                    dialog = dialog.back(RankMsg::Back);
                 } else {
                     dialog = dialog.width(WIDTH);
                     let position = standing.position.map_or_else(
                         || "Unranked - finish a race cleanly".to_string(),
                         |position| format!("#{position} of {}", standing.of),
                     );
-                    for (label, value) in [
+                    for (index, (label, value)) in [
                         ("Position", position),
                         ("Points", standing.points.to_string()),
                         ("Safety rating", format_rating(standing.safety_rating)),
                         ("Yellow flags", standing.yellows.to_string()),
                         ("Collisions", standing.collisions.to_string()),
-                    ] {
-                        dialog =
-                            dialog.child(table_row(&[(24, label), (48, &value)], text_style()));
+                    ]
+                    .into_iter()
+                    .enumerate()
+                    {
+                        dialog = dialog.child(table_row_styled(
+                            index,
+                            &[
+                                (26, Align::Left, label, BtnStyle::default().yellow()),
+                                (50, Align::Right, &value, BtnStyle::default().white()),
+                            ],
+                        ));
                     }
                     dialog = dialog.line("Unlocked classes - select to view vehicles");
                     let (page, pages) =
@@ -139,7 +150,7 @@ impl Component for RankCard {
                 }
             }
         }
-        dialog.button("Close", RankMsg::Close).build()
+        dialog.close(RankMsg::Close).build()
     }
 }
 
@@ -190,7 +201,8 @@ mod tests {
     ) -> Vec<()> {
         let btn = buttons
             .values()
-            .find(|btn| btn.text == label && btn.bstyle.flags.contains(BtnStyleFlags::CLICK))
+            .filter(|btn| btn.text == label && btn.bstyle.flags.contains(BtnStyleFlags::CLICK))
+            .min_by_key(|btn| btn.t)
             .unwrap_or_else(|| panic!("missing control {label}"));
         screen.handle(
             &Btc {
@@ -208,11 +220,7 @@ mod tests {
         let vehicles: Vec<_> = (0..160)
             .map(|i| format!("CAR{i:03} (20kg + 15%)"))
             .collect();
-        let pages = vehicles
-            .iter()
-            .flat_map(|s| wrap(s, text_capacity(inner_width(WIDTH))))
-            .count()
-            .div_ceil(CARS_LINES_PER_PAGE);
+        let pages = vehicles.len().div_ceil(CARS_PER_PAGE);
         let view = RankView::Loaded(Standing {
             position: Some(1),
             of: 100,
@@ -251,10 +259,7 @@ mod tests {
             }
         }
         assert_eq!(seen.len(), 160, "every unlocked vehicle remains accessible");
-        assert_eq!(
-            click(&mut screen, &mut pool, &buttons, "Back"),
-            [] as [(); 0]
-        );
+        assert_eq!(click(&mut screen, &mut pool, &buttons, "<"), [] as [(); 0]);
         render(&mut screen, &mut pool, &view, &mut buttons);
         assert!(
             buttons

@@ -3,11 +3,13 @@
 import * as LfsplanetApi from "../index.js";
 
 /**
- * One notable moment in a race report.
+ * One notable moment from a race.
  */
 export interface ZincRaceMoment {
+  /** Category used for iconography and styling. */
   kind: LfsplanetApi.RaceMomentKind;
-  /** Lap number (from 1), if applicable. */
-  lap: number | null;
+  /** Lap number (from 1), if known. */
+  lap?: (number | null) | undefined;
+  /** Human-readable description of what happened. */
   text: string;
 }

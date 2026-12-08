@@ -160,6 +160,26 @@ impl ShuffleBag {
     }
 }
 
+fn filter_by_min_players<T>(
+    items: Vec<T>,
+    min_players_of: impl Fn(&T) -> Option<i16>,
+    player_count: usize,
+) -> Vec<T> {
+    let meets_min = |item: &T| {
+        min_players_of(item)
+            .and_then(|min| usize::try_from(min).ok())
+            .is_none_or(|min| player_count >= min)
+    };
+    if items.iter().any(&meets_min) {
+        return items.into_iter().filter(meets_min).collect();
+    }
+    let min_required = items.iter().filter_map(&min_players_of).min();
+    items
+        .into_iter()
+        .filter(|item| min_players_of(item) == min_required)
+        .collect()
+}
+
 fn lock_unpoisoned<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex
         .lock()
@@ -210,7 +230,6 @@ impl LoadedCombo {
 pub(crate) struct DbRotation {
     database: DatabaseConnection,
     bag: Arc<Mutex<ShuffleBag>>,
-    queued: Arc<Mutex<Option<(String, Combo)>>>,
 }
 
 impl DbRotation {
@@ -218,13 +237,12 @@ impl DbRotation {
         Self {
             database,
             bag: Arc::new(Mutex::new(ShuffleBag::default())),
-            queued: Arc::new(Mutex::new(None)),
         }
     }
 
-    /// Queue a specific combo by id/slug so the next [`Rotation::next`] call
-    /// switches directly to it.
-    pub(crate) async fn queue_combo(&self, id: &str) -> anyhow::Result<String> {
+    /// Load a specific combo by id/slug for an admin `!rotate <id>` and record
+    /// it in the shuffle bag so the next automatic pick won't repeat it.
+    pub(crate) async fn load_combo(&self, id: &str) -> anyhow::Result<(String, Combo)> {
         let slug = id.trim().to_ascii_lowercase();
         ensure!(!slug.is_empty(), "specify a combo id, e.g. !rotate bl1");
         let loaded = load_by_id(&self.database, &slug)
@@ -233,15 +251,10 @@ impl DbRotation {
             .ok_or_else(|| anyhow!("unknown combo '{slug}'"))?;
         let combo_id = loaded.combo.id.clone();
         let combo = loaded.to_director_combo()?;
-        let mut guard = lock_unpoisoned(&self.queued);
-        *guard = Some((combo_id.clone(), combo));
-        Ok(combo_id)
-    }
-
-    /// Clear any combo previously queued via [`Self::queue_combo`].
-    pub(crate) fn clear_queued(&self) {
-        let mut guard = lock_unpoisoned(&self.queued);
-        *guard = None;
+        let mut guard = lock_unpoisoned(&self.bag);
+        let _ = guard.seen.insert(combo_id.clone());
+        guard.last_id = Some(combo_id.clone());
+        Ok((combo_id, combo))
     }
 
     /// Verify at startup that at least one rotatable combo exists and converts
@@ -263,23 +276,17 @@ impl Rotation for DbRotation {
     fn next(
         &mut self,
         _current: Option<&Combo>,
-        _world: &World,
+        world: &World,
     ) -> BoxFuture<'static, Result<Combo, RotationError>> {
         let database = self.database.clone();
         let bag = Arc::clone(&self.bag);
-        let queued = Arc::clone(&self.queued);
+        let player_count = world.connection_count();
         async move {
-            let next_queued = lock_unpoisoned(&queued).take();
-            if let Some((id, combo)) = next_queued {
-                let mut guard = lock_unpoisoned(&bag);
-                let _ = guard.seen.insert(id.clone());
-                guard.last_id = Some(id);
-                return Ok::<_, RotationError>(combo);
-            }
-
-            let mut combos = load_rotatable(&database)
+            let loaded = load_rotatable(&database)
                 .await
                 .context("failed to load zinc combos from database")?;
+            let mut combos =
+                filter_by_min_players(loaded, |loaded| loaded.combo.min_players, player_count);
             let chosen_idx = {
                 let mut guard = lock_unpoisoned(&bag);
                 let mut rng = rand::rng();
@@ -460,6 +467,7 @@ mod tests {
                 times: None,
                 safety_mode: None,
                 min_safety_rating: None,
+                min_players: None,
                 enabled: true,
                 weight: 1.0,
             },
@@ -585,6 +593,33 @@ mod tests {
         );
         // Unknown handicap on a multi-variant vehicle refuses to guess.
         assert!(meta.resolve_entry(Vehicle::Fxo, None).is_none());
+    }
+
+    #[test]
+    fn filter_by_min_players_respects_threshold_and_falls_back_to_lowest() {
+        let combos = vec![("open", None), ("small", Some(2)), ("grid", Some(6))];
+        let pick_ids = |items: &[(&str, Option<i16>)], players: usize| -> Vec<&str> {
+            filter_by_min_players(items.to_vec(), |x| x.1, players)
+                .into_iter()
+                .map(|x| x.0)
+                .collect()
+        };
+
+        assert_eq!(pick_ids(&combos, 0), ["open"]);
+        assert_eq!(pick_ids(&combos, 1), ["open"]);
+        assert_eq!(pick_ids(&combos, 2), ["open", "small"]);
+        assert_eq!(pick_ids(&combos, 5), ["open", "small"]);
+        assert_eq!(pick_ids(&combos, 6), ["open", "small", "grid"]);
+
+        // When every combo has a minimum higher than the current count (e.g.
+        // startup with 0 drivers), fall back to the lowest-requirement tier.
+        let all_gated = vec![
+            ("small-a", Some(2)),
+            ("small-b", Some(2)),
+            ("grid", Some(6)),
+        ];
+        assert_eq!(pick_ids(&all_gated, 0), ["small-a", "small-b"]);
+        assert_eq!(pick_ids(&all_gated, 6), ["small-a", "small-b", "grid"]);
     }
 }
 

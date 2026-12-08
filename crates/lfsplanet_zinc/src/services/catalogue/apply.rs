@@ -409,6 +409,13 @@ async fn apply_combo(
                 .map_err(|err| anyhow!("min_safety_rating for combo {id}: {err}"))
         })
         .transpose()?;
+    let min_players = definition
+        .min_players
+        .map(|value| {
+            i16::try_from(value)
+                .with_context(|| format!("min_players for combo {id} exceeds i16::MAX"))
+        })
+        .transpose()?;
     let desired = combo::Model {
         id: id.to_owned(),
         zinc_track_id: definition.track.clone(),
@@ -425,6 +432,7 @@ async fn apply_combo(
             .transpose()?,
         safety_mode: definition.safety,
         min_safety_rating,
+        min_players,
         enabled: definition.enabled,
         weight: definition.weight,
     };

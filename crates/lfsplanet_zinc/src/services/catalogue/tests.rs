@@ -49,6 +49,7 @@ length: { laps: 5 }
 start: reverse
 must_pit: true
 min_safety_rating: 2.75
+min_players: 4
 classes: [Starter, TBO]
 vehicles: [lx3]
 ";
@@ -113,6 +114,7 @@ fn rejects_invalid_definitions() {
         "track: bl1\nlength: { laps: 3 }\nvehicles: [uf1, UF1]\n",
         "track: bl1\nlength: { laps: 3 }\nclasses: [Starter, starter]\n",
         "track: bl1\nlength: { laps: 3 }\nweight: -0.5\n",
+        "track: bl1\nlength: { laps: 3 }\nmin_players: 0\n",
     ] {
         let def: ZincComboDefinition = serde_saphyr::from_str(yaml).unwrap();
         assert!(
@@ -187,6 +189,7 @@ async fn seeds_idempotently_and_converts_to_director_combo(
     assert_eq!(stored_lx3.min_safety_rating, Some(300));
     assert_eq!(stored_lx3.tyres.names(), ["RoadNormal", "RoadSuper"]);
     assert_eq!(stored_combo.min_safety_rating, Some(275));
+    assert_eq!(stored_combo.min_players, Some(4));
 
     // The seeded vehicle requirement must reach the licence checks.
     let ladder = Ladder::load(&database).await?;

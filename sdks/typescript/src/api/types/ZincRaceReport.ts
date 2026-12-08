@@ -3,9 +3,11 @@
 import * as LfsplanetApi from "../index.js";
 
 /**
- * Server-generated summary and key moments for a race.
+ * Structured narrative for a completed ZINC race.
  */
 export interface ZincRaceReport {
+  /** Chronological notable moments (contacts, yellows, penalties, fastest lap, retirements). */
   moments: LfsplanetApi.ZincRaceMoment[];
+  /** Two to three sentences summarizing the race. */
   summary: string;
 }

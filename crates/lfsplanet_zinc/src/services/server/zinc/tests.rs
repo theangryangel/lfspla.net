@@ -150,6 +150,7 @@ fn make_cx<'a>(world: &'a World, now: Instant, combo: Option<&'a Combo>) -> Cont
     let cx = Context::new(world, now);
     match combo {
         Some(combo) => cx.with_director(RaceDirectorStatus {
+            ready: world.session().is_none(),
             combo: Some(combo),
             ..Default::default()
         }),
@@ -777,7 +778,8 @@ fn cars_panel_browses_classes_paginates_and_handles_venue_changes() {
     ) {
         let clickid = buttons
             .values()
-            .find(|btn| btn.text == label && btn.bstyle.flags.contains(BtnStyleFlags::CLICK))
+            .filter(|btn| btn.text == label && btn.bstyle.flags.contains(BtnStyleFlags::CLICK))
+            .min_by_key(|btn| btn.t)
             .unwrap_or_else(|| panic!("missing clickable {label}"))
             .clickid;
         for msg in screen.handle(
@@ -845,7 +847,7 @@ fn cars_panel_browses_classes_paginates_and_handles_venue_changes() {
     click(&mut h, &mut screen, &mut pool, &buttons, ">", None);
     draw(&h, &mut screen, &mut pool, None, &mut buttons);
     assert_eq!(h.zinc.state().cars_open[&BOB_UCID].page, 1);
-    click(&mut h, &mut screen, &mut pool, &buttons, "Back", None);
+    click(&mut h, &mut screen, &mut pool, &buttons, "<", None);
     draw(&h, &mut screen, &mut pool, None, &mut buttons);
     assert_eq!(
         h.zinc.state().cars_open[&BOB_UCID].page,
@@ -1013,21 +1015,31 @@ fn rotate_command_handles_next_and_specific_combo() {
     // Plain admin !rotate asks the director to rotate immediately.
     let effects = h.chat_cmd(ConnectionId(0), "!rotate");
     assert!(chat(&effects)[0].contains("Moving on to the next track"));
+    assert!(
+        effects
+            .director_commands()
+            .any(|cmd| matches!(cmd, DirectorCommand::Rotate))
+    );
 
     // Without a DB-backed rotation, !rotate <id> reports an error rather than rotating.
     let effects = h.chat_cmd(ConnectionId(0), "!rotate kyoto-bananini");
     assert!(chat(&effects)[0].contains("not connected to a database"));
 
-    // Once queued, RotateLoaded(Ok) triggers the rotation; Err reports the failure.
+    // Once loaded, RotateLoaded(Ok) hands the combo directly to the director;
+    // Err reports the failure.
     let cx = make_cx(&h.world, h.now, None);
+    let target = Combo::untimed("KY1".parse().unwrap()).name("Kyoto Bananini");
     let ok = h.zinc.update(
         Input::Msg(Msg::RotateLoaded {
             ucid: ConnectionId(0),
-            result: Ok("kyoto-bananini".into()),
+            result: Ok(("kyoto-bananini".into(), target)),
         }),
         &cx,
     );
     assert!(chat(&ok)[0].contains("Moving on to kyoto-bananini"));
+    assert!(ok.director_commands().any(
+        |cmd| matches!(cmd, DirectorCommand::Next(combo) if combo.track == "KY1".parse().unwrap())
+    ));
 
     let err = h.zinc.update(
         Input::Msg(Msg::RotateLoaded {
@@ -1171,4 +1183,110 @@ fn venue_announcement_includes_author_safety_and_deduplicates() {
     // Repeating the same combo doesn't double-announce.
     let second = h.update(track_changed(), Some(&combo));
     assert_eq!(chat(&second), Vec::<String>::new());
+}
+
+#[test]
+fn join_request_rejected_while_director_is_setting_up() {
+    let mut h = Harness::with_bob("KY1X");
+    let stale_combo = Combo::untimed("KY1X".parse().unwrap()).vehicles([Vehicle::Uf1]);
+    let req = Npl {
+        ucid: BOB_UCID,
+        nump: 0,
+        cname: Vehicle::Xfg,
+        ..Default::default()
+    };
+
+    // In lobby while setup is still in flight (ready = false): refuse with a
+    // setup message rather than a misleading car-restriction error from the
+    // previous combo.
+    let cx_setting_up = Context::new(&h.world, h.now).with_director(RaceDirectorStatus {
+        ready: false,
+        combo: Some(&stale_combo),
+        ..Default::default()
+    });
+    let effects = h
+        .zinc
+        .update(Input::Packet(req.clone().into()), &cx_setting_up);
+    assert_rejects(&effects);
+    assert_eq!(chat(&effects), ["^3Setting up, please wait..."]);
+
+    // Garage car-selection hints stay quiet while setup is in flight so
+    // drivers don't see hints for the previous combo.
+    let slc = Slc {
+        ucid: BOB_UCID,
+        cname: Vehicle::Xfg,
+        ..Default::default()
+    };
+    let slc_effects = h.zinc.update(Input::Packet(slc.into()), &cx_setting_up);
+    assert_eq!(chat(&slc_effects), Vec::<String>::new());
+
+    // Mid-race (session active, ready = false, loading = false): normal join
+    // checks still run (not blocked by the setup guard).
+    h.start_race("KY1X", Some(&stale_combo));
+    let cx_racing = Context::new(&h.world, h.now).with_director(RaceDirectorStatus {
+        ready: false,
+        loading: false,
+        combo: Some(&stale_combo),
+        ..Default::default()
+    });
+    let race_req = Npl {
+        ucid: BOB_UCID,
+        nump: 0,
+        cname: Vehicle::Uf1,
+        ..Default::default()
+    };
+    let effects = h
+        .zinc
+        .update(Input::Packet(race_req.clone().into()), &cx_racing);
+    assert_spawns(&effects);
+
+    // Mid-race while a rotation is loading (loading = true): refuse with the
+    // setup message.
+    let cx_rotating = Context::new(&h.world, h.now).with_director(RaceDirectorStatus {
+        ready: false,
+        loading: true,
+        combo: Some(&stale_combo),
+        ..Default::default()
+    });
+    let effects = h.zinc.update(Input::Packet(race_req.into()), &cx_rotating);
+    assert_rejects(&effects);
+    assert_eq!(chat(&effects), ["^3Setting up, please wait..."]);
+}
+
+#[test]
+fn startup_players_loaded_hydrates_setups_and_enforces_tyres() {
+    let mut h = Harness::with_bob("BL1");
+    let combo = Combo::untimed("BL1".parse().unwrap())
+        .vehicles([Vehicle::Uf1])
+        .with_extension(combo_meta(
+            "bl1",
+            vec![combo_entry(
+                "uf1",
+                LadderEntry {
+                    tyres: TyreChoices(vec![TyreCompound::RoadNormal]),
+                    ..LadderEntry::unrestricted(Vehicle::Uf1)
+                },
+                None,
+            )],
+        ));
+    let npl = Npl {
+        ucid: BOB_UCID,
+        plid: BOB_PLID,
+        nump: 1,
+        cname: Vehicle::Uf1,
+        tyres: [
+            TyreCompound::R1,
+            TyreCompound::R1,
+            TyreCompound::R1,
+            TyreCompound::R1,
+        ],
+        ..Default::default()
+    };
+    let effects = h.update(Input::Msg(Msg::PlayersLoaded(Ok(vec![npl]))), Some(&combo));
+    assert!(h.zinc.state().player_setups.contains_key(&BOB_PLID));
+    assert!(
+        effects
+            .packets_sent()
+            .any(|p| matches!(p, Packet::Mst(mst) if mst.msg == "/spec bob"))
+    );
 }

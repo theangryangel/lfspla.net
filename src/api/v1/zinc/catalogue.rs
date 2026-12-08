@@ -88,6 +88,9 @@ pub(crate) struct ZincCombo {
     /// Optional minimum safety rating (`0.00`-`4.99`) configured for this combo.
     #[schema(required)]
     min_safety_rating: Option<f64>,
+    /// Optional minimum connected player count required for automatic rotation.
+    #[schema(required)]
+    min_players: Option<i16>,
     /// Allowed vehicles on this combo, ordered by points required, class, then name.
     vehicles: Vec<ZincLadderVehicle>,
     /// Overall fastest lap recorded on this combo's circuit in one of its allowed vehicles, if any.
@@ -399,6 +402,7 @@ async fn hydrate_combos(
                 weight: row.weight,
                 safety_mode,
                 min_safety_rating,
+                min_players: row.min_players,
                 vehicles,
                 fastest_lap: None,
             },
