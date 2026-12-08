@@ -597,14 +597,14 @@ mod tests {
 
     #[test]
     fn filter_by_min_players_respects_threshold_and_falls_back_to_lowest() {
-        let combos = vec![("open", None), ("small", Some(2)), ("grid", Some(6))];
-        let pick_ids = |items: &[(&str, Option<i16>)], players: usize| -> Vec<&str> {
+        fn pick_ids<'a>(items: &[(&'a str, Option<i16>)], players: usize) -> Vec<&'a str> {
             filter_by_min_players(items.to_vec(), |x| x.1, players)
                 .into_iter()
                 .map(|x| x.0)
                 .collect()
-        };
+        }
 
+        let combos = vec![("open", None), ("small", Some(2)), ("grid", Some(6))];
         assert_eq!(pick_ids(&combos, 0), ["open"]);
         assert_eq!(pick_ids(&combos, 1), ["open"]);
         assert_eq!(pick_ids(&combos, 2), ["open", "small"]);
