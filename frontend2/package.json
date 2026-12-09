@@ -40,7 +40,7 @@
     "@tailwindcss/vite": "4.3.5",
     "@types/d3-scale": "^4.0.9",
     "@types/node": "26.6.6",
-    "prettier": "3.10.1",
+    "prettier": "3.10.2",
     "prettier-plugin-svelte": "4.2.0",
     "svelte": "^5.57.1",
     "svelte-check": "4.7.8",
