@@ -57,7 +57,8 @@ use crate::{safety::format_rating, services::record::DriverName};
 
 #[derive(Debug, Clone, ChatCommand)]
 pub(crate) enum Cmd {
-    /// This venue's cars, setup restrictions, and licence requirements. Again to close.
+    /// This venue's cars, setup restrictions, and licence requirements. Toggle with !cars or !track.
+    #[chat(alias = "track")]
     Cars,
     /// Your stats and rank, in a panel. Again to close.
     Stats,

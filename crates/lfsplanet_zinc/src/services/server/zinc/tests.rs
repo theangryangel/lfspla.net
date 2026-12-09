@@ -1134,6 +1134,11 @@ fn cars_panel_browses_classes_paginates_and_handles_venue_changes() {
         Some(&other_venue),
     );
     assert!(h.zinc.state().cars_open.is_empty());
+
+    let _ = h.chat_cmd(BOB_UCID, "!track");
+    assert!(h.zinc.state().cars_open.contains_key(&BOB_UCID));
+    let _ = h.chat_cmd(BOB_UCID, "!cars");
+    assert!(h.zinc.state().cars_open.is_empty());
 }
 
 #[test]

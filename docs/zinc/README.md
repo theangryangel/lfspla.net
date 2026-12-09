@@ -45,7 +45,7 @@ Combo changes take effect on the next rotation without restarting ZINC; ladder c
 
 ## In-game commands
 
-- `!cars`, `!rank` / `!stats`, `!top`, `!help`
+- `!cars` / `!track`, `!rank` / `!stats`, `!top`, `!help`
 - `!motd`: reopen the configured welcome message
 - `!rotate` / `!rotate <id>` (admin): move to the next combo immediately, or jump to a specific combo by id/slug
 - `!xp` / `!xp rate <1-255>` (admin): inspect or set the XP multiplier for races starting from now (scales finish and podium bonuses, leaves SR unchanged, resets to `1x` on restart)
