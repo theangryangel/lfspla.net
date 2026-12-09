@@ -17,6 +17,8 @@ use cars::CarsOut;
 use rank::RankCard;
 use top::TopOut;
 
+const BUTTON_HEIGHT: u16 = 5;
+
 /// The topbar, always, and each panel while open.
 pub(crate) fn view(
     zinc: &Zinc,
@@ -26,6 +28,47 @@ pub(crate) fn view(
 ) -> Option<Node<Msg>> {
     let _ = cx.world().connection(ucid)?;
     let mut root = ui::container().with_child(topbar::render(zinc, ucid, cx, ui));
+    if let Some((round, selected, deadline)) = zinc.vote_prompt(cx, ucid) {
+        let seconds = ui.countdown(deadline);
+        let width = 72;
+        let inner = dialog::inner_width(width);
+        let choices = ui::row([(true, "^2Enjoyed it"), (false, "^1Not for me")].map(
+            |(up, label)| {
+                ui::clickable(
+                    label,
+                    insim::insim::BtnStyle::default().dark(),
+                    Msg::Vote { ucid, round, up },
+                )
+                .w((inner - 2) / 2)
+                .h(BUTTON_HEIGHT)
+                .flex_shrink(0)
+            },
+        ))
+        .w(inner)
+        .gap(2)
+        .mt(1);
+        let mut dialog = dialog::Dialog::new("How was that round?")
+            .width(width)
+            .close(Msg::DismissVote { ucid, round })
+            .line("Did you enjoy this track and car combination? Your feedback helps us improve the racing.");
+        if let Some(up) = selected {
+            dialog = dialog.line(if up {
+                "^2You enjoyed it. You can change your choice."
+            } else {
+                "^1Not for you. You can change your choice."
+            });
+        }
+        return Some(
+            root.with_child(
+                dialog
+                    .line(format!(
+                        "Optional. Closes in {seconds}s or when the session ends."
+                    ))
+                    .child(choices)
+                    .build(),
+            ),
+        );
+    }
     if let Some(page) = zinc.cars_page(ucid, cx) {
         root = root.with_child(cars::render(&page, |out| match out {
             CarsOut::Close => Msg::Close(Panel::Cars, ucid),

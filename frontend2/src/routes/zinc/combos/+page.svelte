@@ -167,7 +167,7 @@
 											<Badge
 												variant="outline"
 												class={combo.safety_mode === 'suspended'
-													? 'border-border bg-muted/50 text-muted-foreground'
+													? 'border-red-500/40 bg-red-500/10 text-red-800 dark:border-red-400/40 dark:bg-red-400/10 dark:text-red-200'
 													: 'border-sky-500/40 bg-sky-500/10 text-sky-800 dark:border-sky-400/40 dark:bg-sky-400/10 dark:text-sky-200'}
 											>
 												{safetyLabel}

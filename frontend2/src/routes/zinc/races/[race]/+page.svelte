@@ -7,6 +7,8 @@
 	import HeartHandshakeIcon from '@lucide/svelte/icons/heart-handshake';
 	import Minus from '@lucide/svelte/icons/minus';
 	import SparklesIcon from '@lucide/svelte/icons/sparkles';
+	import ThumbsUpIcon from '@lucide/svelte/icons/thumbs-up';
+	import ThumbsDownIcon from '@lucide/svelte/icons/thumbs-down';
 	import TimerIcon from '@lucide/svelte/icons/timer';
 	import WrenchIcon from '@lucide/svelte/icons/wrench';
 	import BackLink from '#lib/components/app/BackLink.svelte';
@@ -144,7 +146,9 @@
 						<h1 class="racing-page-title min-w-0 break-words">
 							{data.race.circuit.name}
 						</h1>
-						<span class="font-mono text-sm font-semibold text-amber-700 dark:text-brand-yellow">
+						<span
+							class="font-mono text-sm font-semibold text-amber-700 dark:text-brand-yellow"
+						>
 							#{data.race.id}
 						</span>
 						<span class="font-mono text-sm text-muted-foreground">
@@ -160,7 +164,9 @@
 						{/if}
 						{#if data.race.circuit.author}
 							<span>
-								by <span class="text-foreground">{data.race.circuit.author}</span>
+								by <span class="text-foreground">
+									{data.race.circuit.author}
+								</span>
 							</span>
 						{/if}
 						- <DateTime value={data.race.started_at} />
@@ -178,6 +184,23 @@
 				<Badge variant="secondary">
 					{data.race.drivers}
 					{data.race.drivers === 1 ? 'driver' : 'drivers'}
+				</Badge>
+				<span class="ml-1 text-sm text-muted-foreground">Round feedback</span>
+				<Badge variant="outline" class="gap-1.5 tabular-nums">
+					<ThumbsUpIcon
+						class="size-3.5 text-green-700 dark:text-green-400"
+						aria-hidden="true"
+					/>
+					{data.race.upvotes}
+					{data.race.upvotes === 1 ? 'upvote' : 'upvotes'}
+				</Badge>
+				<Badge variant="outline" class="gap-1.5 tabular-nums">
+					<ThumbsDownIcon
+						class="size-3.5 text-red-700 dark:text-red-400"
+						aria-hidden="true"
+					/>
+					{data.race.downvotes}
+					{data.race.downvotes === 1 ? 'downvote' : 'downvotes'}
 				</Badge>
 				{#if safetyModeLabel(data.race.safety_mode)}
 					<Badge
@@ -370,7 +393,9 @@
 												<Badge variant="outline" class="text-xs">
 													{row.class}
 													{#if row.class_position}
-														<span class="ml-1 font-mono text-amber-700 dark:text-brand-yellow">
+														<span
+															class="ml-1 font-mono text-amber-700 dark:text-brand-yellow"
+														>
 															P{row.class_position}
 														</span>
 													{/if}

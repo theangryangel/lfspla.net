@@ -38,6 +38,8 @@ pub struct DriverName {
 /// A race that ended with results.
 #[derive(Debug, Clone)]
 pub struct RaceRecord {
+    pub upvotes: i32,
+    pub downvotes: i32,
     pub combo_id: Option<String>,
     pub track: Track,
     pub layout: Option<String>,
@@ -131,6 +133,8 @@ impl Writer {
         let (kind, count) = race.length.to_columns();
         let round = round::Entity::insert(round::ActiveModel {
             id: NotSet,
+            upvotes: Set(race.upvotes),
+            downvotes: Set(race.downvotes),
             combo_id: Set(race.combo_id),
             track_id: Set(TrackId(race.track)),
             layout: Set(race.layout),
@@ -316,6 +320,8 @@ impl RaceRecord {
         incidents: Vec<IncidentRecord>,
     ) -> Self {
         Self {
+            upvotes: 0,
+            downvotes: 0,
             combo_id: None,
             track: track.parse().unwrap(),
             layout: layout.map(str::to_owned),

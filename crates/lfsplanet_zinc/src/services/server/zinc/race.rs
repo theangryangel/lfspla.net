@@ -8,10 +8,14 @@
 
 use std::{
     collections::{HashMap, HashSet},
-    time::Instant,
+    time::{Duration, Instant},
 };
 
-use insim::{core::vehicle::Vehicle, identifiers::PlayerId, insim::PlayerType};
+use insim::{
+    core::vehicle::Vehicle,
+    identifiers::{ConnectionId, PlayerId},
+    insim::PlayerType,
+};
 use insim_extra::{
     kitcar::director::Handicap,
     world::{
@@ -83,6 +87,10 @@ pub(crate) struct Race {
     recent_contacts: HashMap<(PlayerId, PlayerId), RecentContact>,
     /// Accumulated per-race incident points (`x`) by lower-case username.
     incident_x: HashMap<String, u8>,
+    /// One current vote per account; only aggregate counts are persisted.
+    votes: HashMap<String, bool>,
+    vote_deadlines: HashMap<String, Instant>,
+    dismissed_votes: HashSet<String>,
 }
 
 /// An incident's details, for [`Race::incident`].
@@ -131,13 +139,132 @@ impl Race {
             active_blue_flags: HashMap::new(),
             recent_contacts: HashMap::new(),
             incident_x: HashMap::new(),
+            votes: HashMap::new(),
+            vote_deadlines: HashMap::new(),
+            dismissed_votes: HashSet::new(),
         })
+    }
+
+    #[cfg(test)]
+    pub(super) fn vote_round(&self) -> OffsetDateTime {
+        self.started_at
     }
 
     pub(crate) fn safety_mode(&self) -> SafetyMode {
         self.meta
             .as_ref()
             .map_or(SafetyMode::Standard, |meta| meta.safety_mode)
+    }
+
+    fn voter<'a>(&self, world: &'a World, ucid: ConnectionId) -> Option<&'a str> {
+        let conn = world.connection(ucid)?;
+        if conn.uname.is_empty()
+            || !world
+                .session()
+                .is_some_and(insim_extra::world::game::SessionKind::is_race)
+            || world.players_of(ucid).any(|player| {
+                world
+                    .entrant_by_plid(player.plid)
+                    .is_some_and(|entrant| matches!(entrant.status, FinishStatus::Racing))
+            })
+        {
+            return None;
+        }
+        self.entrants
+            .iter()
+            .any(|(id, entrant)| {
+                entrant.driver.uname.eq_ignore_ascii_case(&conn.uname)
+                    && world.entrant(*id).is_some_and(|state| {
+                        matches!(
+                            state.status,
+                            FinishStatus::Finished {
+                                result_num: Some(0..=254),
+                                ..
+                            }
+                        )
+                    })
+            })
+            .then_some(conn.uname.as_str())
+    }
+
+    pub(crate) fn vote_view(
+        &self,
+        world: &World,
+        ucid: ConnectionId,
+    ) -> Option<(OffsetDateTime, Option<bool>)> {
+        let uname = self.voter(world, ucid)?;
+        Some((
+            self.started_at,
+            self.votes.get(&uname.to_lowercase()).copied(),
+        ))
+    }
+
+    pub(crate) fn offer_vote(&mut self, world: &World, id: EntrantId, now: Instant) {
+        let Some(entrant) = self.entrants.get(&id) else {
+            return;
+        };
+        let ucid = world
+            .connections()
+            .find(|conn| conn.uname.eq_ignore_ascii_case(&entrant.driver.uname))
+            .map(|conn| conn.ucid);
+        if let Some(ucid) = ucid
+            && let Some(uname) = self.voter(world, ucid)
+        {
+            self.vote_deadlines
+                .entry(uname.to_lowercase())
+                .or_insert(now + Duration::from_secs(20));
+        }
+    }
+
+    pub(crate) fn vote_prompt(
+        &self,
+        world: &World,
+        ucid: ConnectionId,
+        now: Instant,
+    ) -> Option<(OffsetDateTime, Option<bool>, Instant)> {
+        let (round, selected) = self.vote_view(world, ucid)?;
+        let uname = world.connection(ucid)?.uname.to_lowercase();
+        let deadline = *self.vote_deadlines.get(&uname)?;
+        (now < deadline && !self.dismissed_votes.contains(&uname))
+            .then_some((round, selected, deadline))
+    }
+
+    pub(crate) fn dismiss_vote(
+        &mut self,
+        world: &World,
+        ucid: ConnectionId,
+        round: OffsetDateTime,
+    ) {
+        if round == self.started_at
+            && let Some(uname) = self.voter(world, ucid)
+        {
+            self.dismissed_votes.insert(uname.to_lowercase());
+        }
+    }
+
+    pub(crate) fn vote(
+        &mut self,
+        world: &World,
+        ucid: ConnectionId,
+        round: OffsetDateTime,
+        up: bool,
+        now: Instant,
+    ) {
+        if round == self.started_at
+            && self.vote_prompt(world, ucid, now).is_some()
+            && let Some(uname) = self.voter(world, ucid)
+        {
+            self.votes.insert(uname.to_lowercase(), up);
+        }
+    }
+
+    fn vote_counts(&self) -> (i32, i32) {
+        let upvotes = self.votes.values().filter(|&&up| up).count();
+        let downvotes = self.votes.len() - upvotes;
+        (
+            i32::try_from(upvotes).unwrap_or(i32::MAX),
+            i32::try_from(downvotes).unwrap_or(i32::MAX),
+        )
     }
 
     pub(crate) fn exceeded_incident_cap(&self, uname: &str) -> Option<u8> {
@@ -387,6 +514,7 @@ impl Race {
         world: &World,
     ) -> Option<(RaceRecord, Vec<BonusAward>, Vec<SafetyAward>)> {
         let safety_mode = self.safety_mode();
+        let (upvotes, downvotes) = self.vote_counts();
         let mut best: HashMap<String, EntryRecord> = HashMap::new();
         let candidates = self.entrants.into_iter().filter_map(|(id, entrant)| {
             let state = world.entrant(id)?;
@@ -470,6 +598,8 @@ impl Race {
         let safety_awards = score_safety(safety_mode, &mut entries, &self.incidents);
         Some((
             RaceRecord {
+                upvotes,
+                downvotes,
                 combo_id: self.meta.map(|meta| meta.combo_id),
                 track: self.track,
                 layout: self.layout,

@@ -415,6 +415,8 @@ fn race(
         );
     }
     RaceRecord {
+        upvotes: 0,
+        downvotes: 0,
         combo_id: combo.combo_id.clone(),
         track: combo.track,
         layout: combo.layout.clone(),

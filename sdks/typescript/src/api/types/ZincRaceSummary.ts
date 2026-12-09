@@ -9,11 +9,13 @@ export interface ZincRaceSummary {
   circuit: LfsplanetApi.ZincCircuit;
   /** The ZINC combo this race ran under, if any. */
   combo_id: string | null;
+  downvotes: number;
   drivers: number;
   ended_at: string;
   id: number;
   length: LfsplanetApi.ZincRaceLength | null;
   safety_mode: LfsplanetApi.SafetyMode;
   started_at: string;
+  upvotes: number;
   winner: LfsplanetApi.ZincWinner | null;
 }

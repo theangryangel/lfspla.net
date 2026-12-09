@@ -118,6 +118,15 @@ pub(crate) enum Panel {
 
 #[derive(Debug, Clone)]
 pub(crate) enum Msg {
+    DismissVote {
+        ucid: ConnectionId,
+        round: time::OffsetDateTime,
+    },
+    Vote {
+        ucid: ConnectionId,
+        round: time::OffsetDateTime,
+        up: bool,
+    },
     Close(Panel, ConnectionId),
     DriverLoaded {
         ucid: ConnectionId,
@@ -147,6 +156,23 @@ fn map_err_string<T>(result: anyhow::Result<T>) -> Result<T, String> {
 }
 
 impl Zinc {
+    #[cfg(test)]
+    pub(crate) fn round_vote(
+        &self,
+        world: &World,
+        ucid: ConnectionId,
+    ) -> Option<(time::OffsetDateTime, Option<bool>)> {
+        self.race.as_ref()?.vote_view(world, ucid)
+    }
+
+    pub(crate) fn vote_prompt(
+        &self,
+        cx: &Context<'_>,
+        ucid: ConnectionId,
+    ) -> Option<(time::OffsetDateTime, Option<bool>, std::time::Instant)> {
+        self.race.as_ref()?.vote_prompt(cx.world(), ucid, cx.now())
+    }
+
     pub(super) fn load_connecting_driver(
         &mut self,
         ucid: ConnectionId,
@@ -166,7 +192,7 @@ impl Zinc {
         let _ = self.loading_drivers.insert(ucid);
         let store = self.store.clone();
         let uname = uname.to_owned();
-        Effects::new().keyed_task(LoadTask::Driver(ucid), async move {
+        Effects::new().keyed_task(LoadTask::Driver(ucid), move |_| async move {
             let result = map_err_string(store.load_driver(&driver_name).await);
             Msg::DriverLoaded {
                 ucid,
@@ -338,7 +364,7 @@ impl Zinc {
     fn load_top_page(&mut self, ucid: ConnectionId, page: usize) -> Effects<Msg> {
         let _ = self.top_open.insert(ucid, TopView::Loading { page });
         let store = self.store.clone();
-        Effects::new().keyed_task(LoadTask::Top(ucid), async move {
+        Effects::new().keyed_task(LoadTask::Top(ucid), move |_| async move {
             let result = map_err_string(store.load_top(page, PER_PAGE).await);
             Msg::TopLoaded { ucid, result }
         })
@@ -441,6 +467,18 @@ fn left(zinc: &mut Zinc, event: &Disconnected, _: &Context<'_>) -> Effects<Msg> 
 
 fn message(zinc: &mut Zinc, msg: Msg, cx: &Context<'_>) -> Effects<Msg> {
     match msg {
+        Msg::DismissVote { ucid, round } => {
+            if let Some(race) = &mut zinc.race {
+                race.dismiss_vote(cx.world(), ucid, round);
+            }
+            Effects::none()
+        }
+        Msg::Vote { ucid, round, up } => {
+            if let Some(race) = &mut zinc.race {
+                race.vote(cx.world(), ucid, round, up, cx.now());
+            }
+            Effects::none()
+        }
         Msg::Close(Panel::Cars, ucid) => {
             let _ = zinc.cars_open.remove(&ucid);
             Effects::none()
@@ -571,7 +609,7 @@ fn command(zinc: &mut Zinc, caller: Caller, cmd: Cmd, cx: &Context<'_>) -> Effec
             let ladder = zinc.ladder.clone();
             let uname = caller.uname;
             let ucid = caller.ucid;
-            effects.keyed_task(LoadTask::Rank(ucid), async move {
+            effects.keyed_task(LoadTask::Rank(ucid), move |_| async move {
                 let result = map_err_string(store.load_rank(&uname, &ladder).await);
                 Msg::RankLoaded { ucid, result }
             })
@@ -621,7 +659,7 @@ fn command(zinc: &mut Zinc, caller: Caller, cmd: Cmd, cx: &Context<'_>) -> Effec
                     "admin asked to rotate to combo"
                 );
                 let ucid = caller.ucid;
-                Effects::new().keyed_task(LoadTask::Rotate, async move {
+                Effects::new().keyed_task(LoadTask::Rotate, move |_| async move {
                     let result = map_err_string(rotation.load_combo(&combo).await);
                     Msg::RotateLoaded { ucid, result }
                 })

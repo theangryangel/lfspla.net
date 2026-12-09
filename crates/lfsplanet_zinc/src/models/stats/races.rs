@@ -27,6 +27,8 @@ pub struct IncidentCounts {
 /// A race, as listed.
 #[derive(Debug, Clone, FromQueryResult)]
 pub struct RaceSummary {
+    pub upvotes: i32,
+    pub downvotes: i32,
     pub id: i64,
     pub combo_id: Option<String>,
     /// Seeded `zinc_track.id` when the race ran under a combo, if any.
@@ -56,7 +58,7 @@ impl RaceSummary {
 }
 
 const RACES: &str = "
-SELECT r.id, r.combo_id, zt.id AS circuit_id, COALESCE(zt.name, t.name) AS circuit_name,
+SELECT r.id, r.upvotes, r.downvotes, r.combo_id, zt.id AS circuit_id, COALESCE(zt.name, t.name) AS circuit_name,
        zt.author AS circuit_author,
        r.track_id, t.name AS track_name, r.layout, r.race_length_kind,
        r.race_length, r.safety_mode, r.started_at, r.ended_at,

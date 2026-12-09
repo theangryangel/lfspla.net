@@ -108,7 +108,7 @@
 											.join(', ')}
 									</span>
 								</p>
-								<p class="text-xs tabular-nums text-muted-foreground">
+								<p class="text-xs tabular-nums text-foreground">
 									{progress.remaining.toLocaleString()}
 									{progress.remaining === 1 ? 'point' : 'points'} to go
 								</p>

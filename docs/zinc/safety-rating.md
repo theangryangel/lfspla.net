@@ -21,11 +21,11 @@ Configured on `ZincTrack` (default `standard`) and optionally overridden on `Zin
 
 ## Earning SR
 
-Positive gains scale by human starters so solo sessions can't farm SR:
+Positive gains scale by human starters. Solo races offer a reduced recovery route, while populated multiplayer races reward clean driving more:
 
 | Human starters | Multiplier |
 | -------------- | ---------- |
-| `1`            | `0.00x`    |
+| `1`            | `0.25x`    |
 | `2`            | `0.50x`    |
 | `3`–`4`        | `0.75x`    |
 | `5`–`8`        | `1.00x`    |
@@ -33,9 +33,11 @@ Positive gains scale by human starters so solo sessions can't farm SR:
 
 Pre-multiplier gains:
 
-1. **Clean driving time**: `+0.025` per clean driving minute (capped at `+0.25`), weighted by `clean_laps / laps_done`. Uses `race_time`, falling back to `best_lap * laps_done`, then `60s * laps_done`.
-2. **Clean finish**: `+0.08` for finishing (`>= 1` lap, no disqualifying flags, zero scored negative incidents).
+1. **Clean driving time**: `+0.04` per clean driving minute (capped at `+0.30`), weighted by `clean_laps / laps_done`. Uses `race_time`, falling back to `best_lap * laps_done`, then `60s * laps_done`.
+2. **Clean finish**: `+0.12` for finishing (`>= 1` lap, no disqualifying flags, zero scored negative incidents).
 3. **Clean blue-flag yields**: `+0.03` per yield without contact while under a blue flag (capped at `+0.09`).
+
+For example, five clean minutes plus a clean finish earns `+0.32` SR with 5–8 human starters, or `+0.08` solo. Credit remains time-weighted, so short ovals do not earn faster than longer circuits for the same clean driving time. SR is applied when the race is recorded; suspended races still earn nothing.
 
 ## Losing SR & live incident cap
 

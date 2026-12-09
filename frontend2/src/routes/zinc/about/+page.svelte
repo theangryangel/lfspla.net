@@ -132,20 +132,20 @@
 					</li>
 					<li>
 						<strong class="text-foreground">Permanent unlocks:</strong> Points permanently
-						unlock faster machinery across ZINC's vehicle classes (from Beginner
-						cars through touring and road classes up to GT2, GTR, and Prototypes).
-						Some variants require added ballast, intake restrictions, or specific
-						tyre compounds to keep grids close. Vehicles and venues with a
-						minimum Safety Rating also require your current SR to meet that minimum
-						each time you join. If it drops below the requirement, your points remain
-						earned and access returns when your SR recovers.
+						unlock faster machinery across ZINC's vehicle classes (from Beginner cars
+						through touring and road classes up to GT2, GTR, and Prototypes). Some
+						variants require added ballast, intake restrictions, or specific tyre
+						compounds to keep grids close. Vehicles and venues with a minimum Safety
+						Rating also require your current SR to meet that minimum each time you
+						join. If it drops below the requirement, your points remain earned and
+						access returns when your SR recovers.
 					</li>
 					<li>
-						<strong class="text-foreground">Loaner cars:</strong> If you haven't
-						unlocked any of the vehicles at the current venue yet, ZINC automatically
-						grants loaner access to the venue's lowest-requirement car(s) (provided
-						you meet any Safety Rating requirement and set the required garage
-						restrictions and tyres).
+						<strong class="text-foreground">Loaner cars:</strong> If you haven't unlocked
+						any of the vehicles at the current venue yet, ZINC automatically grants
+						loaner access to the venue's lowest-requirement car(s) (provided you meet
+						any Safety Rating requirement and set the required garage restrictions
+						and tyres).
 					</li>
 					<li>
 						<strong class="text-foreground">Standings:</strong> Personal, Nation,
@@ -177,10 +177,10 @@
 						starts at <span class="font-mono text-foreground">2.50</span> (neutral).
 					</li>
 					<li>
-						<strong class="text-foreground">Gaining SR:</strong> Earned from
-						time-weighted clean racing, clean finishes, and cleanly yielding
-						under blue flags. Gains scale with grid size (solo runs earn{' '}
-						<span class="font-mono text-foreground">0.00</span>).
+						<strong class="text-foreground">Gaining SR:</strong> Earned from time-weighted
+						clean racing, clean finishes, and cleanly yielding under blue flags. Clean
+						driving earns up to +0.30 SR at +0.04 per minute, plus +0.12 for a clean
+						finish, before grid-size scaling. Solo races earn 25% of the normal gain.
 					</li>
 					<li>
 						<strong class="text-foreground">Losing SR:</strong> Severity-weighted

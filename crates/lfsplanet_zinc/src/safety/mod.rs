@@ -37,10 +37,10 @@ const DEFAULT_CLOSING_SPEED_MPS: f32 = 4.0;
 
 const MIN_RACE_DELTA: i16 = -100;
 const MAX_RACE_DELTA: i16 = 50;
-const CLEAN_MINUTE_GAIN: f64 = 2.5;
-const MAX_CLEAN_TIME_GAIN: f64 = 25.0;
+const CLEAN_MINUTE_GAIN: f64 = 4.0;
+const MAX_CLEAN_TIME_GAIN: f64 = 30.0;
 const FALLBACK_LAP_SECS: f64 = 60.0;
-const CLEAN_FINISH_BONUS: i32 = 8;
+const CLEAN_FINISH_BONUS: i32 = 12;
 const BLUE_FLAG_YIELD_BONUS: i32 = 3;
 const MAX_BLUE_FLAG_YIELD_BONUS: i32 = 9;
 
@@ -286,8 +286,8 @@ pub fn compute_race_delta(mode: SafetyMode, human_starters: usize, entry: &Scori
         penalty += if had_negative_incident { 15 } else { 3 };
     }
 
-    // Gains scale with grid population so solo hotlapping doesn't farm SR and
-    // populated multiplayer races reward clean driving more.
+    // Solo races offer a reduced recovery route; populated multiplayer races
+    // reward clean driving more.
     let scale = gain_scale(human_starters);
     let raw_gain = if scale > 0.0 {
         let clean_finish = entry.status == EntryStatus::Finished
@@ -425,7 +425,8 @@ fn collision_penalty(mode: SafetyMode, closing_speed_mps: f32) -> i32 {
 
 fn gain_scale(human_starters: usize) -> f64 {
     match human_starters {
-        0 | 1 => 0.0,
+        0 => 0.0,
+        1 => 0.25,
         2 => 0.5,
         3 | 4 => 0.75,
         5..=8 => 1.0,

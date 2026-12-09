@@ -74,6 +74,8 @@ async fn write_race(
 ) -> anyhow::Result<()> {
     writer
         .write_race(RaceRecord {
+            upvotes: 0,
+            downvotes: 0,
             combo_id: combo_id.map(str::to_owned),
             track: track.parse().unwrap(),
             layout: layout.map(str::to_owned),
@@ -139,15 +141,23 @@ async fn drivers_standings_and_races(pool: sqlx::PgPool) -> anyhow::Result<()> {
     );
 
     let standings = ok(&state, "/api/v1/zinc/standings").await;
-    assert_eq!(standings["total"], 2);
+    assert_eq!(standings["pagination"]["total_items"], 2);
     assert_eq!(standings["items"][0]["player"]["lfs_username"], "bob");
 
     // Track filter is case-insensitive and validated even when player is unknown.
     let bl1_races = ok(&state, "/api/v1/zinc/races?track=bl1").await;
-    assert_eq!(bl1_races["total"], 1);
+    assert_eq!(bl1_races["pagination"]["total_items"], 1);
     let race_id = bl1_races["items"][0]["id"].as_i64().unwrap();
+    assert_eq!(bl1_races["items"][0]["upvotes"], 0);
+    assert_eq!(bl1_races["items"][0]["downvotes"], 0);
+    sqlx::query("UPDATE zinc_round SET upvotes = 3, downvotes = 1 WHERE id = $1")
+        .bind(race_id)
+        .execute(state.database.get_postgres_connection_pool())
+        .await?;
     let detail = ok(&state, &format!("/api/v1/zinc/races/{race_id}")).await;
     assert_eq!(detail["race"]["id"], race_id);
+    assert_eq!(detail["race"]["upvotes"], 3);
+    assert_eq!(detail["race"]["downvotes"], 1);
     assert_eq!(detail["results"].as_array().unwrap().len(), 2);
     assert!(
         detail["report"]["summary"]

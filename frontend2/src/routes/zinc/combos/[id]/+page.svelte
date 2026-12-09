@@ -1,11 +1,12 @@
 <script lang="ts">
-	import ArrowLeftIcon from '@lucide/svelte/icons/arrow-left';
+	import BackLink from '#lib/components/app/BackLink.svelte';
 	import CheckIcon from '@lucide/svelte/icons/check';
 	import LockIcon from '@lucide/svelte/icons/lock';
 	import ZincHeader from '#lib/components/app/zinc/ZincHeader.svelte';
 	import ZincSeriesBar from '#lib/components/app/zinc/ZincSeriesBar.svelte';
 	import DateTime from '#lib/components/app/DateTime.svelte';
 	import Empty from '#lib/components/app/Empty.svelte';
+	import PageIdentity from '#lib/components/app/PageIdentity.svelte';
 	import TableFrame from '#lib/components/app/TableFrame.svelte';
 	import Thumbnail from '#lib/components/app/Thumbnail.svelte';
 	import DriverCell from '#lib/components/app/zinc/DriverCell.svelte';
@@ -87,31 +88,21 @@
 <main id="main" class="w-full min-w-0 flex-1">
 	<ZincHeader title={data.combo.circuit.name} />
 	<ZincSeriesBar />
-	<div class="mx-auto w-full max-w-screen-2xl space-y-6 p-4 md:p-6">
-		<div>
-			<a
-				href="/zinc/combos"
-				class="inline-flex items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground"
-			>
-				<ArrowLeftIcon class="size-4" aria-hidden="true" />
-				Back to venues
-			</a>
-		</div>
-
-		<section
-			aria-label="Combo details"
-			class="grid gap-5 rounded-md border border-border bg-card p-4 md:grid-cols-[16rem_minmax(0,1fr)] md:p-5"
-		>
-			<div class="overflow-hidden rounded-sm border border-border">
-				<Thumbnail
-					src={data.combo.circuit.track.image?.url ??
-						data.combo.circuit.track.outline?.url}
-				/>
-			</div>
-			<div class="flex min-w-0 flex-col justify-between gap-4">
+	<PageIdentity label="Venue details">
+		<div class="flex flex-col items-start gap-4 py-2 sm:flex-row sm:gap-6">
+			<Thumbnail
+				src={data.combo.circuit.track.image?.url ??
+					data.combo.circuit.track.outline?.url}
+				fit="cover"
+				class="w-32 shrink-0 rounded-md sm:w-40"
+			/>
+			<div class="min-w-0 flex-1 space-y-3">
 				<div class="space-y-1">
-					<div class="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
-						<h1 class="racing-page-title">{data.combo.circuit.name}</h1>
+					<div class="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+						<BackLink href="/zinc/combos" label="venues" />
+						<h1 class="racing-page-title min-w-0 break-words">
+							{data.combo.circuit.name}
+						</h1>
 						<span class="font-mono text-sm text-muted-foreground">
 							{data.combo.circuit.track.code}
 						</span>
@@ -125,7 +116,9 @@
 						{/if}
 						{#if data.combo.circuit.author}
 							<span>
-								by <span class="text-foreground">{data.combo.circuit.author}</span>
+								by <span class="text-foreground">
+									{data.combo.circuit.author}
+								</span>
 							</span>
 						{/if}
 					</p>
@@ -172,7 +165,7 @@
 						<Badge
 							variant="outline"
 							class={data.combo.safety_mode === 'suspended'
-								? 'border-border bg-muted/50 text-muted-foreground'
+								? 'border-red-500/40 bg-red-500/10 text-red-800 dark:border-red-400/40 dark:bg-red-400/10 dark:text-red-200'
 								: 'border-sky-500/40 bg-sky-500/10 text-sky-800 dark:border-sky-400/40 dark:bg-sky-400/10 dark:text-sky-200'}
 						>
 							{safetyLabel}
@@ -188,14 +181,16 @@
 					</Badge>
 				</div>
 			</div>
-			{#if myDriver && data.combo.min_safety_rating != null && myDriver.safetyRating < data.combo.min_safety_rating}
-				<p class="text-sm text-muted-foreground md:col-span-2">
-					You need SR {safetyRating(data.combo.min_safety_rating)} to join this venue.
-					Your current SR is {safetyRating(myDriver.safetyRating)}.
-				</p>
-			{/if}
-		</section>
+		</div>
+		{#if myDriver && data.combo.min_safety_rating != null && myDriver.safetyRating < data.combo.min_safety_rating}
+			<p class="pb-2 text-sm text-muted-foreground">
+				You need SR {safetyRating(data.combo.min_safety_rating)} to join this venue.
+				Your current SR is {safetyRating(myDriver.safetyRating)}.
+			</p>
+		{/if}
+	</PageIdentity>
 
+	<div class="mx-auto w-full max-w-screen-2xl space-y-6 p-4 md:p-6">
 		<section aria-labelledby="combo-vehicles-heading" class="space-y-4">
 			<div
 				class="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between"
@@ -320,12 +315,7 @@
 										class="hidden whitespace-nowrap text-xs lg:table-cell"
 									>
 										<span
-											class={[
-												'inline-flex items-center gap-1 font-mono',
-												unlocked
-													? 'text-amber-700 dark:text-brand-yellow'
-													: 'text-muted-foreground',
-											]}
+											class="inline-flex items-center gap-1 font-mono text-foreground"
 										>
 											{#if unlocked}
 												<CheckIcon class="size-3" aria-hidden="true" />
@@ -334,9 +324,7 @@
 												? 'Starter'
 												: `${item.points_required} pts`}
 											{#if loaner}
-												<span
-													class="text-emerald-700 dark:text-emerald-400"
-												>
+												<span class="text-emerald-700 dark:text-emerald-400">
 													(loaner)
 												</span>
 											{/if}

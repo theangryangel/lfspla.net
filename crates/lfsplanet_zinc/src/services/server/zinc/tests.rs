@@ -1290,3 +1290,225 @@ fn startup_players_loaded_hydrates_setups_and_enforces_tyres() {
             .any(|p| matches!(p, Packet::Mst(mst) if mst.msg == "/spec bob"))
     );
 }
+
+#[test]
+#[allow(
+    clippy::too_many_lines,
+    reason = "exercise voting eligibility, clicks, persistence and stale messages across rounds"
+)]
+fn round_votes_require_a_finish_and_record_only_the_latest_vote() {
+    use insim::insim::BtnStyleFlags;
+    use insim_extra::ui::{Screen, id_pool::ClickIdPool};
+
+    let mut h = Harness::with_bob("BL1");
+    h.start_race("BL1", None);
+    h.spawn_bob(Vehicle::Uf1);
+    let draw = |h: &Harness| {
+        let mut screen = Screen::new(BOB_UCID);
+        let mut pool = ClickIdPool::new();
+        let packets = screen.render(&mut pool, h.now, |ui| {
+            Service::view(&h.zinc, BOB_UCID, ui, &make_cx(&h.world, h.now, None))
+        });
+        (screen, pool, packets)
+    };
+    assert!(h.zinc.state().round_vote(&h.world, BOB_UCID).is_none());
+    assert!(
+        !draw(&h)
+            .2
+            .iter()
+            .any(|p| matches!(p, Packet::Btn(b) if b.bstyle.flags.contains(BtnStyleFlags::CLICK)))
+    );
+    let round = h.zinc.state().race.as_ref().unwrap().vote_round();
+    let _ = h.update(
+        Input::Msg(Msg::Vote {
+            ucid: BOB_UCID,
+            round,
+            up: true,
+        }),
+        None,
+    );
+    let _ = h.feed(Fin {
+        plid: BOB_PLID,
+        ..Default::default()
+    });
+    assert!(h.zinc.state().round_vote(&h.world, BOB_UCID).is_none());
+    let _ = h.feed(res(RaceConfirmFlags::empty()));
+    assert_eq!(
+        h.zinc.state().round_vote(&h.world, BOB_UCID),
+        Some((round, None))
+    );
+    let (mut screen, mut pool, packets) = draw(&h);
+    let choices: Vec<_> = packets
+        .iter()
+        .filter_map(|packet| match packet {
+            Packet::Btn(btn) if ["^2Enjoyed it", "^1Not for me"].contains(&btn.text.as_str()) => {
+                Some(btn)
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(choices.len(), 2);
+    assert_eq!((choices[0].w, choices[0].h), (choices[1].w, choices[1].h));
+    let plus = packets
+        .iter()
+        .find_map(|p| match p {
+            Packet::Btn(b) if b.text == "^2Enjoyed it" => Some(b.clickid),
+            _ => None,
+        })
+        .expect("finished drivers see the voting dialog");
+    for _ in 0..2 {
+        for msg in screen.handle(
+            &Btc {
+                ucid: BOB_UCID,
+                clickid: plus,
+                ..Default::default()
+            }
+            .into(),
+            &mut pool,
+        ) {
+            let _ = h.update(Input::Msg(msg), None);
+        }
+    }
+    assert_eq!(
+        h.zinc.state().round_vote(&h.world, BOB_UCID),
+        Some((round, Some(true)))
+    );
+    // A spectator cannot vote, even with a message for the current round.
+    let _ = h.feed(Ncn {
+        ucid: ConnectionId(3),
+        uname: "spectator".into(),
+        ..Default::default()
+    });
+    let _ = h.update(
+        Input::Msg(Msg::Vote {
+            ucid: ConnectionId(3),
+            round,
+            up: true,
+        }),
+        None,
+    );
+    let _ = h.update(
+        Input::Msg(Msg::Vote {
+            ucid: BOB_UCID,
+            round,
+            up: false,
+        }),
+        None,
+    );
+    assert!(
+        draw(&h)
+            .2
+            .iter()
+            .any(|p| matches!(p, Packet::Btn(b) if b.text.contains("Not for you.")))
+    );
+    // The vote survives leaving the car and disconnecting before recording.
+    let _ = h.feed(Pll {
+        plid: BOB_PLID,
+        ..Default::default()
+    });
+    assert!(h.zinc.state().round_vote(&h.world, BOB_UCID).is_some());
+    let _ = h.feed(Cnl {
+        ucid: BOB_UCID,
+        ..Default::default()
+    });
+    h.end_to_practice("BL1");
+    let recorded = h.records.try_recv().unwrap();
+    assert_eq!((recorded.upvotes, recorded.downvotes), (0, 1));
+    h.start_race("BL1", None);
+    let _ = h.feed(Ncn {
+        ucid: BOB_UCID,
+        uname: "bob".into(),
+        ..Default::default()
+    });
+    h.spawn_bob(Vehicle::Uf1);
+    let _ = h.feed(Fin {
+        plid: BOB_PLID,
+        ..Default::default()
+    });
+    let _ = h.feed(res(RaceConfirmFlags::empty()));
+    let _ = h.update(
+        Input::Msg(Msg::Vote {
+            ucid: BOB_UCID,
+            round,
+            up: true,
+        }),
+        None,
+    );
+    let (current_round, selected) = h.zinc.state().round_vote(&h.world, BOB_UCID).unwrap();
+    assert_eq!(selected, None, "previous round's clicks must be ignored");
+    let _ = h.update(
+        Input::Msg(Msg::Vote {
+            ucid: BOB_UCID,
+            round: current_round,
+            up: true,
+        }),
+        None,
+    );
+    h.end_to_practice("BL1");
+    let recorded = h.records.try_recv().unwrap();
+    assert_eq!((recorded.upvotes, recorded.downvotes), (1, 0));
+}
+
+#[test]
+fn voting_dialog_expires_or_can_be_dismissed_without_losing_votes() {
+    for dismiss in [false, true] {
+        let mut h = Harness::with_bob("BL1");
+        h.start_race("BL1", None);
+        h.spawn_bob(Vehicle::Uf1);
+        let _ = h.feed(Fin {
+            plid: BOB_PLID,
+            ..Default::default()
+        });
+        if dismiss {
+            // The result may arrive after a finisher has already spectated.
+            let _ = h.feed(Pll {
+                plid: BOB_PLID,
+                ..Default::default()
+            });
+        }
+        let _ = h.feed(res(RaceConfirmFlags::empty()));
+        let prompt = |h: &Harness| {
+            h.zinc
+                .state()
+                .vote_prompt(&make_cx(&h.world, h.now, None), BOB_UCID)
+        };
+        let (round, selected, deadline) = prompt(&h).unwrap();
+        assert_eq!(selected, None);
+        assert_eq!(deadline, h.now + Duration::from_secs(20));
+        let _ = h.update(
+            Input::Msg(Msg::Vote {
+                ucid: BOB_UCID,
+                round,
+                up: true,
+            }),
+            None,
+        );
+        if dismiss {
+            let _ = h.update(
+                Input::Msg(Msg::DismissVote {
+                    ucid: BOB_UCID,
+                    round,
+                }),
+                None,
+            );
+        } else {
+            h.now = deadline;
+        }
+        assert!(prompt(&h).is_none());
+        // Repeated result packets must not reopen or extend the prompt.
+        let _ = h.feed(res(RaceConfirmFlags::empty()));
+        assert!(prompt(&h).is_none());
+        let _ = h.update(
+            Input::Msg(Msg::Vote {
+                ucid: BOB_UCID,
+                round,
+                up: false,
+            }),
+            None,
+        );
+        h.end_to_practice("BL1");
+        assert!(prompt(&h).is_none());
+        let race = h.records.try_recv().unwrap();
+        assert_eq!((race.upvotes, race.downvotes), (1, 0));
+    }
+}

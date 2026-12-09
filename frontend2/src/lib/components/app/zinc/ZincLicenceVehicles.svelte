@@ -58,7 +58,7 @@
 	);
 </script>
 
-<section aria-labelledby={`${id}-title`} class="space-y-4">
+<section aria-labelledby={`${id}-title`} class="@container space-y-4">
 	<div class="space-y-1">
 		<h2 id={`${id}-title`} class="racing-section-title">Vehicles</h2>
 		<p class="text-sm text-muted-foreground">
@@ -125,58 +125,71 @@
 							{cls.description}
 						</p>{/if}
 				</div>
-				<div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+				<div
+					class="grid grid-cols-1 gap-3 @min-[560px]:grid-cols-3 @min-[1024px]:grid-cols-6"
+				>
 					{#each cls.vehicles as entry (entry.id)}
 						{@const available =
 							driver != null && zincVehicleAvailable(entry, driver)}
 						{@const handicaps = handicapLabels(entry)}
-						<article class="overflow-hidden rounded-sm border bg-card">
+
+						<article
+							class="flex h-full min-w-0 flex-col overflow-hidden rounded-sm border bg-card text-card-foreground"
+						>
 							<Thumbnail src={entry.vehicle.image?.url} />
-							<div class="space-y-2 p-3">
-								<div class="flex items-start justify-between gap-2">
-									<h4 class="min-w-0 break-words font-semibold">
-										{entry.name}
-									</h4>
-									{#if driver}<Badge
-											variant={available ? 'secondary' : 'outline'}
-										>
-											{available ? 'Available' : 'Locked'}
-										</Badge>{/if}
-								</div>
-								<p
-									class="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground"
-								>
-									<span>{entry.vehicle.code}</span>
-									<span>{entry.vehicle.license}</span>
-									{#if entry.name !== entry.vehicle.name}<span>
+							<div class="flex flex-1 flex-col gap-3 p-3 text-sm">
+								<div>
+									<h4 class="break-words text-sm font-medium">{entry.name}</h4>
+									<p class="mt-2 font-mono text-muted-foreground">
+										{entry.vehicle.code}
+									</p>
+									{#if entry.name !== entry.vehicle.name}
+										<p class="mt-1 break-words text-muted-foreground">
 											{entry.vehicle.name}
-										</span>{/if}
-								</p>
-								<p
-									class="flex flex-wrap gap-x-3 gap-y-1 text-sm text-muted-foreground"
-								>
-									{#each handicaps as label (label)}<span>
-											{label}
-										</span>{:else}<span>Unrestricted setup</span>{/each}
-								</p>
-								<p
-									class="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground"
-								>
-									<span>
+										</p>
+									{/if}
+								</div>
+								<div class="flex flex-wrap gap-1.5">
+									<Badge variant="secondary">
+										{entry.vehicle.license.toUpperCase()}
+									</Badge>
+									{#if driver}
+										<Badge variant={available ? 'secondary' : 'outline'}>
+											{available ? 'Available' : 'Locked'}
+										</Badge>
+									{/if}
+								</div>
+								{#if handicaps.length}
+									<div class="flex flex-wrap gap-1.5">
+										{#each handicaps as label (label)}
+											<Badge
+												variant="outline"
+												class="border-amber-500/40 bg-amber-500/10 text-amber-800 dark:border-brand-yellow/40 dark:bg-brand-yellow/10 dark:text-brand-yellow"
+											>
+												{label}
+											</Badge>
+										{/each}
+									</div>
+								{:else}
+									<p class="text-muted-foreground">Unrestricted setup</p>
+								{/if}
+								<div class="flex flex-wrap gap-x-3 gap-y-1">
+									<span class="text-foreground">
 										{entry.points_required === 0
 											? 'Starter'
 											: `${entry.points_required.toLocaleString()} points`}
 									</span>
-									{#if entry.min_safety_rating != null}<span>
+									{#if entry.min_safety_rating != null}
+										<span class="text-muted-foreground">
 											SR {safetyRating(entry.min_safety_rating)}+
-										</span>{/if}
-								</p>
+										</span>
+									{/if}
+								</div>
 								{#if driver && !available}
-									<p class="text-sm">
+									<p>
 										{#if entry.points_required > driver.points}{(
 												entry.points_required - driver.points
-											).toLocaleString()} more points required.
-										{/if}
+											).toLocaleString()} more points required.{/if}
 										{#if (entry.min_safety_rating ?? 0) > driver.safetyRating}Requires
 											SR {safetyRating(entry.min_safety_rating!)}.{/if}
 									</p>

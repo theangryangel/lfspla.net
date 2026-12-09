@@ -213,6 +213,9 @@ demo:
     cargo run --locked -- -c planet.yaml demo --yes
     cargo run --locked -- -c planet.yaml seed assets/community/preview/*.yaml
 
+# Deploy the site and catalogue, then build and deploy the standalone ZINC server.
+deploy-all: deploy deploy-zinc
+
 # Build the backend and frontend, then deploy the site and catalogue with pyinfra.
 deploy:
     cargo build --locked --release --bin lfsplanet

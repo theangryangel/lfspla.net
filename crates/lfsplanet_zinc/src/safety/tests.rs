@@ -40,23 +40,18 @@ fn dnf(incidents: Vec<ScoringIncident>) -> ScoringEntry {
 }
 
 #[test]
-fn clean_race_scales_with_grid_and_blocks_solo_farming() {
-    // 5 clean min (12.5) + clean finish (8) = 20.5 -> +21 at 1.0x (6 starters), +26 at 1.25x (10).
-    assert_eq!(
-        compute_race_delta(SafetyMode::Standard, 1, &clean_finish(10)),
-        0
-    );
-    assert_eq!(
-        compute_race_delta(SafetyMode::Standard, 6, &clean_finish(5)),
-        21
-    );
-    assert_eq!(
-        compute_race_delta(SafetyMode::Standard, 10, &clean_finish(5)),
-        26
-    );
+fn clean_race_scales_with_grid_and_allows_reduced_solo_recovery() {
+    // 5 clean min (20) + clean finish (12) = 32 before grid scaling.
+    for (starters, expected) in [(0, 0), (1, 8), (2, 16), (3, 24), (4, 24), (6, 32), (10, 40)] {
+        assert_eq!(
+            compute_race_delta(SafetyMode::Standard, starters, &clean_finish(5)),
+            expected,
+            "grid size {starters}",
+        );
+    }
     // Object hits never penalise safety rating.
     let obj_hit = with_incidents(vec![incident(IncidentKind::ObjectHit, Some(3), Some(25.0))]);
-    assert_eq!(compute_race_delta(SafetyMode::Standard, 6, &obj_hit), 21);
+    assert_eq!(compute_race_delta(SafetyMode::Standard, 6, &obj_hit), 32);
 }
 
 #[test]
@@ -91,19 +86,19 @@ fn contact_cooldown_merges_rapid_burst_keeping_peak_speed() {
         occurred_at: Some(t0 + time::Duration::milliseconds(ms)),
     };
     let entry = with_incidents(vec![hit(2.0, 0), hit(6.0, 800), hit(1.0, 1_600)]);
-    // All three merge into one 6.0 m/s collision (-16), with 4 clean min (+10) -> -6.
-    assert_eq!(compute_race_delta(SafetyMode::Standard, 6, &entry), -6);
+    // All three merge into one 6.0 m/s collision (-16), with 4 clean min (+16) -> 0.
+    assert_eq!(compute_race_delta(SafetyMode::Standard, 6, &entry), 0);
 }
 
 #[test]
 fn safety_modes_adjust_penalties_and_suspend_scoring() {
     let light_bump = with_incidents(vec![incident(IncidentKind::Collision, Some(2), Some(2.5))]);
-    assert_eq!(compute_race_delta(SafetyMode::Standard, 6, &light_bump), 2);
-    assert_eq!(compute_race_delta(SafetyMode::Relaxed, 6, &light_bump), 21);
+    assert_eq!(compute_race_delta(SafetyMode::Standard, 6, &light_bump), 8);
+    assert_eq!(compute_race_delta(SafetyMode::Relaxed, 6, &light_bump), 32);
 
     let heavy_hit = with_incidents(vec![incident(IncidentKind::Collision, Some(2), Some(15.0))]);
-    assert_eq!(compute_race_delta(SafetyMode::Standard, 6, &heavy_hit), -18);
-    assert_eq!(compute_race_delta(SafetyMode::Relaxed, 6, &heavy_hit), -4);
+    assert_eq!(compute_race_delta(SafetyMode::Standard, 6, &heavy_hit), -12);
+    assert_eq!(compute_race_delta(SafetyMode::Relaxed, 6, &heavy_hit), 2);
     assert_eq!(compute_race_delta(SafetyMode::Suspended, 8, &heavy_hit), 0);
     assert_eq!(
         compute_race_delta(SafetyMode::Suspended, 8, &clean_finish(5)),
@@ -130,8 +125,8 @@ fn blue_flag_yield_grants_bonus_and_caps_per_race() {
         incident(IncidentKind::BlueFlagYield, Some(2), None);
         5
     ]);
-    // 5 clean min (12.5) + clean finish (8) + capped yield (9) = 29.5 -> +30.
-    assert_eq!(compute_race_delta(SafetyMode::Standard, 6, &entry), 30);
+    // 5 clean min (20) + clean finish (12) + capped yield (9) = +41.
+    assert_eq!(compute_race_delta(SafetyMode::Standard, 6, &entry), 41);
 }
 
 #[test]
@@ -155,4 +150,40 @@ fn clamping_and_formatting_work_at_bounds() {
     assert_eq!(format_delta(18), "+0.18");
     assert_eq!(format_delta(-35), "-0.35");
     assert_eq!(format_delta(0), "0.00");
+}
+
+#[test]
+fn increased_clean_credit_still_caps_time_and_total_race_gain() {
+    // Time credit stops at +0.30; a clean finish adds +0.12.
+    assert_eq!(
+        compute_race_delta(SafetyMode::Standard, 6, &clean_finish(30)),
+        42
+    );
+    assert_eq!(
+        compute_race_delta(SafetyMode::Standard, 1, &clean_finish(30)),
+        11
+    );
+    let long_clean_race = ScoringEntry {
+        incidents: vec![incident(IncidentKind::BlueFlagYield, Some(2), None); 5],
+        ..clean_finish(30)
+    };
+    assert_eq!(
+        compute_race_delta(SafetyMode::Standard, 10, &long_clean_race),
+        50
+    );
+    assert_eq!(
+        compute_race_delta(SafetyMode::Suspended, 1, &long_clean_race),
+        0
+    );
+}
+
+#[test]
+fn solo_recovery_requires_completed_laps_and_keeps_incident_penalties() {
+    assert_eq!(
+        compute_race_delta(SafetyMode::Standard, 1, &clean_finish(0)),
+        0
+    );
+    let incident = with_incidents(vec![incident(IncidentKind::Collision, Some(2), Some(15.0))]);
+    // Four clean minutes earn +0.04 at solo scale; severe contact still costs -0.28.
+    assert_eq!(compute_race_delta(SafetyMode::Standard, 1, &incident), -24);
 }

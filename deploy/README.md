@@ -57,6 +57,9 @@ deploys both, then runs `catalogue.py` to synchronize Vehicle Mods, seed track
 and standard vehicle artwork, badge definitions/artwork, and apply changed era files. Reprovision only for
 host or backup configuration changes.
 
+Run `just deploy-all` to deploy the site and catalogue first, then build and
+deploy ZINC, installing/enabling `lfsplanet-zinc.service` and restarting it.
+
 Deploy individual parts independently when needed:
 
 - `just deploy-frontend` — static frontend only (zero downtime, no service restarts).

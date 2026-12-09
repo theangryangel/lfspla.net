@@ -66,7 +66,7 @@
 	{#if nextPoints !== null}
 		<div class="space-y-2 border-l-2 border-brand-yellow pl-3">
 			<h3 class="text-sm font-semibold">Next unlock</h3>
-			<p class="text-sm text-muted-foreground">
+			<p class="text-sm text-foreground">
 				{(nextPoints - driver.points).toLocaleString()} points to go
 			</p>
 			<ul class="space-y-1 text-sm text-muted-foreground">

@@ -112,7 +112,7 @@ impl Service for Motd {
 mod tests {
     use std::time::Instant;
 
-    use insim::insim::{Btc, Cnl, Iii, Mso, Ncn};
+    use insim::insim::{Btc, BtnStyleFlags, Cnl, Iii, Mso, Ncn};
     use insim_extra::{
         ui::{Screen, id_pool::ClickIdPool},
         world::World,
@@ -199,6 +199,17 @@ mod tests {
             motd.view(ConnectionId(2), ui, &cx)
         });
         let mut next = None;
+        let primary = packets
+            .iter()
+            .find_map(|packet| match packet {
+                Packet::Btn(btn) if btn.text == "LET'S RACE" => Some(btn),
+                _ => None,
+            })
+            .expect("welcome has its close action");
+        assert!(primary.bstyle.flags.contains(BtnStyleFlags::CLICK));
+        assert!(primary.bstyle.flags.contains(BtnStyleFlags::DARK));
+        assert_eq!(primary.bstyle.colour, insim::insim::BtnStyleColour::Ok);
+
         for packet in packets {
             if let Packet::Btn(btn) = packet {
                 assert!(u16::from(btn.t) + u16::from(btn.h) <= 200);

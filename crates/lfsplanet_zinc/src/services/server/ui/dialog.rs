@@ -1,15 +1,17 @@
 //! Zinc's shared dialog shell and table layout: one light-grey LFS panel
-//! (visible day and night) with compact 4-unit rows and dark header/zebra/
+//! (visible day and night) with 5-unit rows and dark header/zebra/
 //! control bands.
 
 use insim::insim::BtnStyle;
 use insim_extra::ui::{self, Node};
 
+use super::BUTTON_HEIGHT;
+
 const PAD: u16 = 1;
-const TITLE_HEIGHT: u16 = 5;
+const TITLE_HEIGHT: u16 = BUTTON_HEIGHT;
 const HEADER_HEIGHT: u16 = LINE_HEIGHT;
-const LINE_HEIGHT: u16 = 4;
-const CONTROL_HEIGHT: u16 = 5;
+const LINE_HEIGHT: u16 = BUTTON_HEIGHT;
+const CONTROL_HEIGHT: u16 = BUTTON_HEIGHT;
 const PAGE_WIDTH: u16 = 14;
 const BACK_WIDTH: u16 = 6;
 const CLOSE_WIDTH: u16 = 14;
@@ -61,7 +63,7 @@ pub(in crate::services::server) fn paginate(
     (page.min(pages - 1), pages)
 }
 
-// Leave enough horizontal room for four-unit text at common widescreen ratios.
+// Leave horizontal room for text at common widescreen ratios.
 // LFS otherwise compresses long button labels to fit, making dense tables tiny.
 pub(in crate::services::server) fn text_capacity(width: u16) -> usize {
     usize::from(width) * 4 / 5

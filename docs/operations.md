@@ -16,6 +16,7 @@ Always run `migrate` before starting services on a new release.
 Production uses pyinfra, systemd, Caddy, and PostgreSQL (see [deploy/README.md](../deploy/README.md)):
 
 ```sh
+just deploy-all       # deploy app/frontend/catalogue, then build and deploy ZINC
 just deploy           # build release + frontend, deploy app, run migrations, seed catalogue
 just deploy-frontend  # build and deploy static frontend only (zero downtime)
 just deploy-zinc      # build and deploy the standalone zinc binary only

@@ -26,6 +26,7 @@ use super::super::zinc::{
     Msg, Zinc, active_combo,
     licence::{Driver, Ladder},
 };
+use super::BUTTON_HEIGHT;
 
 /// Render one player's topbar. Countdowns ask `ui` to redraw when their numbers change.
 pub(crate) fn render(
@@ -40,16 +41,15 @@ pub(crate) fn render(
     let points = format!("^2{} pt{}", driver.points, plural(driver.points));
     let next = next_unlock(zinc.ladder(), &driver);
     let style = ui::components::style::panel();
-    ui::row([ui::text(race, style).w(30).h(5)])
+    ui::row([ui::text(race, style).w(30).h(BUTTON_HEIGHT)])
         .when(!round.is_empty(), |bar| {
-            bar.with_child(ui::text(round, style).w(30).h(5))
+            bar.with_child(ui::text(round, style).w(30).h(BUTTON_HEIGHT))
         })
         .with_children([
-            ui::text(points, style).w(12).h(5),
-            ui::text(next, style).w(42).h(5),
-            // Nothing here is clickable: a clickable button makes LFS show
-            // the mouse cursor, which gets in the way of mouse steering.
-            ui::text("^8!help", style).w(10).h(5),
+            ui::text(points, style).w(12).h(BUTTON_HEIGHT),
+            ui::text(next, style).w(42).h(BUTTON_HEIGHT),
+            // Keep the topbar passive so mouse steering stays unobstructed.
+            ui::text("^8!help", style).w(10).h(BUTTON_HEIGHT),
         ])
         // Pinned to the window, whatever else the view draws.
         .position_fixed()

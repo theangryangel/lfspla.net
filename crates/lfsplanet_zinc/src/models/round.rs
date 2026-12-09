@@ -11,6 +11,8 @@ use crate::safety::SafetyMode;
 pub struct Model {
     #[sea_orm(primary_key)]
     pub id: i64,
+    pub upvotes: i32,
+    pub downvotes: i32,
     /// The `zinc_combo` this race ran under, if any.
     pub combo_id: Option<String>,
     pub track_id: TrackId,

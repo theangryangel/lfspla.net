@@ -41,6 +41,8 @@ pub(crate) struct ZincWinner {
 /// A race, as listed.
 #[derive(Debug, Serialize, ToSchema)]
 pub(crate) struct ZincRaceSummary {
+    upvotes: i32,
+    downvotes: i32,
     id: i64,
     /// The ZINC combo this race ran under, if any.
     #[schema(required)]
@@ -255,6 +257,8 @@ async fn race_summaries(
                 _ => None,
             };
             Some(ZincRaceSummary {
+                upvotes: row.upvotes,
+                downvotes: row.downvotes,
                 id: row.id,
                 combo_id: row.combo_id,
                 circuit: ZincCircuit {

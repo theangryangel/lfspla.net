@@ -52,18 +52,19 @@ async fn a_race_is_written_whole(pool: sqlx::PgPool) -> anyhow::Result<()> {
     let database = database(pool).await?;
     let mut writer = Writer::new(database.clone());
 
-    writer
-        .write_race(RaceRecord::test_race(
-            "BL1",
-            Some("Club"),
-            vec![finished("bob", 1, 1), retired("amy")],
-            vec![
-                incident("bob", IncidentKind::YellowFlag, None),
-                // Cat was only on the other end of contact: still a player.
-                incident("amy", IncidentKind::Collision, Some("cat")),
-            ],
-        ))
-        .await?;
+    let mut race = RaceRecord::test_race(
+        "BL1",
+        Some("Club"),
+        vec![finished("bob", 1, 1), retired("amy")],
+        vec![
+            incident("bob", IncidentKind::YellowFlag, None),
+            // Cat was only on the other end of contact: still a player.
+            incident("amy", IncidentKind::Collision, Some("cat")),
+        ],
+    );
+    race.upvotes = 3;
+    race.downvotes = 2;
+    writer.write_race(race).await?;
     // No incidents at all is fine too.
     writer
         .write_race(RaceRecord::test_race(
@@ -79,6 +80,8 @@ async fn a_race_is_written_whole(pool: sqlx::PgPool) -> anyhow::Result<()> {
         .all(&database)
         .await?;
     assert_eq!(rounds.len(), 2);
+    assert_eq!((rounds[0].upvotes, rounds[0].downvotes), (3, 2));
+    assert_eq!((rounds[1].upvotes, rounds[1].downvotes), (0, 0));
     assert_eq!(
         RaceLength::from_columns(&rounds[0].race_length_kind, rounds[0].race_length),
         Some(RaceLength::Laps(3))

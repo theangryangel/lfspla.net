@@ -374,6 +374,12 @@ pub(super) fn session_ended(zinc: &mut Zinc, _: &SessionEnded, cx: &Context<'_>)
 pub(super) fn race_event(zinc: &mut Zinc, event: &RaceEvent, cx: &Context<'_>) -> Effects<Msg> {
     let world = cx.world();
     match event {
+        RaceEvent::ResultConfirmed { id, .. } => {
+            if let Some(race) = &mut zinc.race {
+                race.offer_vote(world, *id, cx.now());
+            }
+            Effects::none()
+        }
         RaceEvent::EntrantJoined { id, plid } | RaceEvent::EntrantRejoined { id, plid } => {
             if let Some(race) = &mut zinc.race {
                 let handicap = zinc

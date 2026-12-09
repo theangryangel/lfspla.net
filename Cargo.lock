@@ -1013,7 +1013,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d045de693cb712d0b22c6a64be5b953f67b3ce00ab5ad3dd5d8b441886ab8e1a"
 dependencies = [
  "quote",
- "syn 2.0.119",
+ "syn 3.0.10",
 ]
 
 [[package]]
@@ -2088,7 +2088,7 @@ dependencies = [
 [[package]]
 name = "insim"
 version = "4.1.0"
-source = "git+https://github.com/theangryangel/insim.rs.git?rev=094b02a5cc5f2a4baadc905a3283b16ef30f3df2#094b02a5cc5f2a4baadc905a3283b16ef30f3df2"
+source = "git+https://github.com/theangryangel/insim.rs.git?rev=ff2ba06b0f704386b657e5b33dac05eaf8862f0e#ff2ba06b0f704386b657e5b33dac05eaf8862f0e"
 dependencies = [
  "bitflags",
  "bytes",
@@ -2107,7 +2107,7 @@ dependencies = [
 [[package]]
 name = "insim_core"
 version = "3.0.0"
-source = "git+https://github.com/theangryangel/insim.rs.git?rev=094b02a5cc5f2a4baadc905a3283b16ef30f3df2#094b02a5cc5f2a4baadc905a3283b16ef30f3df2"
+source = "git+https://github.com/theangryangel/insim.rs.git?rev=ff2ba06b0f704386b657e5b33dac05eaf8862f0e#ff2ba06b0f704386b657e5b33dac05eaf8862f0e"
 dependencies = [
  "arrayvec",
  "bitflags",
@@ -2128,7 +2128,7 @@ dependencies = [
 [[package]]
 name = "insim_extra"
 version = "0.2.0"
-source = "git+https://github.com/theangryangel/insim.rs.git?rev=094b02a5cc5f2a4baadc905a3283b16ef30f3df2#094b02a5cc5f2a4baadc905a3283b16ef30f3df2"
+source = "git+https://github.com/theangryangel/insim.rs.git?rev=ff2ba06b0f704386b657e5b33dac05eaf8862f0e#ff2ba06b0f704386b657e5b33dac05eaf8862f0e"
 dependencies = [
  "fastrand",
  "fixedbitset",
@@ -2145,7 +2145,7 @@ dependencies = [
 [[package]]
 name = "insim_extra_macros"
 version = "0.1.0"
-source = "git+https://github.com/theangryangel/insim.rs.git?rev=094b02a5cc5f2a4baadc905a3283b16ef30f3df2#094b02a5cc5f2a4baadc905a3283b16ef30f3df2"
+source = "git+https://github.com/theangryangel/insim.rs.git?rev=ff2ba06b0f704386b657e5b33dac05eaf8862f0e#ff2ba06b0f704386b657e5b33dac05eaf8862f0e"
 dependencies = [
  "darling 0.24.1",
  "proc-macro2",
@@ -2156,7 +2156,7 @@ dependencies = [
 [[package]]
 name = "insim_macros"
 version = "0.1.0"
-source = "git+https://github.com/theangryangel/insim.rs.git?rev=094b02a5cc5f2a4baadc905a3283b16ef30f3df2#094b02a5cc5f2a4baadc905a3283b16ef30f3df2"
+source = "git+https://github.com/theangryangel/insim.rs.git?rev=ff2ba06b0f704386b657e5b33dac05eaf8862f0e#ff2ba06b0f704386b657e5b33dac05eaf8862f0e"
 dependencies = [
  "darling 0.24.1",
  "proc-macro2",
@@ -2167,7 +2167,7 @@ dependencies = [
 [[package]]
 name = "insim_pth"
 version = "3.1.0"
-source = "git+https://github.com/theangryangel/insim.rs.git?rev=094b02a5cc5f2a4baadc905a3283b16ef30f3df2#094b02a5cc5f2a4baadc905a3283b16ef30f3df2"
+source = "git+https://github.com/theangryangel/insim.rs.git?rev=ff2ba06b0f704386b657e5b33dac05eaf8862f0e#ff2ba06b0f704386b657e5b33dac05eaf8862f0e"
 dependencies = [
  "bitflags",
  "bytes",
@@ -3077,7 +3077,7 @@ dependencies = [
 [[package]]
 name = "outgauge"
 version = "0.1.0"
-source = "git+https://github.com/theangryangel/insim.rs.git?rev=094b02a5cc5f2a4baadc905a3283b16ef30f3df2#094b02a5cc5f2a4baadc905a3283b16ef30f3df2"
+source = "git+https://github.com/theangryangel/insim.rs.git?rev=ff2ba06b0f704386b657e5b33dac05eaf8862f0e#ff2ba06b0f704386b657e5b33dac05eaf8862f0e"
 dependencies = [
  "bitflags",
  "bytes",
@@ -3088,7 +3088,7 @@ dependencies = [
 [[package]]
 name = "outsim"
 version = "0.1.1"
-source = "git+https://github.com/theangryangel/insim.rs.git?rev=094b02a5cc5f2a4baadc905a3283b16ef30f3df2#094b02a5cc5f2a4baadc905a3283b16ef30f3df2"
+source = "git+https://github.com/theangryangel/insim.rs.git?rev=ff2ba06b0f704386b657e5b33dac05eaf8862f0e#ff2ba06b0f704386b657e5b33dac05eaf8862f0e"
 dependencies = [
  "bitflags",
  "bytes",
