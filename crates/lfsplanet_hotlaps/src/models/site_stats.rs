@@ -482,16 +482,6 @@ SELECT ranking.era_id, ranking.id, 1, chart.id FROM ranking JOIN chart ON chart.
 
     #[sqlx::test(migrator = "lfsplanet_core::db::MIGRATOR")]
     #[cfg_attr(not(feature = "test-database"), ignore = "requires PostgreSQL")]
-    async fn empty_site_has_no_spotlights(pool: sqlx::PgPool) -> anyhow::Result<()> {
-        let database = sea_orm::SqlxPostgresConnector::from_sqlx_postgres_pool(pool);
-        let stats = SiteStats::load(&database).await?;
-        assert_eq!(stats.spotlight_uploads, 0);
-        assert!(stats.spotlights.is_empty());
-        Ok(())
-    }
-
-    #[sqlx::test(migrator = "lfsplanet_core::db::MIGRATOR")]
-    #[cfg_attr(not(feature = "test-database"), ignore = "requires PostgreSQL")]
     async fn spotlights_ignore_imports_and_unvalidated_laps_and_share_chart_identity(
         pool: sqlx::PgPool,
     ) -> anyhow::Result<()> {

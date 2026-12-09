@@ -10,8 +10,8 @@ use axum::{
 };
 use lfsplanet_hotlaps::models::{webhook, webhook_notification as notification};
 use sea_orm::{
-    AccessMode, ColumnTrait, EntityTrait, IsolationLevel, PaginatorTrait, QueryFilter, QueryOrder,
-    QuerySelect, RelationTrait, TransactionTrait, sea_query::JoinType,
+    ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter, QueryOrder, QuerySelect, RelationTrait,
+    sea_query::JoinType,
 };
 use serde::Serialize;
 use time::OffsetDateTime;
@@ -65,53 +65,25 @@ pub(crate) async fn list(
     BrowserAuthenticatedPlayer(player): BrowserAuthenticatedPlayer,
 ) -> Result<Json<PaginatedResponse<WebhookNotificationResponse>>, ApiError> {
     let offset = pagination.offset()?;
-    let transaction = state
-        .database
-        .begin_with_config(
-            Some(IsolationLevel::RepeatableRead),
-            Some(AccessMode::ReadOnly),
-        )
-        .await
-        .map_err(ApiError::database)?;
+    let transaction = state.read_transaction().await?;
     let notifications = notification::Entity::find()
         .join(JoinType::InnerJoin, notification::Relation::Webhook.def())
         .filter(webhook::Column::PlayerId.eq(player.id))
         .order_by_desc(notification::Column::CreatedAt)
         .order_by_desc(notification::Column::Id);
-    let total = notifications
-        .clone()
-        .count(&transaction)
-        .await
-        .map_err(ApiError::database)?;
+    let total = notifications.clone().count(&transaction).await?;
     let rows = notifications
+        .find_also_related(webhook::Entity)
         .offset(offset)
         .limit(pagination.per_page)
         .all(&transaction)
-        .await
-        .map_err(ApiError::database)?;
-    let webhook_ids: Vec<i64> = rows.iter().map(|row| row.webhook_id).collect();
-    let webhook_names = if webhook_ids.is_empty() {
-        Vec::new()
-    } else {
-        webhook::Entity::find()
-            .filter(webhook::Column::Id.is_in(webhook_ids))
-            .all(&transaction)
-            .await
-            .map_err(ApiError::database)?
-    };
-    let webhook_names: std::collections::HashMap<_, _> = webhook_names
-        .into_iter()
-        .map(|webhook| (webhook.id, webhook.name))
-        .collect();
+        .await?;
     let items = rows
         .into_iter()
-        .map(|notification| {
-            let webhook_name = webhook_names
-                .get(&notification.webhook_id)
-                .cloned()
-                .ok_or_else(|| {
-                    ApiError::internal(&notification.webhook_id, "webhook notification destination")
-                })?;
+        .map(|(notification, webhook)| {
+            let webhook_name = webhook.map(|w| w.name).ok_or_else(|| {
+                ApiError::internal(&notification.webhook_id, "webhook notification destination")
+            })?;
             let status = if notification.delivered_at.is_some() {
                 DeliveryStatus::Delivered
             } else if notification.failed_at.is_some() {
@@ -126,20 +98,14 @@ pub(crate) async fn list(
                 status,
                 attempt_count: notification.attempt_count,
                 created_at: notification.created_at,
-                next_attempt_at: if matches!(status, DeliveryStatus::Pending) {
-                    Some(notification.next_attempt_at)
-                } else {
-                    None
-                },
+                next_attempt_at: matches!(status, DeliveryStatus::Pending)
+                    .then_some(notification.next_attempt_at),
                 delivered_at: notification.delivered_at,
                 failed_at: notification.failed_at,
                 error_detail: notification.error_detail,
             })
         })
         .collect::<Result<Vec<_>, ApiError>>()?;
-    transaction.commit().await.map_err(ApiError::database)?;
-    Ok(Json(PaginatedResponse {
-        items,
-        pagination: pagination.metadata(total),
-    }))
+    transaction.commit().await?;
+    Ok(Json(pagination.response(items, total)))
 }

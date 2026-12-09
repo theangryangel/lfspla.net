@@ -1,5 +1,5 @@
-import { progressFetch } from "#lib/loading-progress.js";
-import { getContext, setContext } from "svelte";
+import { progressFetch } from "#lib/loading-progress.svelte.js";
+import { createContext } from "svelte";
 import { LfsplanetApiClient, LfsplanetApiError } from "@lfsplanet/sdk";
 import type { ErrorBody, ErrorResponse } from "@lfsplanet/sdk/types";
 export type * from "@lfsplanet/sdk/types";
@@ -33,14 +33,14 @@ export function createApi(
   });
 }
 
-const API_CONTEXT = Symbol("lfsplanet.api");
+const [getApi, setApiContext] = createContext<ApiClient>();
 
 export function setApi(api: ApiClient = createApi()): ApiClient {
-  return setContext(API_CONTEXT, api);
+  return setApiContext(api);
 }
 
 export function useApi(): ApiClient {
-  return getContext<ApiClient>(API_CONTEXT);
+  return getApi();
 }
 
 export function apiErrorBody(cause: unknown): ErrorBody | undefined {

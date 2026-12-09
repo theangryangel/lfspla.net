@@ -3,11 +3,11 @@
 use crate::{cli::Args, settings::Settings};
 use anyhow::ensure;
 use clap::Subcommand;
+use lfsplanet_core::catalogue::locations;
 use lfsplanet_core::{
     db,
     models::track::{self, location},
 };
-use lfsplanet_hotlaps::services::catalogue::locations;
 use sea_orm::{EntityTrait, QueryOrder};
 
 /// Track location operation.

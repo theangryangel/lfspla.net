@@ -1,9 +1,11 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import { navigating } from '$app/state';
-	import { onMount } from 'svelte';
+	import { MediaQuery } from 'svelte/reactivity';
 	import { BProgress } from '@bprogress/core';
-	import { beginLoading, loading } from '#lib/loading-progress.js';
+	import { beginLoading, loading } from '#lib/loading-progress.svelte.js';
 
+	const reducedMotion = new MediaQuery('(prefers-reduced-motion: reduce)');
 	let visible = $state(false);
 
 	$effect(() => {
@@ -11,35 +13,30 @@
 		return beginLoading();
 	});
 
-	onMount(() => {
-		const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
-		const configure = () =>
-			BProgress.configure({
-				showSpinner: false,
-				trickle: !reducedMotion.matches,
-				speed: reducedMotion.matches ? 0 : 200,
-			});
-		configure();
-		reducedMotion.addEventListener('change', configure);
-		let timer: ReturnType<typeof setTimeout> | undefined;
-		const unsubscribe = loading.subscribe((pending) => {
-			clearTimeout(timer);
-			if (pending) {
-				timer = setTimeout(() => {
-					visible = true;
-					BProgress.start();
-				}, 150);
-			} else {
-				if (visible) BProgress.done();
-				visible = false;
-			}
+	$effect(() => {
+		BProgress.configure({
+			showSpinner: false,
+			trickle: !reducedMotion.current,
+			speed: reducedMotion.current ? 0 : 200,
 		});
-		return () => {
-			unsubscribe();
-			clearTimeout(timer);
-			reducedMotion.removeEventListener('change', configure);
-			BProgress.remove();
-		};
+	});
+
+	$effect(() => {
+		if (loading.active) {
+			const timer = setTimeout(() => {
+				visible = true;
+				BProgress.start();
+			}, 150);
+			return () => clearTimeout(timer);
+		}
+		untrack(() => {
+			if (visible) BProgress.done();
+			visible = false;
+		});
+	});
+
+	$effect(() => () => {
+		BProgress.remove();
 	});
 </script>
 

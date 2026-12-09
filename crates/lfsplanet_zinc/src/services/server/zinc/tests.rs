@@ -1,0 +1,1514 @@
+use std::time::{Duration, Instant};
+
+use insim::{
+    Packet,
+    core::{speed::ClosingSpeed, track::Track, vehicle::Vehicle},
+    insim::{
+        Axi, Btc, Cnl, Con, ConInfo, Fin, Flg, FlgType, JrrAction, Mso, MsoUserType, Ncn, Npl, Pit,
+        Pll, RaceConfirmFlags, RaceLaps, Res, Rst, Slc, SoundType, Sta, TyreCompound,
+    },
+};
+use insim_extra::kitcar::{
+    Input, Service,
+    director::{Combo, Handicap, Layout, RaceDirectorStatus},
+};
+use tokio::sync::mpsc::UnboundedReceiver;
+
+use super::{
+    licence::{LadderEntry, test_ladder},
+    *,
+};
+use crate::{
+    race_length::RaceLength,
+    safety::SafetyMode,
+    services::{
+        record::RaceRecord,
+        server::rotation::{ZincComboEntry, ZincComboMeta},
+    },
+    tyres::TyreChoices,
+};
+
+const BOB_UCID: ConnectionId = ConnectionId(2);
+const BOB_PLID: PlayerId = PlayerId(5);
+
+struct Harness {
+    zinc: Router<Zinc, Msg>,
+    world: World,
+    records: UnboundedReceiver<RaceRecord>,
+    now: Instant,
+}
+
+impl Harness {
+    fn new(ladder: Ladder) -> Self {
+        let (store, records) = Store::recording();
+        Self {
+            zinc: router(Zinc::new(ladder).with_store(store)),
+            world: World::new(),
+            records,
+            now: Instant::now(),
+        }
+    }
+
+    fn with_bob(track: &str) -> Self {
+        let mut h = Self::new(test_ladder());
+        let _ = h.feed(Sta {
+            track: track.parse().unwrap(),
+            ..Default::default()
+        });
+        let _ = h.feed(Ncn {
+            ucid: BOB_UCID,
+            uname: "bob".into(),
+            pname: "Bob".into(),
+            ..Default::default()
+        });
+        h
+    }
+
+    fn feed(&mut self, packet: impl Into<Packet>) -> Effects<Msg> {
+        self.feed_with(packet, None)
+    }
+
+    fn feed_with(&mut self, packet: impl Into<Packet>, combo: Option<&Combo>) -> Effects<Msg> {
+        let packet = packet.into();
+        let events = self.world.apply(&packet).events;
+        let cx = make_cx(&self.world, self.now, combo);
+        let mut effects = self.zinc.update(Input::Packet(packet), &cx);
+        for event in events {
+            effects = effects.and(self.zinc.update(Input::World(event), &cx));
+        }
+        effects
+    }
+
+    fn start_race(&mut self, track: &str, combo: Option<&Combo>) {
+        let _ = self.feed_with(
+            Rst {
+                track: track.parse().unwrap(),
+                racelaps: RaceLaps::Laps(3),
+                ..Default::default()
+            },
+            combo,
+        );
+    }
+
+    fn spawn_bob(&mut self, car: Vehicle) {
+        let _ = self.feed(Npl {
+            ucid: BOB_UCID,
+            plid: BOB_PLID,
+            nump: 1,
+            cname: car,
+            ..Default::default()
+        });
+    }
+
+    fn end_to_practice(&mut self, track: &str) {
+        let _ = self.feed(Rst {
+            track: track.parse().unwrap(),
+            racelaps: RaceLaps::Practice,
+            ..Default::default()
+        });
+    }
+
+    fn driver(&self) -> Driver {
+        self.zinc.state().driver(BOB_UCID)
+    }
+
+    fn set_sr(&mut self, rating: i16) {
+        self.zinc
+            .state_mut()
+            .connected
+            .entry(BOB_UCID)
+            .or_default()
+            .safety_rating = rating;
+    }
+
+    fn update(&mut self, input: Input<Msg>, combo: Option<&Combo>) -> Effects<Msg> {
+        let cx = make_cx(&self.world, self.now, combo);
+        self.zinc.update(input, &cx)
+    }
+
+    fn join_req(&mut self, ucid: u8, car: Vehicle, combo: Option<&Combo>) -> Effects<Msg> {
+        let req = Npl {
+            ucid: ConnectionId(ucid),
+            nump: 0,
+            cname: car,
+            ..Default::default()
+        };
+        self.update(Input::Packet(req.into()), combo)
+    }
+
+    fn chat_cmd(&mut self, ucid: ConnectionId, text: &str) -> Effects<Msg> {
+        self.feed(Mso {
+            ucid,
+            usertype: MsoUserType::Prefix,
+            msg: text.into(),
+            ..Default::default()
+        })
+    }
+}
+
+fn make_cx<'a>(world: &'a World, now: Instant, combo: Option<&'a Combo>) -> Context<'a> {
+    let cx = Context::new(world, now);
+    match combo {
+        Some(combo) => cx.with_director(RaceDirectorStatus {
+            ready: world.session().is_none(),
+            combo: Some(combo),
+            ..Default::default()
+        }),
+        None => cx,
+    }
+}
+
+fn res(confirm: RaceConfirmFlags) -> Res {
+    Res {
+        plid: BOB_PLID,
+        uname: "bob".into(),
+        confirm: RaceConfirmFlags::CONFIRMED | confirm,
+        ..Default::default()
+    }
+}
+
+fn answer(effects: &Effects<Msg>) -> Option<JrrAction> {
+    effects.packets_sent().find_map(|p| match p {
+        Packet::Jrr(jrr) => Some(jrr.jrraction.clone()),
+        _ => None,
+    })
+}
+
+fn assert_spawns(effects: &Effects<Msg>) {
+    assert!(
+        matches!(answer(effects), Some(JrrAction::Spawn)),
+        "expected Spawn, got {:?}",
+        answer(effects)
+    );
+}
+
+fn assert_rejects(effects: &Effects<Msg>) {
+    assert!(
+        matches!(answer(effects), Some(JrrAction::Reject)),
+        "expected Reject, got {:?}",
+        answer(effects)
+    );
+}
+
+fn chat(effects: &Effects<Msg>) -> Vec<String> {
+    effects
+        .packets_sent()
+        .filter_map(|p| match p {
+            Packet::Mtc(mtc) => Some(mtc.text.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+fn combo_entry(id: &str, mut entry: LadderEntry, class: Option<&str>) -> ZincComboEntry {
+    if class.is_some() {
+        entry.class = class.map(str::to_owned);
+    }
+    ZincComboEntry {
+        zinc_vehicle_id: id.into(),
+        entry,
+    }
+}
+
+fn combo_meta(id: &str, entries: Vec<ZincComboEntry>) -> ZincComboMeta {
+    ZincComboMeta {
+        combo_id: id.into(),
+        author: None,
+        safety_mode: SafetyMode::Standard,
+        min_safety_rating: None,
+        entries,
+    }
+}
+
+fn fxo_variants() -> (Harness, Combo, Combo) {
+    let fxo3 = LadderEntry {
+        handicap: Handicap::new(0, 25),
+        ..LadderEntry::unrestricted(Vehicle::Fxo)
+    };
+    let fxo = LadderEntry::unrestricted(Vehicle::Fxo);
+    let mut h = Harness::new(Ladder::from_entries([(0, fxo3.clone()), (10, fxo.clone())]));
+    let as1: Track = "AS1".parse().unwrap();
+    let _ = h.feed(Sta {
+        track: as1,
+        ..Default::default()
+    });
+    let _ = h.feed(Ncn {
+        ucid: BOB_UCID,
+        uname: "bob".into(),
+        ..Default::default()
+    });
+
+    let multi = Combo::untimed(as1)
+        .vehicles([Vehicle::Fxo])
+        .with_extension(combo_meta(
+            "aston-cadet",
+            vec![
+                combo_entry("fxo3", fxo3.clone(), Some("Class B")),
+                combo_entry("fxo", fxo, Some("Class A")),
+            ],
+        ));
+    let single = Combo::untimed(as1)
+        .vehicles([Vehicle::Fxo])
+        .with_extension(combo_meta(
+            "aston-cadet",
+            vec![combo_entry("fxo3", fxo3, Some("Class B"))],
+        ));
+    (h, multi, single)
+}
+
+fn tyre_combo() -> Combo {
+    let mut entry = LadderEntry::unrestricted(Vehicle::Xfg);
+    entry.tyres = TyreChoices(vec![TyreCompound::RoadNormal, TyreCompound::RoadSuper]);
+    Combo::untimed("BL1".parse().unwrap())
+        .vehicles([Vehicle::Xfg])
+        .with_extension(combo_meta(
+            "tyre-test",
+            vec![combo_entry("xfg", entry, None)],
+        ))
+}
+
+fn speced_bob(effects: &Effects<Msg>) -> bool {
+    effects
+        .packets_sent()
+        .any(|p| matches!(p, Packet::Mst(mst) if mst.msg == "/spec bob"))
+}
+
+#[test]
+fn clean_results_award_points_and_unlock_rungs() {
+    let mut h = Harness::with_bob("BL1");
+    h.spawn_bob(Vehicle::Uf1);
+
+    // Outside a race, even a confirmed Res earns nothing.
+    assert!(
+        h.update(Input::Packet(res(RaceConfirmFlags::empty()).into()), None)
+            .is_empty()
+    );
+
+    h.start_race("BL1", None);
+    for invalid in [
+        Res {
+            confirm: RaceConfirmFlags::MENTIONED,
+            ..res(RaceConfirmFlags::empty())
+        },
+        Res {
+            reqi: insim::identifiers::RequestId(3),
+            ..res(RaceConfirmFlags::empty())
+        },
+        Res {
+            resultnum: 255,
+            ..res(RaceConfirmFlags::empty())
+        },
+        res(RaceConfirmFlags::PENALTY_DT),
+        res(RaceConfirmFlags::PENALTY_SG),
+        res(RaceConfirmFlags::DID_NOT_PIT),
+    ] {
+        assert!(h.update(Input::Packet(invalid.into()), None).is_empty());
+    }
+    assert_eq!(h.driver().points, 0);
+
+    // Duplicate Res in the same race awards only once.
+    let first = h.update(Input::Packet(res(RaceConfirmFlags::empty()).into()), None);
+    assert!(
+        h.update(Input::Packet(res(RaceConfirmFlags::empty()).into()), None)
+            .is_empty()
+    );
+    assert_eq!(h.driver().points, 1);
+    assert!(first.packets_sent().any(|p| matches!(
+        p,
+        Packet::Mtc(mtc)
+            if mtc.ucid == ConnectionId::ALL
+                && mtc.sound == SoundType::Silent
+                && mtc.text.contains("can now drive ^31DFF72")
+    )));
+
+    // Climb the rest of the ladder, then verify points past the top don't broadcast an unlock.
+    for _ in 0..4 {
+        h.start_race("BL1", None);
+        let _ = h.update(Input::Packet(res(RaceConfirmFlags::empty()).into()), None);
+    }
+    assert!(
+        h.driver()
+            .can_drive(&test_ladder(), Vehicle::Lx4, Handicap::NONE)
+    );
+
+    h.start_race("BL1", None);
+    let top = h.update(Input::Packet(res(RaceConfirmFlags::empty()).into()), None);
+    assert_eq!(h.driver().points, 6);
+    assert!(chat(&top).iter().all(|c| !c.contains("Licence up")));
+}
+
+#[test]
+fn incidents_count_only_while_racing_merge_bursts_and_forfeit_points_at_cap() {
+    let mut h = Harness::with_bob("BL1");
+    let yellow = |offon| Flg {
+        plid: BOB_PLID,
+        offon,
+        flag: FlgType::Yellow,
+        ..Default::default()
+    };
+    let heavy_contact = || Con {
+        spclose: ClosingSpeed::from_metres_per_sec(8.0),
+        a: ConInfo {
+            plid: BOB_PLID,
+            ..Default::default()
+        },
+        b: ConInfo {
+            plid: PlayerId(6),
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+
+    // Lobby: nothing counts.
+    h.spawn_bob(Vehicle::Uf1);
+    let _ = h.update(Input::Packet(yellow(true).into()), None);
+    let _ = h.update(Input::Packet(heavy_contact().into()), None);
+    assert_eq!((h.driver().yellows, h.driver().collisions), (0, 0));
+
+    // Racing: raised yellow counts, lowered doesn't; rapid contact bursts merge.
+    h.start_race("BL1", None);
+    h.spawn_bob(Vehicle::Uf1);
+    let _ = h.update(Input::Packet(yellow(true).into()), None);
+    let _ = h.update(Input::Packet(yellow(false).into()), None);
+    let e1 = h.update(Input::Packet(heavy_contact().into()), None);
+    h.now += Duration::from_millis(500);
+    let e2 = h.update(Input::Packet(heavy_contact().into()), None);
+    assert_eq!((h.driver().yellows, h.driver().collisions), (1, 1));
+    assert!(chat(&e1).iter().any(|m| m.contains("+4x")));
+    assert_eq!(chat(&e2), Vec::<String>::new());
+
+    // Push past the 17x incident cap -> warning, limit reached, finish points forfeited.
+    let (mut saw_warning, mut saw_cap) = (false, false);
+    for _ in 0..4 {
+        h.now += Duration::from_secs(4);
+        let msgs = chat(&h.update(Input::Packet(heavy_contact().into()), None));
+        saw_warning |= msgs.iter().any(|m| m.contains("Incident warning"));
+        saw_cap |= msgs.iter().any(|m| m.contains("Incident limit reached"));
+    }
+    assert!(saw_warning && saw_cap);
+
+    let res_effects = h.update(Input::Packet(res(RaceConfirmFlags::empty()).into()), None);
+    assert_eq!(h.driver().points, 0);
+    assert!(
+        chat(&res_effects)
+            .iter()
+            .any(|m| m.contains("No points awarded"))
+    );
+
+    // After finishing, further flags/contacts don't count.
+    let _ = h.feed(Fin {
+        plid: BOB_PLID,
+        ..Default::default()
+    });
+    let before = (h.driver().yellows, h.driver().collisions);
+    let _ = h.update(Input::Packet(yellow(true).into()), None);
+    h.now += Duration::from_secs(4);
+    let _ = h.update(Input::Packet(heavy_contact().into()), None);
+    assert_eq!((h.driver().yellows, h.driver().collisions), before);
+}
+
+#[test]
+fn joins_enforce_licence_venue_cars_and_pending_loads() {
+    let mut h = Harness::with_bob("BL1");
+
+    // Starters allowed; locked cars rejected; AI & unknown connections allowed.
+    assert_spawns(&h.join_req(2, Vehicle::Uf1, None));
+    let xrg = h.join_req(2, Vehicle::Xrg, None);
+    assert_rejects(&xrg);
+    assert!(chat(&xrg)[0].contains("haven't unlocked the XRG"));
+
+    let ai = Npl {
+        ucid: BOB_UCID,
+        nump: 0,
+        ptype: PlayerType::AI,
+        cname: Vehicle::Fxo,
+        ..Default::default()
+    };
+    assert_spawns(&h.update(Input::Packet(ai.clone().into()), None));
+    assert_spawns(&h.join_req(9, Vehicle::Fxo, None));
+
+    // Pending join is resolved once the driver's DB load completes.
+    let _ = h.zinc.state_mut().pending_joins.insert(
+        BOB_UCID,
+        PendingJoin {
+            vehicle: Vehicle::Xrg,
+            handicap: Handicap::NONE,
+            tyres: Default::default(),
+        },
+    );
+    let loaded = h.update(
+        Input::Msg(Msg::DriverLoaded {
+            ucid: BOB_UCID,
+            uname: "bob".into(),
+            existing: false,
+            result: Ok(Driver {
+                points: 3,
+                ..Driver::default()
+            }),
+        }),
+        None,
+    );
+    assert_spawns(&loaded);
+    assert!(h.zinc.state().pending_joins.is_empty());
+
+    // Combo car restrictions override licence (and block AI), but stale combos are ignored.
+    let bl3 = Combo::untimed("BL3".parse().unwrap()).vehicles([Vehicle::Uf1, Vehicle::Xrg]);
+    let _ = h.feed(Sta {
+        track: bl3.track,
+        ..Default::default()
+    });
+    h.zinc.state_mut().set_connected(BOB_UCID, 5);
+    assert_rejects(&h.join_req(2, Vehicle::Mod(0x1D_FF72), Some(&bl3)));
+    assert_rejects(&h.update(Input::Packet(ai.into()), Some(&bl3)));
+    assert_spawns(&h.join_req(2, Vehicle::Xrg, Some(&bl3)));
+
+    let _ = h.feed(Sta {
+        track: "FE1".parse().unwrap(),
+        ..Default::default()
+    });
+    assert_spawns(&h.join_req(2, Vehicle::Mod(0x1D_FF72), Some(&bl3)));
+}
+
+#[test]
+fn handicap_variants_enforce_setup_and_garage_hints() {
+    let (mut h, multi, single) = fxo_variants();
+
+    // 0-pt driver must run 25% intake on multi-variant combo.
+    let rejected = h.join_req(2, Vehicle::Fxo, Some(&multi));
+    assert_rejects(&rejected);
+    assert!(chat(&rejected).iter().any(|m| m.contains("25% intake")));
+
+    let restricted = Npl {
+        ucid: BOB_UCID,
+        cname: Vehicle::Fxo,
+        h_tres: 25,
+        ..Default::default()
+    };
+    assert_spawns(&h.update(Input::Packet(restricted.clone().into()), Some(&multi)));
+
+    // Even with 10 pts, a single-variant combo still enforces the 25% intake floor.
+    h.zinc.state_mut().set_connected(BOB_UCID, 10);
+    assert_spawns(&h.join_req(2, Vehicle::Fxo, Some(&multi)));
+    assert_rejects(&h.join_req(2, Vehicle::Fxo, Some(&single)));
+    assert_spawns(&h.update(Input::Packet(restricted.into()), Some(&single)));
+
+    // Garage Slc hints list active venue variants and fit within 127 bytes for long mod names.
+    let select = Slc {
+        ucid: BOB_UCID,
+        cname: Vehicle::Fxo,
+        ..Default::default()
+    };
+    assert_eq!(
+        chat(&h.update(Input::Packet(select.clone().into()), Some(&multi))).len(),
+        2
+    );
+    assert_eq!(
+        chat(&h.update(Input::Packet(select.into()), Some(&single))),
+        ["^3FXO - FXO Turbo (25% intake) ^7available (set in garage)"]
+    );
+
+    let mod_car = Vehicle::Mod(0x1D_FF72);
+    let long_combo = Combo::untimed("AS1".parse().unwrap()).with_extension(combo_meta(
+        "named-mod",
+        vec![combo_entry(
+            "example",
+            LadderEntry {
+                name: Some("é".repeat(100)),
+                handicap: Handicap::new(50, 25),
+                ..LadderEntry::unrestricted(mod_car)
+            },
+            None,
+        )],
+    ));
+    let mod_hint = chat(&h.feed_with(
+        Slc {
+            ucid: BOB_UCID,
+            cname: mod_car,
+            ..Default::default()
+        },
+        Some(&long_combo),
+    ));
+    assert_eq!(mod_hint.len(), 1);
+    assert!(mod_hint[0].len() <= 127);
+    assert!(mod_hint[0].contains("1DFF72") && mod_hint[0].ends_with("(set in garage)"));
+}
+
+#[test]
+fn safety_rating_gates_vehicles_combos_and_variants() {
+    let mut h = Harness::with_bob("BL1");
+    let gated_xfg = LadderEntry {
+        min_safety_rating: Some(300),
+        ..LadderEntry::unrestricted(Vehicle::Xfg)
+    };
+    let gated_fxo3 = LadderEntry {
+        handicap: Handicap::new(0, 25),
+        min_safety_rating: Some(300),
+        ..LadderEntry::unrestricted(Vehicle::Fxo)
+    };
+    h.zinc.state_mut().ladder = Ladder::from_entries([
+        (0, LadderEntry::unrestricted(Vehicle::Uf1)),
+        (0, LadderEntry::unrestricted(Vehicle::Fxo)),
+        (0, gated_fxo3.clone()),
+        (2, gated_xfg),
+    ]);
+
+    // Vehicle SR floor gates joins without losing points, and SR alone never bypasses points.
+    h.zinc.state_mut().set_connected(BOB_UCID, 2);
+    h.set_sr(299);
+    assert_rejects(&h.join_req(2, Vehicle::Xfg, None));
+    h.set_sr(300);
+    assert_spawns(&h.join_req(2, Vehicle::Xfg, None));
+    h.zinc.state_mut().set_connected(BOB_UCID, 1);
+    h.set_sr(499);
+    assert_rejects(&h.join_req(2, Vehicle::Xfg, None));
+
+    // Combo SR floor applies even in Suspended safety mode.
+    let combo = Combo::untimed("BL1".parse().unwrap())
+        .vehicles([Vehicle::Uf1])
+        .with_extension(ZincComboMeta {
+            safety_mode: SafetyMode::Suspended,
+            min_safety_rating: Some(350),
+            ..combo_meta(
+                "sr-gated",
+                vec![combo_entry(
+                    "uf1",
+                    LadderEntry::unrestricted(Vehicle::Uf1),
+                    None,
+                )],
+            )
+        });
+    h.set_sr(349);
+    assert_rejects(&h.join_req(2, Vehicle::Uf1, Some(&combo)));
+    h.set_sr(350);
+    assert_spawns(&h.join_req(2, Vehicle::Uf1, Some(&combo)));
+
+    // Active restricted variant's SR floor cannot be bypassed by an unrestricted variant of FXO.
+    let variant_combo = Combo::untimed("BL1".parse().unwrap())
+        .vehicles([Vehicle::Fxo])
+        .with_extension(combo_meta(
+            "variants",
+            vec![combo_entry("fxo3", gated_fxo3, None)],
+        ));
+    h.set_sr(299);
+    let fxo3_req = Npl {
+        ucid: BOB_UCID,
+        cname: Vehicle::Fxo,
+        h_tres: 25,
+        ..Default::default()
+    };
+    assert_rejects(&h.update(Input::Packet(fxo3_req.clone().into()), Some(&variant_combo)));
+    h.set_sr(300);
+    assert_spawns(&h.update(Input::Packet(fxo3_req.into()), Some(&variant_combo)));
+}
+
+#[test]
+fn tyre_restrictions_enforced_on_join_pit_and_session_start() {
+    use TyreCompound::{Hybrid, NoChange, RoadNormal, RoadSuper};
+
+    let mut h = Harness::with_bob("BL1");
+    let combo = tyre_combo();
+
+    // Mixing permitted compounds is legal; any disallowed wheel rejects join.
+    let mut req = Npl {
+        ucid: BOB_UCID,
+        cname: Vehicle::Xfg,
+        tyres: [RoadNormal, RoadSuper, RoadNormal, RoadSuper],
+        ..Default::default()
+    };
+    assert_spawns(&h.feed_with(req.clone(), Some(&combo)));
+    req.tyres[3] = Hybrid;
+    assert_rejects(&h.feed_with(req.clone(), Some(&combo)));
+
+    // Pit stops merge unchanged wheels and /spec illegal compounds.
+    let spawn = Npl {
+        ucid: BOB_UCID,
+        plid: BOB_PLID,
+        nump: 1,
+        cname: Vehicle::Xfg,
+        tyres: [RoadNormal, RoadNormal, RoadNormal, RoadNormal],
+        ..Default::default()
+    };
+    let _ = h.feed_with(spawn, Some(&combo));
+    let legal_pit = h.feed_with(
+        Pit {
+            plid: BOB_PLID,
+            tyres: [NoChange, RoadSuper, NoChange, NoChange],
+            ..Default::default()
+        },
+        Some(&combo),
+    );
+    assert!(!speced_bob(&legal_pit));
+    assert_eq!(
+        h.zinc.state().player_setups[&BOB_PLID].tyres,
+        [RoadNormal, RoadSuper, RoadNormal, RoadNormal]
+    );
+    let illegal_pit = h.feed_with(
+        Pit {
+            plid: BOB_PLID,
+            tyres: [NoChange, NoChange, Hybrid, NoChange],
+            ..Default::default()
+        },
+        Some(&combo),
+    );
+    assert!(speced_bob(&illegal_pit));
+
+    // New race sessions recheck cars already on track.
+    let recheck = h.feed_with(
+        Rst {
+            track: "BL1".parse().unwrap(),
+            racelaps: RaceLaps::Laps(3),
+            ..Default::default()
+        },
+        Some(&combo),
+    );
+    assert!(speced_bob(&recheck));
+}
+
+#[test]
+fn race_recording_tracks_results_layout_variants_and_departed_drivers() {
+    let mut h = Harness::with_bob("SO6X");
+
+    // A race ending with no classified results writes nothing.
+    h.start_race("SO6X", None);
+    h.spawn_bob(Vehicle::Uf1);
+    h.end_to_practice("SO6X");
+    assert!(h.records.try_recv().is_err());
+
+    // Layout comes from the director combo (ignoring stale Axi); setup cache maps variants and clears on Pll.
+    let combo = Combo::untimed("SO6X".parse().unwrap())
+        .layout(Layout::Axload("Park Life Circuit V1".into()))
+        .with_extension(combo_meta(
+            "park-life",
+            vec![combo_entry(
+                "fxo3",
+                LadderEntry {
+                    handicap: Handicap::new(0, 25),
+                    ..LadderEntry::unrestricted(Vehicle::Fxo)
+                },
+                None,
+            )],
+        ));
+    let _ = h.feed(Axi {
+        lname: Some("stale layout".into()),
+        ..Default::default()
+    });
+
+    h.start_race("SO6X", Some(&combo));
+    let _ = h.feed_with(
+        Npl {
+            ucid: BOB_UCID,
+            plid: BOB_PLID,
+            nump: 1,
+            cname: Vehicle::Fxo,
+            h_tres: 25,
+            ..Default::default()
+        },
+        Some(&combo),
+    );
+    let _ = h.feed(Fin {
+        plid: BOB_PLID,
+        ..Default::default()
+    });
+    // Bob disconnects before Res arrives; he still gets the point in the race record.
+    let _ = h.feed(Cnl {
+        ucid: BOB_UCID,
+        ..Default::default()
+    });
+    let _ = h.feed(res(RaceConfirmFlags::empty()));
+    h.end_to_practice("SO6X");
+
+    let race = h.records.try_recv().expect("race recorded");
+    assert_eq!(race.length, RaceLength::Laps(3));
+    assert_eq!(race.layout.as_deref(), Some("Park Life Circuit V1"));
+    assert_eq!(race.entries[0].zinc_vehicle_id.as_deref(), Some("fxo3"));
+    assert_eq!(race.entries[0].points, 1);
+
+    let _ = h.feed(Pll {
+        plid: BOB_PLID,
+        ..Default::default()
+    });
+    assert!(!h.zinc.state().player_setups.contains_key(&BOB_PLID));
+}
+
+#[test]
+#[allow(
+    clippy::too_many_lines,
+    reason = "exercise the full browser journey and venue changes on one live screen"
+)]
+fn cars_panel_browses_classes_paginates_and_handles_venue_changes() {
+    use crate::services::server::ui::cars::CarsContent;
+    use insim::{
+        identifiers::ClickId,
+        insim::{Btn, BtnStyleFlags},
+    };
+    use insim_extra::ui::{Screen, id_pool::ClickIdPool};
+    use std::collections::HashMap;
+
+    fn draw(
+        h: &Harness,
+        screen: &mut Screen<Msg>,
+        pool: &mut ClickIdPool,
+        combo: Option<&Combo>,
+        buttons: &mut HashMap<ClickId, Btn>,
+    ) {
+        for packet in screen.render(pool, h.now, |ui| {
+            Service::view(&h.zinc, BOB_UCID, ui, &make_cx(&h.world, h.now, combo))
+        }) {
+            match packet {
+                Packet::Btn(btn) => {
+                    assert!(u16::from(btn.t) + u16::from(btn.h) <= 200, "{btn:?}");
+                    assert!(u16::from(btn.l) + u16::from(btn.w) <= 200, "{btn:?}");
+                    buttons.insert(btn.clickid, btn);
+                }
+                Packet::Bfn(bfn) => {
+                    buttons.remove(&bfn.clickid);
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn click(
+        h: &mut Harness,
+        screen: &mut Screen<Msg>,
+        pool: &mut ClickIdPool,
+        buttons: &HashMap<ClickId, Btn>,
+        label: &str,
+        combo: Option<&Combo>,
+    ) {
+        let clickid = buttons
+            .values()
+            .filter(|btn| btn.text == label && btn.bstyle.flags.contains(BtnStyleFlags::CLICK))
+            .min_by_key(|btn| btn.t)
+            .unwrap_or_else(|| panic!("missing clickable {label}"))
+            .clickid;
+        for msg in screen.handle(
+            &Btc {
+                ucid: BOB_UCID,
+                clickid,
+                ..Default::default()
+            }
+            .into(),
+            pool,
+        ) {
+            let _ = h.update(Input::Msg(msg), combo);
+        }
+    }
+
+    let mut h = Harness::with_bob("BL1");
+    h.zinc.state_mut().ladder = Ladder::from_entries((0..8).flat_map(|class| {
+        (0..5).map(move |row| {
+            let vehicle = Vehicle::Mod(0x10_0000 + class * 16 + row);
+            (
+                if row == 0 { 0 } else { 10 },
+                LadderEntry {
+                    class: Some(format!("Class {class}")),
+                    ..LadderEntry::unrestricted(vehicle)
+                },
+            )
+        })
+    }));
+    let _ = h.chat_cmd(BOB_UCID, "!cars");
+    let mut screen = Screen::new(BOB_UCID);
+    let mut pool = ClickIdPool::new();
+    let mut buttons = HashMap::new();
+    draw(&h, &mut screen, &mut pool, None, &mut buttons);
+    assert!(
+        buttons
+            .values()
+            .any(|btn| btn.text == "Class 0 - 1 of 5 available >")
+    );
+    click(&mut h, &mut screen, &mut pool, &buttons, ">", None);
+    draw(&h, &mut screen, &mut pool, None, &mut buttons);
+    click(
+        &mut h,
+        &mut screen,
+        &mut pool,
+        &buttons,
+        "Class 6 - 1 of 5 available >",
+        None,
+    );
+    draw(&h, &mut screen, &mut pool, None, &mut buttons);
+    let selected = h
+        .zinc
+        .state()
+        .cars_page(BOB_UCID, &make_cx(&h.world, h.now, None))
+        .unwrap();
+    assert_eq!((selected.page, selected.pages), (0, 2));
+    let CarsContent::Vehicles { class, rows } = selected.content else {
+        panic!("expected class table")
+    };
+    assert_eq!(class, "Class 6");
+    assert!(rows[0].available);
+    assert!(rows[1..].iter().all(|row| !row.available));
+    for label in ["Minimum setup", "Tyres", "Requirements", "Access"] {
+        assert!(buttons.values().any(|btn| btn.text == label));
+    }
+    click(&mut h, &mut screen, &mut pool, &buttons, ">", None);
+    draw(&h, &mut screen, &mut pool, None, &mut buttons);
+    assert_eq!(h.zinc.state().cars_open[&BOB_UCID].page, 1);
+    click(&mut h, &mut screen, &mut pool, &buttons, "<", None);
+    draw(&h, &mut screen, &mut pool, None, &mut buttons);
+    assert_eq!(
+        h.zinc.state().cars_open[&BOB_UCID].page,
+        1,
+        "Back restores the overview page"
+    );
+    click(
+        &mut h,
+        &mut screen,
+        &mut pool,
+        &buttons,
+        "Class 6 - 1 of 5 available >",
+        None,
+    );
+    draw(&h, &mut screen, &mut pool, None, &mut buttons);
+    click(&mut h, &mut screen, &mut pool, &buttons, ">", None);
+
+    // A venue with the same class but fewer vehicles clamps the vehicle page.
+    let entry = h
+        .zinc
+        .state()
+        .ladder
+        .entries()
+        .find(|(_, entry)| entry.class.as_deref() == Some("Class 6"))
+        .unwrap()
+        .1
+        .clone();
+    let venue = Combo::untimed("BL1".parse().unwrap()).with_extension(ZincComboMeta {
+        min_safety_rating: Some(400),
+        ..combo_meta("smaller", vec![combo_entry("one", entry, Some("Class 6"))])
+    });
+    let selected = h
+        .zinc
+        .state()
+        .cars_page(BOB_UCID, &make_cx(&h.world, h.now, Some(&venue)))
+        .unwrap();
+    assert_eq!((selected.page, selected.pages), (0, 1));
+    let CarsContent::Vehicles { rows, .. } = selected.content else {
+        panic!("expected class table")
+    };
+    assert_eq!(rows.len(), 1);
+    assert!(!rows[0].available, "venue safety requirement applies");
+    assert!(rows[0].requirements.contains("SR 4.00"));
+
+    // A venue without the selected class returns to its own class overview (showing tyre rules).
+    let other_venue = tyre_combo();
+    draw(&h, &mut screen, &mut pool, Some(&other_venue), &mut buttons);
+    let overview = h
+        .zinc
+        .state()
+        .cars_page(BOB_UCID, &make_cx(&h.world, h.now, Some(&other_venue)))
+        .unwrap();
+    assert_eq!((overview.page, overview.pages), (0, 1));
+    let CarsContent::Classes(classes) = overview.content else {
+        panic!("expected classes")
+    };
+    assert_eq!(classes.len(), 1);
+    assert_eq!(classes[0].total, 1);
+    click(
+        &mut h,
+        &mut screen,
+        &mut pool,
+        &buttons,
+        &format!(
+            "{} - {} of 1 available >",
+            classes[0].name, classes[0].available
+        ),
+        Some(&other_venue),
+    );
+    let tyre_page = h
+        .zinc
+        .state()
+        .cars_page(BOB_UCID, &make_cx(&h.world, h.now, Some(&other_venue)))
+        .unwrap();
+    let CarsContent::Vehicles { rows, .. } = tyre_page.content else {
+        panic!("expected vehicles")
+    };
+    assert!(rows[0].tyres.contains("Road"));
+    draw(&h, &mut screen, &mut pool, Some(&other_venue), &mut buttons);
+    click(
+        &mut h,
+        &mut screen,
+        &mut pool,
+        &buttons,
+        "Close",
+        Some(&other_venue),
+    );
+    assert!(h.zinc.state().cars_open.is_empty());
+}
+
+#[test]
+fn xp_rate_command_and_podium_scaling() {
+    let mut h = Harness::with_bob("BL1");
+
+    // Non-admin and invalid rates are ignored.
+    let _ = h.chat_cmd(BOB_UCID, "!xp rate 2");
+    assert_eq!(h.zinc.state().xp_rate, 1);
+    for invalid in ["rate 0", "rate 256", "rate two", "2"] {
+        let _ = h.chat_cmd(ConnectionId(0), &format!("!xp {invalid}"));
+        assert_eq!(h.zinc.state().xp_rate, 1);
+    }
+
+    // Set 2x before race start, then change back to 1x mid-race; race must still use 2x.
+    let _ = h.chat_cmd(ConnectionId(0), "!xp rate 2");
+    h.start_race("BL1", None);
+    let _ = h.chat_cmd(ConnectionId(0), "!xp rate 1");
+    for (index, name) in ["bob", "alice", "charlie"].into_iter().enumerate() {
+        let ucid = ConnectionId(u8::try_from(index).unwrap() + 2);
+        let plid = PlayerId(u8::try_from(index).unwrap() + 5);
+        if index != 0 {
+            let _ = h.feed(Ncn {
+                ucid,
+                uname: name.into(),
+                pname: name.into(),
+                ..Default::default()
+            });
+        }
+        let _ = h.feed(Npl {
+            ucid,
+            plid,
+            nump: 1,
+            cname: Vehicle::Uf1,
+            ..Default::default()
+        });
+        let _ = h.feed(Fin {
+            plid,
+            ..Default::default()
+        });
+        let _ = h.feed(Res {
+            plid,
+            uname: name.into(),
+            resultnum: u8::try_from(index).unwrap(),
+            confirm: RaceConfirmFlags::CONFIRMED,
+            ..Default::default()
+        });
+    }
+    h.end_to_practice("BL1");
+
+    let mut record = h.records.try_recv().expect("race recorded");
+    record.entries.sort_by_key(|e| e.finish_position);
+    assert_eq!(
+        record.entries.iter().map(|e| e.points).collect::<Vec<_>>(),
+        [8, 6, 4]
+    );
+    assert_eq!(h.driver().points, 8);
+    assert_eq!(h.zinc.state().driver(ConnectionId(3)).points, 6);
+}
+
+#[test]
+fn rotate_command_handles_next_and_specific_combo() {
+    let mut h = Harness::with_bob("BL1");
+
+    // Non-admin cannot rotate.
+    assert!(
+        chat(&h.chat_cmd(BOB_UCID, "!rotate"))
+            .iter()
+            .all(|msg| !msg.contains("Moving on"))
+    );
+    assert!(
+        chat(&h.chat_cmd(BOB_UCID, "!rotate kyoto-bananini"))
+            .iter()
+            .all(|msg| !msg.contains("not connected"))
+    );
+
+    // Plain admin !rotate asks the director to rotate immediately.
+    let effects = h.chat_cmd(ConnectionId(0), "!rotate");
+    assert!(chat(&effects)[0].contains("Moving on to the next track"));
+    assert!(
+        effects
+            .director_commands()
+            .any(|cmd| matches!(cmd, DirectorCommand::Rotate))
+    );
+
+    // Without a DB-backed rotation, !rotate <id> reports an error rather than rotating.
+    let effects = h.chat_cmd(ConnectionId(0), "!rotate kyoto-bananini");
+    assert!(chat(&effects)[0].contains("not connected to a database"));
+
+    // Once loaded, RotateLoaded(Ok) hands the combo directly to the director;
+    // Err reports the failure.
+    let cx = make_cx(&h.world, h.now, None);
+    let target = Combo::untimed("KY1".parse().unwrap()).name("Kyoto Bananini");
+    let ok = h.zinc.update(
+        Input::Msg(Msg::RotateLoaded {
+            ucid: ConnectionId(0),
+            result: Ok(("kyoto-bananini".into(), target)),
+        }),
+        &cx,
+    );
+    assert!(chat(&ok)[0].contains("Moving on to kyoto-bananini"));
+    assert!(ok.director_commands().any(
+        |cmd| matches!(cmd, DirectorCommand::Next(combo) if combo.track == "KY1".parse().unwrap())
+    ));
+
+    let err = h.zinc.update(
+        Input::Msg(Msg::RotateLoaded {
+            ucid: ConnectionId(0),
+            result: Err("unknown combo 'nope'".into()),
+        }),
+        &cx,
+    );
+    assert!(chat(&err)[0].contains("unknown combo 'nope'"));
+}
+
+#[test]
+fn loaner_grants_lowest_requirement_vehicles_when_driver_has_none() {
+    use crate::services::server::ui::cars::{CarsContent, CarsOut};
+
+    let mut h = Harness::with_bob("KY1");
+    let fxo = LadderEntry {
+        class: Some("TBO".into()),
+        ..LadderEntry::unrestricted(Vehicle::Fxo)
+    };
+    let rb4 = LadderEntry {
+        class: Some("TBO".into()),
+        ..LadderEntry::unrestricted(Vehicle::Rb4)
+    };
+    let xrt = LadderEntry {
+        class: Some("TBO".into()),
+        ..LadderEntry::unrestricted(Vehicle::Xrt)
+    };
+    h.zinc.state_mut().ladder = Ladder::from_entries([
+        (0, LadderEntry::unrestricted(Vehicle::Uf1)),
+        (120, fxo.clone()),
+        (120, rb4.clone()),
+        (160, xrt.clone()),
+    ]);
+    let combo = Combo::untimed("KY1".parse().unwrap())
+        .vehicles([Vehicle::Fxo, Vehicle::Rb4, Vehicle::Xrt])
+        .with_extension(ZincComboMeta {
+            combo_id: "tbo-only".into(),
+            author: None,
+            safety_mode: SafetyMode::Relaxed,
+            min_safety_rating: None,
+            entries: vec![
+                combo_entry("fxo", fxo, Some("TBO")),
+                combo_entry("rb4", rb4, Some("TBO")),
+                combo_entry("xrt", xrt, Some("TBO")),
+            ],
+        });
+
+    // At 0 pts, Bob has no qualifying vehicles at this venue: tied lowest (FXO, RB4) are loaners.
+    let fxo_join = h.join_req(BOB_UCID.0, Vehicle::Fxo, Some(&combo));
+    assert_spawns(&fxo_join);
+    assert!(chat(&fxo_join)[0].contains("Loaner granted"));
+
+    let rb4_join = h.join_req(BOB_UCID.0, Vehicle::Rb4, Some(&combo));
+    assert_spawns(&rb4_join);
+    assert!(chat(&rb4_join)[0].contains("Loaner granted"));
+
+    // Higher-tier XRT remains locked.
+    assert_rejects(&h.join_req(BOB_UCID.0, Vehicle::Xrt, Some(&combo)));
+
+    // Garage hints reflect loaner vs locked.
+    let fxo_hint = chat(&h.feed_with(
+        Slc {
+            ucid: BOB_UCID,
+            cname: Vehicle::Fxo,
+            ..Default::default()
+        },
+        Some(&combo),
+    ));
+    assert!(fxo_hint[0].contains("loaner"));
+    let xrt_hint = chat(&h.feed_with(
+        Slc {
+            ucid: BOB_UCID,
+            cname: Vehicle::Xrt,
+            ..Default::default()
+        },
+        Some(&combo),
+    ));
+    assert!(xrt_hint[0].contains("locked"));
+
+    // !cars marks loaners as available with "Loaner" access and counts them in the class summary.
+    let _ = h.chat_cmd(BOB_UCID, "!cars");
+    let cx = make_cx(&h.world, h.now, Some(&combo));
+    let overview = h.zinc.state().cars_page(BOB_UCID, &cx).unwrap();
+    let CarsContent::Classes(classes) = overview.content else {
+        panic!("expected class overview")
+    };
+    assert_eq!(classes[0].available, 2);
+    assert_eq!(classes[0].total, 3);
+
+    let _ = h.zinc.update(
+        Input::Msg(Msg::CarsNavigate(BOB_UCID, CarsOut::Class("TBO".into()))),
+        &cx,
+    );
+    let vehicles = h.zinc.state().cars_page(BOB_UCID, &cx).unwrap();
+    let CarsContent::Vehicles { rows, .. } = vehicles.content else {
+        panic!("expected vehicle list")
+    };
+    assert_eq!(
+        rows.iter()
+            .map(|r| (r.available, r.access.as_str()))
+            .collect::<Vec<_>>(),
+        [(true, "Loaner"), (true, "Loaner"), (false, "Locked")]
+    );
+
+    // Once Bob unlocks FXO/RB4 (120 pts), joins succeed without loaner status.
+    h.zinc.state_mut().set_connected(BOB_UCID, 120);
+    let owned_join = h.join_req(BOB_UCID.0, Vehicle::Fxo, Some(&combo));
+    assert_spawns(&owned_join);
+    assert_eq!(chat(&owned_join), Vec::<String>::new());
+}
+
+#[test]
+fn venue_announcement_includes_author_safety_and_deduplicates() {
+    let mut h = Harness::with_bob("KY1X");
+    let combo = Combo::untimed("KY1X".parse().unwrap())
+        .name("Lake Kyoto Loop")
+        .with_extension(ZincComboMeta {
+            author: Some("johnwalter1044".into()),
+            safety_mode: SafetyMode::Relaxed,
+            min_safety_rating: Some(300),
+            ..combo_meta("lake-kyoto-loop", Vec::new())
+        });
+
+    let track_changed = || {
+        Input::World(insim_extra::world::WorldEvent::TrackChanged(
+            insim_extra::world::event::TrackChanged {
+                from: None,
+                to: "KY1X".parse().unwrap(),
+            },
+        ))
+    };
+    let first = h.update(track_changed(), Some(&combo));
+    assert_eq!(
+        chat(&first),
+        [
+            "^3Venue: ^7Lake Kyoto Loop ^8by johnwalter1044 ^7- SR: ^6Relaxed^7, min SR ^33.00 (^3!cars^7)"
+        ]
+    );
+
+    // Repeating the same combo doesn't double-announce.
+    let second = h.update(track_changed(), Some(&combo));
+    assert_eq!(chat(&second), Vec::<String>::new());
+}
+
+#[test]
+fn join_request_rejected_while_director_is_setting_up() {
+    let mut h = Harness::with_bob("KY1X");
+    let stale_combo = Combo::untimed("KY1X".parse().unwrap()).vehicles([Vehicle::Uf1]);
+    let req = Npl {
+        ucid: BOB_UCID,
+        nump: 0,
+        cname: Vehicle::Xfg,
+        ..Default::default()
+    };
+
+    // In lobby while setup is still in flight (ready = false): refuse with a
+    // setup message rather than a misleading car-restriction error from the
+    // previous combo.
+    let cx_setting_up = Context::new(&h.world, h.now).with_director(RaceDirectorStatus {
+        ready: false,
+        combo: Some(&stale_combo),
+        ..Default::default()
+    });
+    let effects = h
+        .zinc
+        .update(Input::Packet(req.clone().into()), &cx_setting_up);
+    assert_rejects(&effects);
+    assert_eq!(chat(&effects), ["^3Setting up, please wait..."]);
+
+    // Garage car-selection hints stay quiet while setup is in flight so
+    // drivers don't see hints for the previous combo.
+    let slc = Slc {
+        ucid: BOB_UCID,
+        cname: Vehicle::Xfg,
+        ..Default::default()
+    };
+    let slc_effects = h.zinc.update(Input::Packet(slc.into()), &cx_setting_up);
+    assert_eq!(chat(&slc_effects), Vec::<String>::new());
+
+    // Mid-race (session active, ready = false, loading = false): normal join
+    // checks still run (not blocked by the setup guard).
+    h.start_race("KY1X", Some(&stale_combo));
+    let cx_racing = Context::new(&h.world, h.now).with_director(RaceDirectorStatus {
+        ready: false,
+        loading: false,
+        combo: Some(&stale_combo),
+        ..Default::default()
+    });
+    let race_req = Npl {
+        ucid: BOB_UCID,
+        nump: 0,
+        cname: Vehicle::Uf1,
+        ..Default::default()
+    };
+    let effects = h
+        .zinc
+        .update(Input::Packet(race_req.clone().into()), &cx_racing);
+    assert_spawns(&effects);
+
+    // Mid-race while a rotation is loading (loading = true): refuse with the
+    // setup message.
+    let cx_rotating = Context::new(&h.world, h.now).with_director(RaceDirectorStatus {
+        ready: false,
+        loading: true,
+        combo: Some(&stale_combo),
+        ..Default::default()
+    });
+    let effects = h.zinc.update(Input::Packet(race_req.into()), &cx_rotating);
+    assert_rejects(&effects);
+    assert_eq!(chat(&effects), ["^3Setting up, please wait..."]);
+}
+
+#[test]
+fn startup_players_loaded_hydrates_setups_and_enforces_tyres() {
+    let mut h = Harness::with_bob("BL1");
+    let combo = Combo::untimed("BL1".parse().unwrap())
+        .vehicles([Vehicle::Uf1])
+        .with_extension(combo_meta(
+            "bl1",
+            vec![combo_entry(
+                "uf1",
+                LadderEntry {
+                    tyres: TyreChoices(vec![TyreCompound::RoadNormal]),
+                    ..LadderEntry::unrestricted(Vehicle::Uf1)
+                },
+                None,
+            )],
+        ));
+    let npl = Npl {
+        ucid: BOB_UCID,
+        plid: BOB_PLID,
+        nump: 1,
+        cname: Vehicle::Uf1,
+        tyres: [
+            TyreCompound::R1,
+            TyreCompound::R1,
+            TyreCompound::R1,
+            TyreCompound::R1,
+        ],
+        ..Default::default()
+    };
+    let effects = h.update(Input::Msg(Msg::PlayersLoaded(Ok(vec![npl]))), Some(&combo));
+    assert!(h.zinc.state().player_setups.contains_key(&BOB_PLID));
+    assert!(
+        effects
+            .packets_sent()
+            .any(|p| matches!(p, Packet::Mst(mst) if mst.msg == "/spec bob"))
+    );
+}
+
+#[test]
+#[allow(
+    clippy::too_many_lines,
+    reason = "exercise voting eligibility, clicks, persistence and stale messages across rounds"
+)]
+fn round_votes_require_a_finish_and_record_only_the_latest_vote() {
+    use insim::insim::BtnStyleFlags;
+    use insim_extra::ui::{Screen, id_pool::ClickIdPool};
+
+    let mut h = Harness::with_bob("BL1");
+    h.start_race("BL1", None);
+    h.spawn_bob(Vehicle::Uf1);
+    let draw = |h: &Harness| {
+        let mut screen = Screen::new(BOB_UCID);
+        let mut pool = ClickIdPool::new();
+        let packets = screen.render(&mut pool, h.now, |ui| {
+            Service::view(&h.zinc, BOB_UCID, ui, &make_cx(&h.world, h.now, None))
+        });
+        (screen, pool, packets)
+    };
+    assert!(h.zinc.state().round_vote(&h.world, BOB_UCID).is_none());
+    assert!(
+        !draw(&h)
+            .2
+            .iter()
+            .any(|p| matches!(p, Packet::Btn(b) if b.bstyle.flags.contains(BtnStyleFlags::CLICK)))
+    );
+    let round = h.zinc.state().race.as_ref().unwrap().vote_round();
+    let _ = h.update(
+        Input::Msg(Msg::Vote {
+            ucid: BOB_UCID,
+            round,
+            up: true,
+        }),
+        None,
+    );
+    let _ = h.feed(Fin {
+        plid: BOB_PLID,
+        ..Default::default()
+    });
+    assert!(h.zinc.state().round_vote(&h.world, BOB_UCID).is_none());
+    let _ = h.feed(res(RaceConfirmFlags::empty()));
+    assert_eq!(
+        h.zinc.state().round_vote(&h.world, BOB_UCID),
+        Some((round, None))
+    );
+    let (mut screen, mut pool, packets) = draw(&h);
+    let choices: Vec<_> = packets
+        .iter()
+        .filter_map(|packet| match packet {
+            Packet::Btn(btn) if ["^2Enjoyed it", "^1Not for me"].contains(&btn.text.as_str()) => {
+                Some(btn)
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(choices.len(), 2);
+    assert_eq!((choices[0].w, choices[0].h), (choices[1].w, choices[1].h));
+    let plus = packets
+        .iter()
+        .find_map(|p| match p {
+            Packet::Btn(b) if b.text == "^2Enjoyed it" => Some(b.clickid),
+            _ => None,
+        })
+        .expect("finished drivers see the voting dialog");
+    for _ in 0..2 {
+        for msg in screen.handle(
+            &Btc {
+                ucid: BOB_UCID,
+                clickid: plus,
+                ..Default::default()
+            }
+            .into(),
+            &mut pool,
+        ) {
+            let _ = h.update(Input::Msg(msg), None);
+        }
+    }
+    assert_eq!(
+        h.zinc.state().round_vote(&h.world, BOB_UCID),
+        Some((round, Some(true)))
+    );
+    // A spectator cannot vote, even with a message for the current round.
+    let _ = h.feed(Ncn {
+        ucid: ConnectionId(3),
+        uname: "spectator".into(),
+        ..Default::default()
+    });
+    let _ = h.update(
+        Input::Msg(Msg::Vote {
+            ucid: ConnectionId(3),
+            round,
+            up: true,
+        }),
+        None,
+    );
+    let _ = h.update(
+        Input::Msg(Msg::Vote {
+            ucid: BOB_UCID,
+            round,
+            up: false,
+        }),
+        None,
+    );
+    assert!(
+        draw(&h)
+            .2
+            .iter()
+            .any(|p| matches!(p, Packet::Btn(b) if b.text.contains("Not for you.")))
+    );
+    // The vote survives leaving the car and disconnecting before recording.
+    let _ = h.feed(Pll {
+        plid: BOB_PLID,
+        ..Default::default()
+    });
+    assert!(h.zinc.state().round_vote(&h.world, BOB_UCID).is_some());
+    let _ = h.feed(Cnl {
+        ucid: BOB_UCID,
+        ..Default::default()
+    });
+    h.end_to_practice("BL1");
+    let recorded = h.records.try_recv().unwrap();
+    assert_eq!((recorded.upvotes, recorded.downvotes), (0, 1));
+    h.start_race("BL1", None);
+    let _ = h.feed(Ncn {
+        ucid: BOB_UCID,
+        uname: "bob".into(),
+        ..Default::default()
+    });
+    h.spawn_bob(Vehicle::Uf1);
+    let _ = h.feed(Fin {
+        plid: BOB_PLID,
+        ..Default::default()
+    });
+    let _ = h.feed(res(RaceConfirmFlags::empty()));
+    let _ = h.update(
+        Input::Msg(Msg::Vote {
+            ucid: BOB_UCID,
+            round,
+            up: true,
+        }),
+        None,
+    );
+    let (current_round, selected) = h.zinc.state().round_vote(&h.world, BOB_UCID).unwrap();
+    assert_eq!(selected, None, "previous round's clicks must be ignored");
+    let _ = h.update(
+        Input::Msg(Msg::Vote {
+            ucid: BOB_UCID,
+            round: current_round,
+            up: true,
+        }),
+        None,
+    );
+    h.end_to_practice("BL1");
+    let recorded = h.records.try_recv().unwrap();
+    assert_eq!((recorded.upvotes, recorded.downvotes), (1, 0));
+}
+
+#[test]
+fn voting_dialog_expires_or_can_be_dismissed_without_losing_votes() {
+    for dismiss in [false, true] {
+        let mut h = Harness::with_bob("BL1");
+        h.start_race("BL1", None);
+        h.spawn_bob(Vehicle::Uf1);
+        let _ = h.feed(Fin {
+            plid: BOB_PLID,
+            ..Default::default()
+        });
+        if dismiss {
+            // The result may arrive after a finisher has already spectated.
+            let _ = h.feed(Pll {
+                plid: BOB_PLID,
+                ..Default::default()
+            });
+        }
+        let _ = h.feed(res(RaceConfirmFlags::empty()));
+        let prompt = |h: &Harness| {
+            h.zinc
+                .state()
+                .vote_prompt(&make_cx(&h.world, h.now, None), BOB_UCID)
+        };
+        let (round, selected, deadline) = prompt(&h).unwrap();
+        assert_eq!(selected, None);
+        assert_eq!(deadline, h.now + Duration::from_secs(20));
+        let _ = h.update(
+            Input::Msg(Msg::Vote {
+                ucid: BOB_UCID,
+                round,
+                up: true,
+            }),
+            None,
+        );
+        if dismiss {
+            let _ = h.update(
+                Input::Msg(Msg::DismissVote {
+                    ucid: BOB_UCID,
+                    round,
+                }),
+                None,
+            );
+        } else {
+            h.now = deadline;
+        }
+        assert!(prompt(&h).is_none());
+        // Repeated result packets must not reopen or extend the prompt.
+        let _ = h.feed(res(RaceConfirmFlags::empty()));
+        assert!(prompt(&h).is_none());
+        let _ = h.update(
+            Input::Msg(Msg::Vote {
+                ucid: BOB_UCID,
+                round,
+                up: false,
+            }),
+            None,
+        );
+        h.end_to_practice("BL1");
+        assert!(prompt(&h).is_none());
+        let race = h.records.try_recv().unwrap();
+        assert_eq!((race.upvotes, race.downvotes), (1, 0));
+    }
+}

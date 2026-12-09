@@ -41,6 +41,8 @@ impl ReplayIndex {
                 } else if kind.is_file() {
                     let path = entry.path();
                     for name in filename_keys(&entry.file_name()) {
+                        // Keys are already lowercased by `filename_keys`.
+                        #[allow(clippy::case_sensitive_file_extension_comparisons)]
                         if name.ends_with(".spr") {
                             index.paths.entry(name).or_default().insert(path.clone());
                         }
@@ -270,44 +272,6 @@ pub(super) mod tests {
         assert!(index.read(&lap).is_err());
         fs::remove_file(&path)?;
         assert!(index.read(&lap).is_err());
-        Ok(())
-    }
-
-    #[test]
-    #[ignore = "requires locally extracted tmp/sprs and tmp/s2hotlaps.csv"]
-    fn audit_local_archive_headers() -> anyhow::Result<()> {
-        let index = ReplayIndex::load(Path::new("tmp/sprs"))?;
-        let mut reader = csv::Reader::from_path("tmp/s2hotlaps.csv")?;
-        let mut matched = 0;
-        let mut missing = 0;
-        let mut rejected = 0;
-        for row in reader.deserialize::<super::super::CsvHotlap>() {
-            let row = row?;
-            let filename = lfsplanet_spr::ConventionalFilename::try_from(row.spr.as_str())?;
-            let mut lap = lap();
-            lap.spr_filename = row.spr;
-            lap.lfs_username = row.user;
-            lap.track = filename.track.to_string();
-            lap.vehicle = filename.vehicle.to_string();
-            lap.lap_time_ms = row.laptime;
-            let result = index.find(&lap.spr_filename).and_then(|path| {
-                path.map(|path| {
-                    let header = SprHeader::from_path(path)?;
-                    validate_header(&header, &lap)
-                })
-                .transpose()
-            });
-            match result {
-                Ok(Some(())) => matched += 1,
-                Ok(None) => missing += 1,
-                Err(error) => {
-                    rejected += 1;
-                    eprintln!("{}: {error:#}", lap.spr_filename);
-                }
-            }
-        }
-        eprintln!("matched={matched}, missing={missing}, rejected={rejected}");
-        ensure!(matched > 0, "no matching replays");
         Ok(())
     }
 

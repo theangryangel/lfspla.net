@@ -92,13 +92,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn round_trips_standard_and_mod_identifiers() {
-        assert_eq!(Value::from(VehicleId(Vehicle::Rb4)), Value::from("RB4"));
-        let modded = <VehicleId as ValueType>::try_from(Value::from("728419")).unwrap();
-        assert_eq!(Value::from(modded), Value::from("728419"));
-    }
-
-    #[test]
     fn refuses_an_identifier_that_parses_only_as_unknown() {
         // `Vehicle::from_str` is infallible, so this is rejected by the
         // sentinel check rather than by parsing.

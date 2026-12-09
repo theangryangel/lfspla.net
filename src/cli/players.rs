@@ -40,14 +40,12 @@ pub(crate) enum PlayerRestriction {
     Uploads,
 }
 
-use crate::{cli::Args, settings::Settings};
+use crate::cli::Args;
 use anyhow::Context;
-use lfsplanet_core::db;
 
 /// Runs one player account command.
 pub(crate) async fn run(args: &Args, action: &PlayersCommand) -> anyhow::Result<()> {
-    let settings = Settings::load(&args.config)?;
-    let database = db::connect(&settings.database, 2).await?;
+    let (_, database) = super::connect(args).await?;
     let lfs_username = match action {
         PlayersCommand::Deny { lfs_username, .. }
         | PlayersCommand::Allow { lfs_username, .. }

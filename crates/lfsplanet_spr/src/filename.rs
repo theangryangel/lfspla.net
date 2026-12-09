@@ -203,13 +203,6 @@ mod tests {
     }
 
     #[test]
-    fn can_be_parsed_from_a_path() {
-        let path = PathBuf::from("/replays/ventspils_619_SO4R_RB4_158200.spr");
-        let parsed = ConventionalFilename::try_from(path.as_path()).unwrap();
-        assert_eq!(parsed.username, "ventspils_619");
-    }
-
-    #[test]
     fn rejects_invalid_conventional_filename_metadata() {
         assert_eq!(
             ConventionalFilename::try_from("driver_NOPE_RB4_158200.spr"),

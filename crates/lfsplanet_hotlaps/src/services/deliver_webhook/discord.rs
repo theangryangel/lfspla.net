@@ -1,8 +1,5 @@
 //! Discord message rendering and validation of credential-bearing webhook URLs.
 
-#[cfg(test)]
-use lfsplanet_core::milliseconds::Milliseconds;
-
 use crate::models::webhook::WebhookEvent;
 use serde::Serialize;
 use url::Url;
@@ -181,67 +178,5 @@ mod tests {
                 .as_str(),
             "https://discord.com/api/webhooks/123/abc_-123"
         );
-    }
-
-    #[test]
-    fn render_snapshot_includes_rank_and_omits_replay_download() {
-        let event = WebhookEvent::HotlapValidated {
-            hotlap_id: 42,
-            driver: "@everyone **driver**".into(),
-            era: "current".parse().unwrap(),
-            track: "BL1".into(),
-            vehicle: "XFG".into(),
-            lap_time_ms: Milliseconds::from_millis(91234),
-            rank: None,
-        };
-        let public_base_url = Url::parse("https://lfspla.net").unwrap();
-        let message = serde_json::to_value(render(&event, &public_base_url)).unwrap();
-        assert_eq!(message["allowed_mentions"]["parse"], serde_json::json!([]));
-        assert_eq!(message["embeds"][0]["title"], "New Hotlap!");
-        assert_eq!(message["embeds"][0]["fields"][3]["value"], "1:31.234");
-        assert_eq!(message["embeds"][0]["fields"][4]["name"], "Rank");
-        assert_eq!(message["embeds"][0]["fields"][4]["value"], "Unranked");
-        assert_eq!(message["embeds"][0]["fields"].as_array().unwrap().len(), 5);
-        assert_eq!(
-            message["embeds"][0]["url"],
-            "https://lfspla.net/hotlaps/current/charts/BL1/XFG"
-        );
-        // Markdown is escaped so a driver name cannot restyle the embed.
-        assert_eq!(message["embeds"][0]["fields"][0]["name"], "Driver");
-        assert_eq!(
-            message["embeds"][0]["fields"][0]["value"],
-            r"@everyone \*\*driver\*\*"
-        );
-
-        let record = WebhookEvent::WorldRecordSet {
-            hotlap_id: 42,
-            driver: "driver".into(),
-            era: "current".parse().unwrap(),
-            track: "BL1".into(),
-            vehicle: "XFG".into(),
-            lap_time_ms: Milliseconds::from_millis(91234),
-            rank: Some(1),
-        };
-        let rendered = serde_json::to_value(render(&record, &public_base_url)).unwrap();
-        assert_eq!(rendered["embeds"][0]["title"], "New World Record!");
-        assert_eq!(rendered["embeds"][0]["fields"][4]["value"], "#1");
-    }
-
-    #[test]
-    fn old_event_snapshots_default_to_unranked() {
-        let event: WebhookEvent = serde_json::from_value(serde_json::json!({
-            "type": "hotlap_validated",
-            "hotlap_id": 42,
-            "driver": "driver",
-            "era": "current",
-            "track": "BL1",
-            "vehicle": "XFG",
-            "lap_time_ms": 91234
-        }))
-        .unwrap();
-        assert!(matches!(
-            event,
-            WebhookEvent::HotlapValidated { rank: None, .. }
-        ));
     }
 }

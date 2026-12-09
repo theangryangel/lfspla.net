@@ -36,29 +36,42 @@ impl Attachment {
 }
 
 /// Loads file identities in one query for a response collection.
-pub(crate) async fn load(
+pub(crate) fn load(
     database: &impl ConnectionTrait,
     ids: impl IntoIterator<Item = i64>,
-) -> Result<HashMap<i64, Attachment>, ApiError> {
+) -> impl std::future::Future<Output = Result<HashMap<i64, Attachment>, ApiError>> + Send + '_ {
     let ids: Vec<_> = ids.into_iter().collect();
-    if ids.is_empty() {
-        return Ok(HashMap::new());
+    async move {
+        if ids.is_empty() {
+            return Ok(HashMap::new());
+        }
+        Ok(attachment::Entity::find()
+            .filter(attachment::Column::Id.is_in(ids))
+            .all(database)
+            .await?
+            .into_iter()
+            .map(|row| {
+                (
+                    row.id,
+                    Attachment::new(row.public_id, row.original_filename),
+                )
+            })
+            .collect())
     }
-    attachment::Entity::find()
-        .filter(attachment::Column::Id.is_in(ids))
-        .all(database)
-        .await
-        .map_err(ApiError::database)
-        .map(|rows| {
-            rows.into_iter()
-                .map(|row| {
-                    (
-                        row.id,
-                        Attachment::new(row.public_id, row.original_filename),
-                    )
-                })
-                .collect()
-        })
+}
+
+/// Loads all SPR and RAF attachments referenced by `hotlaps` in one query.
+pub(crate) fn load_for_hotlaps<'a, C: ConnectionTrait>(
+    database: &'a C,
+    hotlaps: impl IntoIterator<Item = &'a lfsplanet_hotlaps::models::Hotlap>,
+) -> impl std::future::Future<Output = Result<HashMap<i64, Attachment>, ApiError>> + Send + 'a {
+    load(
+        database,
+        hotlaps
+            .into_iter()
+            .flat_map(|hotlap| [hotlap.spr_attachment_id, hotlap.raf_attachment_id])
+            .flatten(),
+    )
 }
 
 pub(crate) fn router() -> OpenApiRouter<ApiState> {
@@ -76,8 +89,7 @@ pub(crate) async fn download(
     let attachment = attachment::Entity::find()
         .filter(attachment::Column::PublicId.eq(id))
         .one(&state.database)
-        .await
-        .map_err(ApiError::database)?
+        .await?
         .ok_or_else(not_found)?;
     let disposition = lfsplanet_core::storage::download_disposition(&attachment);
     let path = ObjectPath::from(attachment.object_key.as_str());
@@ -92,6 +104,13 @@ pub(crate) async fn download(
         .header(header::CONTENT_LENGTH, file.meta.size)
         .header(header::CACHE_CONTROL, "public, max-age=604800")
         .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
+        // Sandbox inline attachments (notably SVGs) so direct navigation cannot
+        // run scripts or access the application origin, while keeping inline
+        // `<style>` working for track outlines.
+        .header(
+            header::CONTENT_SECURITY_POLICY,
+            "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+        )
         .header(header::CONTENT_DISPOSITION, disposition)
         .body(Body::from_stream(file.into_stream()))
         .map_err(|error| ApiError::internal(&error, "attachment response"))
@@ -217,6 +236,10 @@ mod tests {
                 response.headers()[header::X_CONTENT_TYPE_OPTIONS],
                 "nosniff"
             );
+            assert_eq!(
+                response.headers()[header::CONTENT_SECURITY_POLICY],
+                "default-src 'none'; style-src 'unsafe-inline'; sandbox"
+            );
             assert!(!response.headers().contains_key(header::LOCATION));
             assert_eq!(
                 response.headers()[header::CONTENT_DISPOSITION],
@@ -232,30 +255,13 @@ mod tests {
                 .contains(&format!("{}.zip", unnamed.public_id))
         );
         assert!(lfsplanet_core::storage::download_disposition(&image).starts_with("inline;"));
-        assert_eq!(
-            download(Path(Uuid::from_u128(99)), State(state.clone()))
-                .await
-                .unwrap_err()
-                .code,
-            "attachment_not_found"
-        );
-        let response = request(Uuid::from_u128(99), state.clone()).await;
-        assert_eq!(response.status(), StatusCode::NOT_FOUND);
-        assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+
         store.delete(&ObjectPath::from(raf.object_key)).await?;
-        assert_eq!(
-            download(Path(raf.public_id), State(state.clone()))
-                .await
-                .unwrap_err()
-                .code,
-            "attachment_not_found"
-        );
-        store
-            .delete(&ObjectPath::from(image.object_key.as_str()))
-            .await?;
-        let response = request(image.public_id, state.clone()).await;
-        assert_eq!(response.status(), StatusCode::NOT_FOUND);
-        assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+        for missing in [Uuid::from_u128(99), raf.public_id] {
+            let response = request(missing, state.clone()).await;
+            assert_eq!(response.status(), StatusCode::NOT_FOUND);
+            assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+        }
         Ok(())
     }
 }

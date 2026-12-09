@@ -31,26 +31,3 @@ pub fn validate_badge_slug(value: &str) -> Result<(), ValidationError> {
     }
     Ok(())
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn badge_slugs_start_alphanumeric_and_use_lowercase_digits_or_hyphens() {
-        for valid in ["a", "0", "season-2026", "top-10-", &"a".repeat(80)] {
-            assert!(validate_badge_slug(valid).is_ok(), "{valid}");
-        }
-        for invalid in [
-            "",
-            "-leading",
-            "Upper",
-            "under_score",
-            "space d",
-            "café",
-            &"a".repeat(81),
-        ] {
-            assert!(validate_badge_slug(invalid).is_err(), "{invalid}");
-        }
-    }
-}

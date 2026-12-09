@@ -1,16 +1,14 @@
 <script lang="ts">
+	import BackLink from '#lib/components/app/BackLink.svelte';
 	import TrackCredits from '#lib/components/app/TrackCredits.svelte';
 	import { navigating, page } from '$app/state';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
-	import Breadcrumbs from '#lib/components/app/Breadcrumbs.svelte';
 	import SearchIcon from '@lucide/svelte/icons/search';
 	import Empty from '#lib/components/app/Empty.svelte';
 	import TrackCard from '#lib/components/app/TrackCard.svelte';
 	import Thumbnail from '#lib/components/app/Thumbnail.svelte';
-	import CornerRibbon from '#lib/components/app/CornerRibbon.svelte';
 	import PageIdentity from '#lib/components/app/PageIdentity.svelte';
-	import PageHeading from '#lib/components/app/PageHeading.svelte';
 	import PaginationControls from '#lib/components/app/PaginationControls.svelte';
 	import { setQuery } from '#lib/query.js';
 	import type { PageProps } from './$types';
@@ -33,11 +31,7 @@
 </script>
 
 <main id="main" class="w-full min-w-0 flex-1">
-	<div class="mx-auto w-full max-w-screen-2xl px-4 py-4 md:px-6 md:py-3">
-		<Breadcrumbs items={data.breadcrumbs} />
-	</div>
 	<PageIdentity label="Track location identity">
-		{#snippet overlay()}<CornerRibbon />{/snippet}
 		<div class="flex flex-col gap-4 py-2 sm:flex-row sm:items-center sm:gap-6">
 			<Thumbnail
 				src={data.location.image?.url}
@@ -45,9 +39,17 @@
 				class="w-full shrink-0 rounded-md sm:w-64 lg:w-80"
 			/>
 			<div class="min-w-0 flex-1 space-y-3">
-				<PageHeading title={data.location.name}
-					><span class="font-mono">{data.location.code}</span></PageHeading
-				>
+				<div class="space-y-2">
+					<div class="flex min-w-0 items-center gap-2">
+						<BackLink href="/tracks" label="tracks" />
+						<h1 class="racing-page-title min-w-0 break-words">
+							{data.location.name}
+						</h1>
+					</div>
+					<p class="font-mono text-sm text-muted-foreground">
+						{data.location.code}
+					</p>
+				</div>
 				{#if data.location.description}<p
 						class="whitespace-pre-line text-sm text-muted-foreground"
 					>
@@ -103,13 +105,13 @@
 					{/each}
 				</ul>
 			{:else if data.tracks.pagination.total_items > 0}
-				<Empty title="No tracks on this page"
-					><p>Choose an earlier page to see tracks.</p></Empty
-				>
+				<Empty title="No tracks on this page">
+					<p>Choose an earlier page to see tracks.</p>
+				</Empty>
 			{:else if data.search}
-				<Empty title="No matching configurations"
-					><p>No configuration matches “{data.search}”.</p></Empty
-				>
+				<Empty title="No matching configurations">
+					<p>No configuration matches “{data.search}”.</p>
+				</Empty>
 			{:else}
 				<Empty title="No configurations available" />
 			{/if}

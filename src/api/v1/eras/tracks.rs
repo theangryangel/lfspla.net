@@ -1,12 +1,11 @@
 //! Track metadata endpoints scoped to an era.
 
-use crate::api::v1::track_locations::TrackLocationSummary;
+use crate::api::v1::{parse_known_vehicle, track_locations::TrackLocationSummary};
 use crate::api::{ApiError, ApiState, ErrorResponse, ListResponse, extractors as extract};
 use axum::{
     Json,
     extract::{Query, State},
 };
-use insim_core::vehicle::Vehicle;
 use lfsplanet_core::models::{Track as TrackRecord, track::TrackOrder};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
@@ -16,7 +15,7 @@ use utoipa_axum::{router::OpenApiRouter, routes};
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub(crate) struct TrackSummary {
     code: String,
-    name: String,
+    pub(crate) name: String,
     location: TrackLocationSummary,
     reverse: bool,
     open_configuration: bool,
@@ -61,44 +60,23 @@ pub(crate) async fn list_for_era(
     State(state): State<ApiState>,
     Query(query): Query<TrackSearchQuery>,
 ) -> Result<Json<ListResponse<TrackSummary>>, ApiError> {
-    // Vehicle parsing is infallible - anything unrecognised becomes `Unknown` -
-    // reject that sentinel before filtering the catalogue.
     let vehicle = query
         .vehicle
         .as_deref()
         .filter(|code| !code.is_empty())
-        .map(|code| {
-            let vehicle = code
-                .to_ascii_uppercase()
-                .parse::<Vehicle>()
-                .expect("insim_core vehicle parsing is infallible");
-            if vehicle == Vehicle::Unknown {
-                Err(())
-            } else {
-                Ok(vehicle)
-            }
-        })
-        .transpose()
-        .map_err(|_| {
-            ApiError::new(
-                axum::http::StatusCode::BAD_REQUEST,
-                "invalid_vehicle",
-                "The vehicle code is invalid",
-            )
-        })?;
+        .map(parse_known_vehicle)
+        .transpose()?;
     let tracks = era
         .tracks_for_vehicle(vehicle.as_ref(), query.discipline)
         .in_catalogue_order()
         .all(&state.database)
-        .await
-        .map_err(ApiError::database)?;
+        .await?;
     let attachments = crate::api::v1::attachments::load(
         &state.database,
         tracks
             .iter()
             .flat_map(|track| [track.image_attachment_id, track.outline_attachment_id])
-            .flatten()
-            .collect::<Vec<_>>(),
+            .flatten(),
     )
     .await?;
     let locations = TrackLocationSummary::load(&state.database).await?;
@@ -130,9 +108,7 @@ impl TrackSummary {
             outline,
         }
     }
-}
 
-impl TrackSummary {
     pub(crate) fn from_record(
         track: TrackRecord,
         attachments: &std::collections::HashMap<i64, crate::api::v1::attachments::Attachment>,

@@ -1,5 +1,8 @@
 //! Authored community cards and their supported presentation templates.
 
+// `sea_orm::model` generates async trait methods that never await.
+#![allow(clippy::unused_async_trait_impl)]
+
 use anyhow::{Context, ensure};
 
 use lfsplanet_core::validate::bounded_text;

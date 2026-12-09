@@ -29,6 +29,9 @@ pub struct EraDefinition {
     pub id: EraSlug,
     #[validate(custom(function = "lfsplanet_core::validate::validate_non_blank"))]
     pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[validate(custom(function = "lfsplanet_core::validate::validate_non_blank"))]
+    pub description: Option<String>,
     #[serde(rename = "installation")]
     pub installation_id: InstallationId,
     #[serde(default)]
@@ -275,6 +278,7 @@ fn definition_from_rows(
     Ok(EraDefinition {
         id: model.slug,
         title: model.title,
+        description: model.description,
         installation_id: model.installation_id,
         open: model.open,
         version_requirement: model.version_requirement,
@@ -346,6 +350,7 @@ pub fn test_definitions() -> Vec<EraDefinition> {
     .map(|(id, title, version_requirement, open)| EraDefinition {
         id: id.parse().expect("valid test era slug"),
         title: title.to_owned(),
+        description: None,
         installation_id: "0.7".parse().unwrap(),
         open,
         version_requirement: version_requirement.parse().expect("valid test requirement"),
@@ -505,6 +510,12 @@ fn validate_chart_matrix(ranking: &RankingDefinition) -> anyhow::Result<()> {
 
 pub fn normalise_file(file: &mut EraDefinition) {
     file.title = file.title.trim().to_owned();
+    file.description = file
+        .description
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_owned);
     for ranking in &mut file.rankings {
         ranking.title = ranking.title.trim().to_owned();
         ranking.description = ranking.description.trim().to_owned();

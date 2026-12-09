@@ -62,20 +62,15 @@ impl Chart {
             VehicleEntity::find()
                 .filter(VehicleColumn::Id.is_in(charts.iter().map(|chart| chart.vehicle_id)))
                 .all(database),
-        )
-        .map_err(ApiError::database)?;
+        )?;
         let attachments = crate::api::v1::attachments::load(
             database,
-            vehicles
-                .iter()
-                .filter_map(|v| v.image_attachment_id)
-                .chain(
-                    tracks
-                        .iter()
-                        .flat_map(|track| [track.image_attachment_id, track.outline_attachment_id])
-                        .flatten(),
-                )
-                .collect::<Vec<_>>(),
+            vehicles.iter().filter_map(|v| v.image_attachment_id).chain(
+                tracks
+                    .iter()
+                    .flat_map(|track| [track.image_attachment_id, track.outline_attachment_id])
+                    .flatten(),
+            ),
         )
         .await?;
         let locations = TrackLocationSummary::load(database).await?;
@@ -116,5 +111,18 @@ impl Chart {
                 ))
             })
             .collect()
+    }
+
+    pub(crate) async fn load_one(
+        database: &impl ConnectionTrait,
+        era: &Era,
+        chart: &ChartModel,
+    ) -> Result<Self, ApiError> {
+        Self::load(database, era, std::slice::from_ref(chart))
+            .await?
+            .pop()
+            .ok_or_else(|| {
+                ApiError::database(sea_orm::DbErr::RecordNotFound("chart missing".into()))
+            })
     }
 }

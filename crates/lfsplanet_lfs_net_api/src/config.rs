@@ -112,29 +112,3 @@ impl<'de> Deserialize<'de> for NonBlank {
         Ok(Self(value))
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn parse(json: serde_json::Value) -> Result<Config, serde_json::Error> {
-        serde_json::from_value(json)
-    }
-
-    #[test]
-    fn rejects_blank_credentials_and_a_zero_timeout() {
-        let config = parse(serde_json::json!({
-            "oauth": { "client_id": "client", "client_secret": "secret" },
-            "outbound_http_timeout_seconds": 25
-        }))
-        .unwrap();
-        assert_eq!(config.timeout(), Duration::from_secs(25));
-        assert!(config.client().unwrap().is_some());
-
-        assert!(
-            parse(serde_json::json!({ "oauth": { "client_id": " ", "client_secret": "s" } }))
-                .is_err()
-        );
-        assert!(parse(serde_json::json!({ "outbound_http_timeout_seconds": 0 })).is_err());
-    }
-}

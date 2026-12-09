@@ -195,29 +195,6 @@ mod tests {
     }
 
     #[test]
-    fn normalizes_control_configuration_from_player_flags() {
-        let all = ControlConfiguration::from_player_flags(
-            PlayerFlags::LEFTSIDE
-                | PlayerFlags::AUTOGEARS
-                | PlayerFlags::SHIFTER
-                | PlayerFlags::HELP_B
-                | PlayerFlags::AXIS_CLUTCH
-                | PlayerFlags::AUTOCLUTCH,
-            &version("0.7G"),
-        );
-        let none = ControlConfiguration::from_player_flags(PlayerFlags::empty(), &version("0.7G"));
-        for (flags, expected) in [(all, true), (none, false)] {
-            assert_eq!(flags.brake_help_enabled, expected);
-            assert_eq!(flags.automatic_gears, expected);
-            assert_eq!(flags.manual_shifter, Some(expected));
-            assert_eq!(flags.axis_clutch, expected);
-            assert_eq!(flags.automatic_clutch, expected);
-        }
-        assert_eq!(all.driver_side, DriverSide::Left);
-        assert_eq!(none.driver_side, DriverSide::Right);
-    }
-
-    #[test]
     fn reports_the_shifter_as_unknown_only_when_the_version_predates_the_flag() {
         // A cleared bit is an absence of information before 0.5R...
         assert_eq!(

@@ -8,7 +8,12 @@ use crate::api::{
 };
 use axum::{Json, extract::State};
 use axum_response_cache::CacheLayer;
+use lfsplanet_core::models::team;
 use lfsplanet_hotlaps::models::site_stats::SiteStats;
+use lfsplanet_zinc::models::round;
+use sea_orm::{
+    ColumnTrait, ConnectionTrait, DbBackend, EntityTrait, PaginatorTrait, QueryFilter, Statement,
+};
 use serde::Serialize;
 use std::time::Duration;
 use utoipa::ToSchema;
@@ -23,6 +28,14 @@ pub(crate) struct StatsResponse {
     combinations: i64,
     /// All eras, including closed historical eras.
     eras: i64,
+    /// Active teams; disbanded teams are not counted.
+    teams: i64,
+    /// ZINC races with results.
+    zinc_races: i64,
+    /// Distinct drivers who have raced in ZINC.
+    zinc_racers: i64,
+    /// Total ZINC points distributed across all drivers.
+    zinc_points: i64,
     /// Number of validated uploads sampled, capped at 100. Includes demo laps; excludes historical imports.
     spotlight_uploads: i64,
     /// Ordered, eligible homepage cards. Unsupported selections are omitted.
@@ -54,7 +67,7 @@ pub(super) fn router() -> OpenApiRouter<ApiState> {
         // This endpoint has no parameters or personalised responses. Ignore
         // query strings so arbitrary URLs cannot grow the cache.
         CacheLayer::with_lifespan_and_keyer(
-            Duration::from_secs(60 * 60),
+            Duration::from_hours(1),
             |request: &axum::extract::Request| request.method().clone(),
         ),
     )
@@ -65,10 +78,30 @@ pub(super) fn router() -> OpenApiRouter<ApiState> {
 pub(crate) async fn get_stats(
     State(state): State<ApiState>,
 ) -> Result<Json<StatsResponse>, ApiError> {
-    let totals = SiteStats::load(&state.database)
-        .await
-        .map_err(ApiError::database)?;
+    let totals = SiteStats::load(&state.database).await?;
+    let (teams, zinc_rounds, zinc_entry_totals) = tokio::try_join!(
+        team::Entity::find()
+            .filter(team::Column::Status.eq(team::Status::Active))
+            .count(&state.database),
+        round::Entity::find().count(&state.database),
+        state.database.query_one_raw(Statement::from_string(
+            DbBackend::Postgres,
+            "SELECT COUNT(DISTINCT player_id)::BIGINT AS racers, \
+                    COALESCE(SUM(points), 0)::BIGINT AS points \
+             FROM zinc_round_entry",
+        )),
+    )?;
+    let (zinc_racers, zinc_points) = match zinc_entry_totals {
+        Some(row) => (
+            row.try_get::<i64>("", "racers")?,
+            row.try_get::<i64>("", "points")?,
+        ),
+        None => (0, 0),
+    };
     let locations = super::track_locations::TrackLocationSummary::load(&state.database).await?;
+    let attachment = |id: Option<sea_orm::prelude::Uuid>, filename: Option<String>| {
+        id.map(|id| crate::api::v1::attachments::Attachment::new(id, filename))
+    };
     let convert_combo =
         |combo: lfsplanet_hotlaps::models::site_stats::ComboSpotlight| -> Result<_, ApiError> {
             Ok(Chart::new(
@@ -83,29 +116,23 @@ pub(crate) async fn get_stats(
                     )?,
                     combo.track_reverse,
                     combo.track_open_configuration,
-                    combo.track_image_public_id.map(|id| {
-                        crate::api::v1::attachments::Attachment::new(
-                            id,
-                            combo.track_image_original_filename,
-                        )
-                    }),
-                    combo.track_outline_public_id.map(|id| {
-                        crate::api::v1::attachments::Attachment::new(
-                            id,
-                            combo.track_outline_original_filename,
-                        )
-                    }),
+                    attachment(
+                        combo.track_image_public_id,
+                        combo.track_image_original_filename,
+                    ),
+                    attachment(
+                        combo.track_outline_public_id,
+                        combo.track_outline_original_filename,
+                    ),
                 ),
                 VehicleSummary::new(
                     combo.vehicle,
                     combo.vehicle_name,
                     combo.vehicle_license,
-                    combo.vehicle_image_public_id.map(|id| {
-                        crate::api::v1::attachments::Attachment::new(
-                            id,
-                            combo.vehicle_image_original_filename,
-                        )
-                    }),
+                    attachment(
+                        combo.vehicle_image_public_id,
+                        combo.vehicle_image_original_filename,
+                    ),
                 ),
             ))
         };
@@ -137,6 +164,10 @@ pub(crate) async fn get_stats(
         drivers: totals.drivers,
         combinations: totals.combinations,
         eras: totals.eras,
+        teams: i64::try_from(teams).unwrap_or(i64::MAX),
+        zinc_races: i64::try_from(zinc_rounds).unwrap_or(i64::MAX),
+        zinc_racers,
+        zinc_points,
         spotlight_uploads: totals.spotlight_uploads,
         spotlights,
     }))

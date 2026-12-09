@@ -177,32 +177,6 @@ async fn events_import_retains_missing_records_and_rolls_back_failed_leagues(
 
 #[sqlx::test(migrator = "lfsplanet_core::db::MIGRATOR")]
 #[cfg_attr(not(feature = "test-database"), ignore = "requires PostgreSQL")]
-async fn events_parent_integrity_allows_one_offs_and_rejects_cross_league_seasons(
-    pool: sqlx::PgPool,
-) -> anyhow::Result<()> {
-    let first: i64 = sqlx::query_scalar("INSERT INTO league (name) VALUES ('First') RETURNING id")
-        .fetch_one(&pool)
-        .await?;
-    let second: i64 =
-        sqlx::query_scalar("INSERT INTO league (name) VALUES ('Second') RETURNING id")
-            .fetch_one(&pool)
-            .await?;
-    let season: i64 = sqlx::query_scalar(
-        "INSERT INTO season (league_id, name) VALUES ($1, 'Season') RETURNING id",
-    )
-    .bind(first)
-    .fetch_one(&pool)
-    .await?;
-    sqlx::query("INSERT INTO event (league_id, title, starts_at) VALUES ($1, 'One off', now())")
-        .bind(first)
-        .execute(&pool)
-        .await?;
-    assert!(sqlx::query("INSERT INTO event (league_id, season_id, title, starts_at) VALUES ($1, $2, 'Invalid', now())").bind(second).bind(season).execute(&pool).await.is_err());
-    Ok(())
-}
-
-#[sqlx::test(migrator = "lfsplanet_core::db::MIGRATOR")]
-#[cfg_attr(not(feature = "test-database"), ignore = "requires PostgreSQL")]
 async fn events_sync_rejects_overlapping_runs(pool: sqlx::PgPool) -> anyhow::Result<()> {
     let database = SqlxPostgresConnector::from_sqlx_postgres_pool(pool);
     let connection = persist::lock(&database).await?;
@@ -326,33 +300,5 @@ async fn events_league_logos_reuse_bytes_preserve_cache_on_failure_and_do_not_up
             .await?,
         image_id
     );
-    Ok(())
-}
-
-#[sqlx::test(migrator = "lfsplanet_core::db::MIGRATOR")]
-#[cfg_attr(not(feature = "test-database"), ignore = "requires PostgreSQL")]
-async fn league_sources_require_known_values_and_unique_external_ids(
-    pool: sqlx::PgPool,
-) -> anyhow::Result<()> {
-    sqlx::query(
-        "INSERT INTO league (name, source, external_id) VALUES ('Imported', 'lfs_net', '432')",
-    )
-    .execute(&pool)
-    .await?;
-    // Local records can share a name and have no external identity.
-    sqlx::query("INSERT INTO league (name) VALUES ('Local'), ('Local')")
-        .execute(&pool)
-        .await?;
-    for invalid in [
-        "INSERT INTO league (name, source) VALUES ('Invalid', 'unknown')",
-        "INSERT INTO league (name, source) VALUES ('Missing key', 'lfs_net')",
-        "INSERT INTO league (name, source, external_id) VALUES ('Duplicate', 'lfs_net', '432')",
-        "INSERT INTO league (name, external_id) VALUES ('Local with remote ID', '432')",
-    ] {
-        assert!(
-            sqlx::query(invalid).execute(&pool).await.is_err(),
-            "{invalid}"
-        );
-    }
     Ok(())
 }

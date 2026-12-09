@@ -14,6 +14,8 @@ Set these on your workstation. Keep secrets outside Git.
 | `LFSPLANET_SESSION_KEY`         | Saved 128-character hex key; generate once with `openssl rand -hex 64` |
 | `LFSPLANET_OAUTH_CLIENT_ID`     | LFS OAuth client ID                                                    |
 | `LFSPLANET_OAUTH_CLIENT_SECRET` | LFS OAuth secret                                                       |
+| `LFSPLANET_ZINC_INSIM_ADDRESS`  | Optional ZINC InSim address (`host:port`)                              |
+| `LFSPLANET_ZINC_ADMIN_PASSWORD` | Optional ZINC InSim admin password                                     |
 
 Set the public domain and redirects in `inventory.py`; defaults are in
 `group_data/all.py`. Point DNS at the host and allow ports 80 and 443.
@@ -55,13 +57,16 @@ deploys both, then runs `catalogue.py` to synchronize Vehicle Mods, seed track
 and standard vehicle artwork, badge definitions/artwork, and apply changed era files. Reprovision only for
 host or backup configuration changes.
 
-Deploy catalogue changes alone with `just deploy-catalogue`. To replace an
-existing era, review the change and set `replace_existing_eras = True` in `inventory.py`;
-reset it afterwards. If era seeding fails after syncing, retry `seed`
-manually on the host. See [catalogue seeding](../docs/catalogue.md) for input
-formats and artwork handling. Catalogue deployment also removes the previous
-per-track YAML files corresponding to bundled SVGs; the new location documents
-replace them without deleting database records or artwork.
+Run `just deploy-all` to deploy the site and catalogue first, then build and
+deploy ZINC, installing/enabling `lfsplanet-zinc.service` and restarting it.
+
+Deploy individual parts independently when needed:
+
+- `just deploy-frontend` — static frontend only (zero downtime, no service restarts).
+- `just deploy-zinc` — standalone `lfsplanet-zinc` InSim binary and `lfsplanet-zinc.service` only.
+- `just deploy-catalogue` — catalogue definitions, artwork, and Vehicle Mods only.
+
+To replace an existing era, review the change and set `replace_existing_eras = True` in `inventory.py`; reset it afterwards. If era seeding fails after syncing, retry `seed` manually on the host. See [catalogue seeding](../docs/catalogue.md) for input formats and artwork handling.
 
 Frontend releases and catalogue definitions and artwork transfer through rsync
 without deleting extra server files. Eras retain file change detection to control

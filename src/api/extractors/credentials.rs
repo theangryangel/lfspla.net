@@ -34,6 +34,19 @@ macro_rules! extractor {
                     .map_err(IntoResponse::into_response)
             }
         }
+
+        impl OptionalFromRequestParts<ApiState> for $extractor {
+            type Rejection = Response;
+
+            async fn from_request_parts(
+                parts: &mut Parts,
+                state: &ApiState,
+            ) -> Result<Option<Self>, Self::Rejection> {
+                Self::optional_extract(parts, state)
+                    .await
+                    .map_err(IntoResponse::into_response)
+            }
+        }
     };
 }
 
@@ -68,19 +81,6 @@ impl AuthenticatedPlayer {
 
 extractor!(AuthenticatedPlayer);
 
-impl OptionalFromRequestParts<ApiState> for AuthenticatedPlayer {
-    type Rejection = Response;
-
-    async fn from_request_parts(
-        parts: &mut Parts,
-        state: &ApiState,
-    ) -> Result<Option<Self>, Self::Rejection> {
-        Self::optional_extract(parts, state)
-            .await
-            .map_err(IntoResponse::into_response)
-    }
-}
-
 /// Requires browser authentication. A leaked API token cannot create more tokens.
 pub(crate) struct BrowserAuthenticatedPlayer(pub(crate) Player);
 
@@ -108,19 +108,6 @@ impl BrowserAuthenticatedPlayer {
 }
 
 extractor!(BrowserAuthenticatedPlayer);
-
-impl OptionalFromRequestParts<ApiState> for BrowserAuthenticatedPlayer {
-    type Rejection = Response;
-
-    async fn from_request_parts(
-        parts: &mut Parts,
-        state: &ApiState,
-    ) -> Result<Option<Self>, Self::Rejection> {
-        Self::optional_extract(parts, state)
-            .await
-            .map_err(IntoResponse::into_response)
-    }
-}
 
 /// The credential used to authenticate the request.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

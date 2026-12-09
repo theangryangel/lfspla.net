@@ -1,0 +1,4 @@
+kind: ZincTrack
+track: KY1
+times:
+  - set: { at: "12:00" }

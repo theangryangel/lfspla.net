@@ -46,14 +46,15 @@ pub(crate) async fn detail(
     // The lap and its owner arrive together: the hotlap entity declares the
     // relation, so this is one join rather than a second round trip.
     let viewers_hotlap = match viewer_id {
-        Some(player_id) => hotlap::Entity::find_by_id(hotlap_id)
-            .uploads()
-            .owned_by(player_id)
-            .find_also_related(player::Entity)
-            .find_also_related(EraEntity)
-            .one(&state.database)
-            .await
-            .map_err(ApiError::database)?,
+        Some(player_id) => {
+            hotlap::Entity::find_by_id(hotlap_id)
+                .uploads()
+                .owned_by(player_id)
+                .find_also_related(player::Entity)
+                .find_also_related(EraEntity)
+                .one(&state.database)
+                .await?
+        }
         None => None,
     };
     let owner = viewers_hotlap.is_some();
@@ -64,9 +65,8 @@ pub(crate) async fn detail(
             .find_also_related(player::Entity)
             .find_also_related(EraEntity)
             .one(&state.database)
-            .await
-            .map_err(ApiError::database)?
-            .ok_or_else(hotlap_not_found)?,
+            .await?
+            .ok_or_else(|| ApiError::not_found("hotlap_not_found", "Hotlap"))?,
     };
     // `Restrict` on the relation means a lap cannot outlive its player, so an
     // absent owner here is a broken row rather than an ordinary 404.
@@ -82,30 +82,21 @@ pub(crate) async fn detail(
         )))
     })?;
 
-    let attachments = crate::api::v1::attachments::load(
-        &state.database,
-        [hotlap.spr_attachment_id, hotlap.raf_attachment_id]
-            .into_iter()
-            .flatten(),
-    )
-    .await?;
-    Ok(Json(response(hotlap, player, &era, owner, &attachments)))
-}
-
-fn hotlap_not_found() -> ApiError {
-    ApiError::not_found("hotlap_not_found", "Hotlap")
+    let attachments =
+        crate::api::v1::attachments::load_for_hotlaps(&state.database, [&hotlap]).await?;
+    Ok(Json(response(&hotlap, player, &era, owner, &attachments)))
 }
 
 fn response(
-    hotlap: HotlapModel,
+    hotlap: &HotlapModel,
     player: lfsplanet_core::models::Player,
     era: &Era,
     owner: bool,
     attachments: &std::collections::HashMap<i64, crate::api::v1::attachments::Attachment>,
 ) -> Hotlap {
-    let response = Hotlap::new(&hotlap, era, player.into(), attachments);
+    let response = Hotlap::new(hotlap, era, player.into(), attachments);
     if owner {
-        response.with_submission(&hotlap)
+        response.with_submission(hotlap)
     } else {
         response
     }
@@ -118,6 +109,7 @@ mod tests {
     use lfsplanet_hotlaps::models::hotlap::{HotlapState, SteeringInput};
 
     #[test]
+    #[allow(clippy::too_many_lines)]
     fn private_submission_metadata_is_only_serialized_for_the_owner() {
         let zero = Milliseconds::from_millis(0);
         let hotlap = HotlapModel {
@@ -159,7 +151,7 @@ mod tests {
             deny_uploads: false,
             country_code: None,
             flag_code: None,
-            profile_links: Default::default(),
+            profile_links: lfsplanet_core::models::player::ProfileLinks::default(),
             created_at: time::OffsetDateTime::UNIX_EPOCH,
             last_authenticated_at: None,
             lfsworld_id: None,
@@ -168,6 +160,7 @@ mod tests {
             id: 1,
             slug: "2007-12-21".parse().unwrap(),
             title: "Historical".to_owned(),
+            description: None,
             installation_id: "0.7".parse().unwrap(),
             version_requirement: ">=0.5Y,<0.8".parse().unwrap(),
             open: false,
@@ -188,22 +181,12 @@ mod tests {
                 ),
             ),
         ]);
-        let public = serde_json::to_value(response(
-            hotlap.clone(),
-            player.clone(),
-            &era,
-            false,
-            &attachments,
-        ))
-        .unwrap();
-        let owner = serde_json::to_value(response(
-            hotlap.clone(),
-            player.clone(),
-            &era,
-            true,
-            &attachments,
-        ))
-        .unwrap();
+        let public =
+            serde_json::to_value(response(&hotlap, player.clone(), &era, false, &attachments))
+                .unwrap();
+        let owner =
+            serde_json::to_value(response(&hotlap, player.clone(), &era, true, &attachments))
+                .unwrap();
         assert!(public.get("submission").is_none());
         for private in [
             "raw_vehicle_name",

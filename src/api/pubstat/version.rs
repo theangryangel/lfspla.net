@@ -1,58 +1,8 @@
-//! Application-local database operations extending the protocol version.
+//! Shared Pubstat row loading and wire-format conversion.
 use super::error::Error;
-use crate::api::extractors::pubstat::{ChartQuery, HlQuery, WrQuery};
 use lfsplanet_hotlaps::models::{Era, hotlap::pubstat};
-use lfsplanet_pubstat_types::track::TrackPubstatExt;
-use lfsplanet_pubstat_types::{Lap, Version, ch::Chart, hl::Hotlaps, wr::WorldRecords};
+use lfsplanet_pubstat_types::{Lap, track::TrackPubstatExt};
 use sea_orm::DatabaseConnection;
-
-pub(super) trait PubstatVersionExt {
-    async fn hl(
-        self,
-        database: &DatabaseConnection,
-        era: &Era,
-        query: HlQuery,
-    ) -> Result<Hotlaps, Error>;
-    async fn ch(
-        self,
-        database: &DatabaseConnection,
-        era: &Era,
-        query: ChartQuery,
-    ) -> Result<Chart, Error>;
-    async fn wr(
-        self,
-        database: &DatabaseConnection,
-        era: &Era,
-        query: WrQuery,
-    ) -> Result<WorldRecords, Error>;
-}
-
-impl PubstatVersionExt for Version {
-    async fn hl(
-        self,
-        database: &DatabaseConnection,
-        era: &Era,
-        query: HlQuery,
-    ) -> Result<Hotlaps, Error> {
-        super::hl::get(self, database, era, query).await
-    }
-    async fn ch(
-        self,
-        database: &DatabaseConnection,
-        era: &Era,
-        query: ChartQuery,
-    ) -> Result<Chart, Error> {
-        super::ch::get(self, database, era, query).await
-    }
-    async fn wr(
-        self,
-        database: &DatabaseConnection,
-        era: &Era,
-        query: WrQuery,
-    ) -> Result<WorldRecords, Error> {
-        super::wr::get(self, database, era, query).await
-    }
-}
 
 pub(super) async fn load(
     database: &DatabaseConnection,

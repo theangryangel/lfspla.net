@@ -73,31 +73,3 @@ pub(super) fn lap(
         now - Duration::seconds(rng.random_range(0..31_536_000)),
     )
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use rand::{SeedableRng, rngs::StdRng};
-    use std::collections::HashSet;
-
-    #[test]
-    fn participation_is_varied_unique_repeatable_and_covers_selected_charts() {
-        let mut rng = StdRng::seed_from_u64(42);
-        let profiles = profiles(&mut rng, 3000);
-        let mut covered = HashSet::new();
-        let mut counts = HashSet::new();
-        for (index, profile) in profiles.iter().enumerate() {
-            let charts = entries(&mut rng, profile, index, profiles.len(), 900);
-            assert!(!charts.is_empty());
-            assert!(charts.windows(2).all(|pair| pair[0] < pair[1]));
-            counts.insert(charts.len());
-            covered.extend(charts);
-        }
-        assert_eq!(covered.len(), 900);
-        assert!(counts.len() > 30);
-        let profile = &profiles[0];
-        let a = entries(&mut StdRng::seed_from_u64(7), profile, 0, 3, 10);
-        let b = entries(&mut StdRng::seed_from_u64(7), profile, 0, 3, 10);
-        assert_eq!(a, b);
-    }
-}

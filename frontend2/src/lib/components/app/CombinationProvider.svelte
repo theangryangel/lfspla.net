@@ -7,6 +7,8 @@
 	import TrackPicker from '#lib/components/app/TrackPicker.svelte';
 	import VehiclePicker from '#lib/components/app/VehiclePicker.svelte';
 	import Thumbnail from '#lib/components/app/Thumbnail.svelte';
+	import ChartFinder from '#lib/components/app/ChartFinder.svelte';
+	import { setChartFinder } from '#lib/picker.js';
 	import { setCombinationPicker, type PickerRequest } from '#lib/picker.js';
 	import type {
 		HotLapDiscipline,
@@ -37,6 +39,8 @@
 		| { kind: 'vehicle'; of: VehicleSummary };
 
 	let dialogContent = $state<HTMLDivElement | null>(null);
+	let finder = $state<ChartFinder | null>(null);
+	setChartFinder({ open: (request) => finder?.open(request) });
 	let visible = $state(false);
 	let discipline = $state<HotLapDiscipline | undefined>();
 	// The grid in view. Neither half is the natural first step - people arrive
@@ -99,8 +103,16 @@
 
 	setCombinationPicker({ open });
 
+	function reset() {
+		showing = null;
+		holding = null;
+		stepped = false;
+		moved = false;
+	}
+
 	function choose(trackCode: string, vehicleCode: string) {
 		visible = false;
+		reset();
 		onSelect(trackCode, vehicleCode);
 	}
 
@@ -141,16 +153,6 @@
 		opener.focus({ preventScroll: true });
 		opener = null;
 	}
-
-	// The next opener says what is being changed, so a closed dialog holds no
-	// opinion left over from the last one.
-	$effect(() => {
-		if (visible) return;
-		showing = null;
-		holding = null;
-		stepped = false;
-		moved = false;
-	});
 </script>
 
 {#snippet heldControl()}
@@ -170,8 +172,9 @@
 			/>
 			<span
 				class="flex-1 truncate text-left font-medium sm:max-w-40 sm:flex-none"
-				>{holding.of.name}</span
 			>
+				{holding.of.name}
+			</span>
 			<button
 				type="button"
 				title={outcome}
@@ -187,7 +190,12 @@
 
 {@render children()}
 
-<Dialog.Root bind:open={visible}>
+<Dialog.Root
+	bind:open={visible}
+	onOpenChange={(open) => {
+		if (!open) reset();
+	}}
+>
 	<Dialog.Content
 		bind:ref={dialogContent}
 		tabindex={-1}
@@ -211,9 +219,9 @@
 					<MapPinIcon class="size-6 shrink-0 text-muted-foreground" />
 					<span class="min-w-0">
 						<span class="block font-semibold">Start with a track</span>
-						<span class="block text-sm text-muted-foreground"
-							>Then one of the vehicles it pairs with.</span
-						>
+						<span class="block text-sm text-muted-foreground">
+							Then one of the vehicles it pairs with.
+						</span>
 					</span>
 				</button>
 				<button
@@ -224,9 +232,9 @@
 					<CarIcon class="size-6 shrink-0 text-muted-foreground" />
 					<span class="min-w-0">
 						<span class="block font-semibold">Start with a vehicle</span>
-						<span class="block text-sm text-muted-foreground"
-							>Then one of the tracks that offer it.</span
-						>
+						<span class="block text-sm text-muted-foreground">
+							Then one of the tracks that offer it.
+						</span>
 					</span>
 				</button>
 			</div>
@@ -255,3 +263,5 @@
 		{/if}
 	</Dialog.Content>
 </Dialog.Root>
+
+<ChartFinder bind:this={finder} {era} onSelect={choose} />

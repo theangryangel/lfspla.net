@@ -47,6 +47,16 @@ pub(crate) fn router() -> OpenApiRouter<ApiState> {
         .routes(routes!(logout))
 }
 
+fn oauth_provider(state: &ApiState) -> Result<&lfsplanet_lfs_net_api::OAuthProvider, ApiError> {
+    state.oauth.as_ref().ok_or_else(|| {
+        ApiError::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "oauth_not_configured",
+            "LFS authentication is not configured",
+        )
+    })
+}
+
 /// Redirects the browser to LFS authorization.
 async fn start(
     State(state): State<ApiState>,
@@ -58,13 +68,7 @@ async fn start(
         return Ok(Redirect::to(&return_to).into_response());
     }
 
-    let provider = state.oauth.as_ref().ok_or_else(|| {
-        ApiError::new(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "oauth_not_configured",
-            "LFS authentication is not configured",
-        )
-    })?;
+    let provider = oauth_provider(&state)?;
     let (authorization_url, csrf_state) = provider.authorize_url();
 
     session
@@ -98,13 +102,7 @@ async fn callback(
         ));
     }
 
-    let provider = state.oauth.as_ref().ok_or_else(|| {
-        ApiError::new(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "oauth_not_configured",
-            "LFS authentication is not configured",
-        )
-    })?;
+    let provider = oauth_provider(&state)?;
     let account = provider
         .authenticate(&query.code)
         .await

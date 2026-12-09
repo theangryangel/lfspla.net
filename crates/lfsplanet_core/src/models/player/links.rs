@@ -13,8 +13,6 @@ pub struct ProfileLinks {
     #[schema(required)]
     pub youtube_channel: Option<String>,
     #[schema(required)]
-    pub youtube_video_id: Option<String>,
-    #[schema(required)]
     pub website_url: Option<String>,
 }
 
@@ -23,7 +21,6 @@ impl ProfileLinks {
         for field in [
             &mut self.twitch_channel,
             &mut self.youtube_channel,
-            &mut self.youtube_video_id,
             &mut self.website_url,
         ] {
             *field = field
@@ -40,14 +37,6 @@ impl ProfileLinks {
                 return Err("Enter a Twitch channel name using letters, numbers, or underscores");
             }
             channel.make_ascii_lowercase();
-        }
-        if let Some(video) = &self.youtube_video_id
-            && (video.len() != 11
-                || !video
-                    .bytes()
-                    .all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-'))
-        {
-            return Err("Enter a valid YouTube video link");
         }
         for (value, youtube) in [
             (&mut self.youtube_channel, true),
@@ -130,14 +119,6 @@ mod tests {
         assert!(
             ProfileLinks {
                 twitch_channel: Some("driver?parent=evil.test".into()),
-                ..Default::default()
-            }
-            .validate()
-            .is_err()
-        );
-        assert!(
-            ProfileLinks {
-                youtube_video_id: Some("../bad".into()),
                 ..Default::default()
             }
             .validate()

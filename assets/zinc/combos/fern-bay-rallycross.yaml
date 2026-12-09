@@ -1,0 +1,5 @@
+kind: ZincCombo
+track: fe5
+length: { laps: 3 }
+start: random
+vehicles: [uf1b, a4c485, uf1, 1dff72, f7be47, 9e7fba, rb43]

@@ -76,9 +76,16 @@ pub(super) async fn persist(
     desired: &EraDefinition,
 ) -> anyhow::Result<()> {
     let version_requirement = desired.version_requirement.clone();
+    let description = desired
+        .description
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_owned);
     let era = if let Some(existing) = existing {
         let mut active = existing.into_active_model();
         active.title = Set(desired.title.trim().to_owned());
+        active.description = Set(description);
         active.installation_id = Set(desired.installation_id.clone());
         active.version_requirement = Set(version_requirement);
         active.open = Set(desired.open);
@@ -88,6 +95,7 @@ pub(super) async fn persist(
             id: NotSet,
             slug: Set(desired.id.clone()),
             title: Set(desired.title.trim().to_owned()),
+            description: Set(description),
             installation_id: Set(desired.installation_id.clone()),
             version_requirement: Set(version_requirement),
             open: Set(desired.open),
@@ -234,6 +242,47 @@ pub(super) async fn affected_hotlaps<C: ConnectionTrait>(
             })
         })
         .collect()
+}
+
+/// Check ranking references before committing an era, even if it has no players.
+pub(super) async fn validate_ranking_references(
+    transaction: &DatabaseTransaction,
+) -> anyhow::Result<()> {
+    use crate::models::ranking::{self, RankingBadgeDefinition};
+    for ranking in ranking::Entity::find().all(transaction).await? {
+        let Some(value) = ranking.badge else { continue };
+        let badge: RankingBadgeDefinition = serde_json::from_value(value)?;
+        for variant_id in ["standard", "gold", "silver", "bronze"] {
+            ensure!(
+                lfsplanet_core::models::badge::variant::Entity::find_by_id((
+                    badge.id.clone(),
+                    variant_id.to_owned()
+                ))
+                .one(transaction)
+                .await?
+                .is_some(),
+                "ranking {} references missing badge variant {}/{}",
+                ranking.slug,
+                badge.id,
+                variant_id
+            );
+        }
+        if let Some(completion) = badge.completion {
+            ensure!(
+                lfsplanet_core::models::badge::variant::Entity::find_by_id((
+                    completion.id.clone(),
+                    "standard".to_owned()
+                ))
+                .one(transaction)
+                .await?
+                .is_some(),
+                "ranking {} references missing completion badge {}",
+                ranking.slug,
+                completion.id
+            );
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]

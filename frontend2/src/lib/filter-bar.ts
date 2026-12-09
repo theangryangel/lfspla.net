@@ -7,6 +7,8 @@ export type FilterDefinition = {
   key: string;
   label: string;
   placeholder?: string;
+  /** Adding enables the filter; removing its chip disables it. */
+  boolean?: boolean;
   options?: FilterOption[];
   loadOptions?: (query: string, signal: AbortSignal) => Promise<FilterOption[]>;
   range?: {

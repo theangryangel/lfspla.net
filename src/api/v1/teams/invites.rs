@@ -147,10 +147,7 @@ pub(crate) async fn preview_team_invite(
     State(state): State<ApiState>,
 ) -> Result<Json<TeamInvitePreview>, ApiError> {
     let team = invite::Model::preview(&state.database, &token).await?;
-    let count = team
-        .member_count(&state.database)
-        .await
-        .map_err(ApiError::database)?;
+    let count = team.member_count(&state.database).await?;
     Ok(Json(TeamInvitePreview {
         team: TeamSummary::new(team, count),
     }))
@@ -173,9 +170,6 @@ pub(crate) async fn accept_team_invite(
         team_id = team.id,
         "team invitation accepted"
     );
-    let count = team
-        .member_count(&state.database)
-        .await
-        .map_err(ApiError::database)?;
+    let count = team.member_count(&state.database).await?;
     Ok(Json(TeamSummary::new(team, count)))
 }

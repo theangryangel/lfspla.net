@@ -17,6 +17,7 @@ export namespace ListResponseEraSummary {
      * An era and the rankings it offers.
      */
     export interface Item {
+      description?: (string | null) | undefined;
       id: LfsplanetApi.EraSlug;
       open: boolean;
       rankings: LfsplanetApi.RankingSummary[];

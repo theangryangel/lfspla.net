@@ -1,7 +1,7 @@
-import { getContext, setContext, tick } from "svelte";
+import { createContext, tick } from "svelte";
 
 export type HelpTopic = "teams" | "hotlaps";
-const KEY = Symbol("lfsplanet.help");
+const [getHelp, setHelpContext] = createContext<Help>();
 
 class Help {
   open = $state(false);
@@ -23,9 +23,9 @@ class Help {
 }
 
 export function setHelp() {
-  return setContext(KEY, new Help());
+  return setHelpContext(new Help());
 }
 
 export function useHelp() {
-  return getContext<Help>(KEY);
+  return getHelp();
 }

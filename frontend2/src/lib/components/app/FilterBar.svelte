@@ -33,11 +33,14 @@
 	let errorMessage = $state('');
 	let addButton = $state<HTMLButtonElement | null>(null);
 	const active = (definition: FilterDefinition) =>
-		definition.range
-			? Boolean(
-					filters[`min_${definition.key}`] || filters[`max_${definition.key}`],
-				)
-			: Boolean(filters[definition.key]);
+		definition.boolean
+			? filters[definition.key] === 'true'
+			: definition.range
+				? Boolean(
+						filters[`min_${definition.key}`] ||
+						filters[`max_${definition.key}`],
+					)
+				: Boolean(filters[definition.key]);
 	// URL parameters retain insertion order across edits, reloads and back/forward.
 	// Both bounds of a range belong to the same filter; an unsaved editor goes last.
 	const shown = $derived.by(() => {
@@ -66,7 +69,7 @@
 			const min = filters[`min_${definition.key}`];
 			const max = filters[`max_${definition.key}`];
 			if (min && max)
-				return `${number(min)}–${number(max)} ${definition.range.unit}`;
+				return `${number(min)} to ${number(max)} ${definition.range.unit}`;
 			if (min) return `≥ ${number(min)} ${definition.range.unit}`;
 			if (max) return `≤ ${number(max)} ${definition.range.unit}`;
 			return 'Any';
@@ -90,11 +93,16 @@
 			return false;
 		}
 	}
-	async function addFilter(key: string) {
+	async function addFilter(definition: FilterDefinition) {
 		addOpen = false;
 		await tick();
 		errorMessage = '';
-		editor = key;
+		if (definition.boolean) {
+			await apply({ [definition.key]: 'true' });
+			addButton?.focus();
+		} else {
+			editor = definition.key;
+		}
 	}
 	async function choose(definition: FilterDefinition, value: string) {
 		if (await apply({ [definition.key]: value })) editor = null;
@@ -148,36 +156,13 @@
 		aria-label={label}
 	>
 		{#each shown as definition (definition.key)}
-			<Popover.Root
-				open={editor === definition.key}
-				onOpenChange={(open) => {
-					editor = open ? definition.key : null;
-					errorMessage = '';
-				}}
-			>
+			{#if definition.boolean}
 				<div
 					class="inline-flex max-w-full items-center rounded-sm border border-input bg-background"
 				>
-					<Popover.Trigger>
-						{#snippet child({ props })}
-							<Button
-								{...props}
-								variant="ghost"
-								class="h-8 min-w-0 gap-1.5 rounded-r-none border-0 px-2 font-normal"
-								aria-label={`Edit ${definition.label} filter`}
-								title={`Current value: ${summary(definition)}`}
-							>
-								<span class="truncate text-muted-foreground"
-									>{definition.label}:</span
-								>
-								<span class="truncate font-medium">{summary(definition)}</span>
-								<ChevronDownIcon
-									class="size-3 shrink-0 text-muted-foreground"
-									aria-hidden="true"
-								/>
-							</Button>
-						{/snippet}
-					</Popover.Trigger>
+					<span class="truncate px-2 text-sm font-medium">
+						{definition.label}
+					</span>
 					<Button
 						type="button"
 						variant="ghost"
@@ -185,118 +170,170 @@
 						aria-label={`Remove ${definition.label} filter`}
 						disabled={loading}
 						onclick={() => remove(definition)}
-						><XIcon class="size-3" aria-hidden="true" /></Button
 					>
+						<XIcon class="size-3" aria-hidden="true" />
+					</Button>
 				</div>
-				<Popover.Content
-					align="start"
-					class={[
-						'w-72 max-w-[calc(100vw-2rem)] rounded-sm',
-						definition.loadOptions || definition.options ? 'gap-0 p-0' : 'p-3',
-					]}
-					aria-label={`${definition.label} filter`}
-					onCloseAutoFocus={(event) => {
-						if (!active(definition)) {
-							event.preventDefault();
-							addButton?.focus();
-						}
+			{:else}
+				<Popover.Root
+					open={editor === definition.key}
+					onOpenChange={(open) => {
+						editor = open ? definition.key : null;
+						errorMessage = '';
 					}}
 				>
-					{#if definition.loadOptions}
-						<FilterAutocomplete
-							label={definition.label}
-							value={filters[definition.key] ?? ''}
-							placeholder={definition.placeholder}
+					<div
+						class="inline-flex max-w-full items-center rounded-sm border border-input bg-background"
+					>
+						<Popover.Trigger>
+							{#snippet child({ props })}
+								<Button
+									{...props}
+									variant="ghost"
+									class="h-8 min-w-0 gap-1.5 rounded-r-none border-0 px-2 font-normal"
+									aria-label={`Edit ${definition.label} filter`}
+									title={`Current value: ${summary(definition)}`}
+								>
+									<span class="truncate text-muted-foreground">
+										{definition.label}:
+									</span>
+									<span class="truncate font-medium">
+										{summary(definition)}
+									</span>
+									<ChevronDownIcon
+										class="size-3 shrink-0 text-muted-foreground"
+										aria-hidden="true"
+									/>
+								</Button>
+							{/snippet}
+						</Popover.Trigger>
+						<Button
+							type="button"
+							variant="ghost"
+							class="h-8 w-7 shrink-0 rounded-l-none border-0 px-0 text-muted-foreground"
+							aria-label={`Remove ${definition.label} filter`}
 							disabled={loading}
-							loadOptions={definition.loadOptions}
-							onSelect={(value) => choose(definition, value)}
-						/>
-					{:else if definition.options}
-						<h3 class="px-2.5 pt-3 pb-1 font-medium">{definition.label}</h3>
-						<Command.Root class="p-0">
-							<Command.Input
-								aria-label={`Search ${definition.label} values`}
-								placeholder={`Search ${definition.label.toLowerCase()}...`}
-							/>
-							<Command.List class="p-1">
-								<Command.Empty>No matching values.</Command.Empty>
-								{#each [{ value: '', label: 'Any' }, ...definition.options] as option (option.value)}
-									<Command.Item
-										value={option.value || '__any__'}
-										keywords={[option.label]}
-										data-checked={filters[definition.key] === option.value
-											? 'true'
-											: undefined}
-										disabled={loading}
-										onSelect={() => choose(definition, option.value)}
-										>{option.label}</Command.Item
-									>
-								{/each}
-							</Command.List>
-						</Command.Root>
-					{:else if definition.range}
-						<form
-							onsubmit={(event) => submitRange(event, definition)}
-							class="space-y-3"
+							onclick={() => remove(definition)}
 						>
-							<FilterRange
-								name={definition.key}
-								label={`${definition.label} (${definition.range.unit})`}
-								ceiling={definition.range.slider.ceiling}
-								step={definition.range.slider.step}
-								minimum={filters[`min_${definition.key}`]}
-								maximum={filters[`max_${definition.key}`]}
-								onCommit={(min, max) => {
-									void applyRange(definition, min, max);
-								}}
-							/>
-							<p class="text-sm text-muted-foreground">
-								The + end leaves the maximum open.
-							</p>
-							<Button
-								type="button"
-								variant="outline"
-								class="w-full"
-								onclick={() => (editor = null)}>Done</Button
-							>
-						</form>
-					{:else}
-						<form
-							class="space-y-3"
-							onsubmit={async (event) => {
+							<XIcon class="size-3" aria-hidden="true" />
+						</Button>
+					</div>
+					<Popover.Content
+						align="start"
+						class={[
+							'w-72 max-w-[calc(100vw-2rem)] rounded-sm',
+							definition.loadOptions || definition.options
+								? 'gap-0 p-0'
+								: 'p-3',
+						]}
+						aria-label={`${definition.label} filter`}
+						onCloseAutoFocus={(event) => {
+							if (!active(definition)) {
 								event.preventDefault();
-								const form = new FormData(
-									event.currentTarget as HTMLFormElement,
-								);
-								await choose(
-									definition,
-									String(form.get(definition.key) ?? '').trim(),
-								);
-							}}
-						>
-							<h3 class="font-medium">{definition.label}</h3>
-							<Input
-								name={definition.key}
-								value={filters[definition.key]}
-								aria-label={definition.label}
-								placeholder={definition.placeholder ?? definition.label}
+								addButton?.focus();
+							}
+						}}
+					>
+						{#if definition.loadOptions}
+							<FilterAutocomplete
+								label={definition.label}
+								value={filters[definition.key] ?? ''}
+								placeholder={definition.placeholder}
+								disabled={loading}
+								loadOptions={definition.loadOptions}
+								onSelect={(value) => choose(definition, value)}
 							/>
-							<Button type="submit" class="w-full" disabled={loading}
-								>Apply filter</Button
+						{:else if definition.options}
+							<h3 class="px-2.5 pt-3 pb-1 font-medium">{definition.label}</h3>
+							<Command.Root class="p-0">
+								<Command.Input
+									aria-label={`Search ${definition.label} values`}
+									placeholder={`Search ${definition.label.toLowerCase()}...`}
+								/>
+								<Command.List class="p-1">
+									<Command.Empty>No matching values.</Command.Empty>
+									{#each [{ value: '', label: 'Any' }, ...definition.options] as option (option.value)}
+										<Command.Item
+											value={option.value || '__any__'}
+											keywords={[option.label]}
+											data-checked={filters[definition.key] === option.value
+												? 'true'
+												: undefined}
+											disabled={loading}
+											onSelect={() => choose(definition, option.value)}
+										>
+											{option.label}
+										</Command.Item>
+									{/each}
+								</Command.List>
+							</Command.Root>
+						{:else if definition.range}
+							<form
+								onsubmit={(event) => submitRange(event, definition)}
+								class="space-y-3"
 							>
-						</form>
-					{/if}
-					{#if errorMessage}<p
-							role="alert"
-							class={[
-								'text-sm text-destructive',
-								(definition.loadOptions || definition.options) && 'px-2.5 pb-3',
-							]}
-						>
-							{errorMessage}
-						</p>{/if}
-				</Popover.Content>
-			</Popover.Root>
+								<FilterRange
+									name={definition.key}
+									label={`${definition.label} (${definition.range.unit})`}
+									ceiling={definition.range.slider.ceiling}
+									step={definition.range.slider.step}
+									minimum={filters[`min_${definition.key}`]}
+									maximum={filters[`max_${definition.key}`]}
+									onCommit={(min, max) => {
+										void applyRange(definition, min, max);
+									}}
+								/>
+								<p class="text-sm text-muted-foreground">
+									The + end leaves the maximum open.
+								</p>
+								<Button
+									type="button"
+									variant="outline"
+									class="w-full"
+									onclick={() => (editor = null)}
+								>
+									Done
+								</Button>
+							</form>
+						{:else}
+							<form
+								class="space-y-3"
+								onsubmit={async (event) => {
+									event.preventDefault();
+									const form = new FormData(
+										event.currentTarget as HTMLFormElement,
+									);
+									await choose(
+										definition,
+										String(form.get(definition.key) ?? '').trim(),
+									);
+								}}
+							>
+								<h3 class="font-medium">{definition.label}</h3>
+								<Input
+									name={definition.key}
+									value={filters[definition.key]}
+									aria-label={definition.label}
+									placeholder={definition.placeholder ?? definition.label}
+								/>
+								<Button type="submit" class="w-full" disabled={loading}>
+									Apply filter
+								</Button>
+							</form>
+						{/if}
+						{#if errorMessage}<p
+								role="alert"
+								class={[
+									'text-sm text-destructive',
+									(definition.loadOptions || definition.options) &&
+										'px-2.5 pb-3',
+								]}
+							>
+								{errorMessage}
+							</p>{/if}
+					</Popover.Content>
+				</Popover.Root>
+			{/if}
 		{/each}
 		<Popover.Root bind:open={addOpen}>
 			<Popover.Trigger>
@@ -307,8 +344,9 @@
 						variant="outline"
 						class="border-dashed"
 						disabled={available.length === 0 || loading}
-						><PlusIcon class="size-4" aria-hidden="true" />Add filter</Button
 					>
+						<PlusIcon class="size-4" aria-hidden="true" />Add filter
+					</Button>
 				{/snippet}
 			</Popover.Trigger>
 			<Popover.Content
@@ -329,9 +367,10 @@
 						{#each available as definition (definition.key)}<Command.Item
 								value={definition.key}
 								keywords={[definition.label]}
-								onSelect={() => addFilter(definition.key)}
-								>{definition.label}</Command.Item
-							>{/each}
+								onSelect={() => addFilter(definition)}
+							>
+								{definition.label}
+							</Command.Item>{/each}
 					</Command.List>
 				</Command.Root>
 			</Popover.Content>
@@ -353,8 +392,10 @@
 							),
 						),
 					);
-				}}>Clear filters</Button
-			>{/if}
+				}}
+			>
+				Clear filters
+			</Button>{/if}
 	</div>
 	{#if sort}
 		<div class="w-1/2 min-w-0 sm:w-auto sm:shrink-0">

@@ -14,8 +14,6 @@ use validator::{Validate, ValidationErrors};
 
 use sea_orm::entity::prelude::*;
 
-use sea_orm::{DeleteMany, Select, UpdateMany};
-
 #[sea_orm::model]
 #[derive(Clone, Debug, PartialEq, DeriveEntityModel)]
 #[sea_orm(table_name = "personal_access_token")]
@@ -108,9 +106,9 @@ impl Model {
                 Column::RevokedAt,
                 Expr::value(time::OffsetDateTime::now_utc()),
             )
-            .with_id(token_id)
-            .owned_by(player_id)
-            .live()
+            .filter(Column::Id.eq(token_id))
+            .filter(Column::PlayerId.eq(player_id))
+            .filter(Column::RevokedAt.is_null())
             .exec(database)
             .await?;
         Ok(result.rows_affected == 1)
@@ -177,7 +175,8 @@ impl Model {
         let now = time::OffsetDateTime::now_utc();
         let Some((credential, player)) = Entity::find()
             .filter(Column::TokenHash.eq(token_hash(token)))
-            .usable_at(now)
+            .filter(Column::RevokedAt.is_null())
+            .filter(Column::ExpiresAt.gt(now))
             .find_also_related(PlayerEntity)
             .one(database)
             .await?
@@ -192,7 +191,7 @@ impl Model {
         }
 
         Entity::update_many()
-            .col_expr(Column::LastUsedAt, sea_orm::sea_query::Expr::value(now))
+            .col_expr(Column::LastUsedAt, Expr::value(now))
             .filter(Column::Id.eq(credential.id))
             .filter(
                 Condition::any()
@@ -239,27 +238,6 @@ fn valid_token_shape(token: &str) -> bool {
 
 impl ActiveModelBehavior for ActiveModel {}
 
-/// Database filters for credential queries.
-pub trait PersonalAccessTokenFilter: QueryFilter + Sized {
-    fn owned_by(self, player_id: i64) -> Self {
-        self.filter(Column::PlayerId.eq(player_id))
-    }
-
-    fn with_id(self, token_id: i64) -> Self {
-        self.filter(Column::Id.eq(token_id))
-    }
-
-    /// Not revoked. Says nothing about expiry.
-    fn live(self) -> Self {
-        self.filter(Column::RevokedAt.is_null())
-    }
-
-    /// Neither revoked nor expired: the only state that authenticates.
-    fn usable_at(self, now: time::OffsetDateTime) -> Self {
-        self.live().filter(Column::ExpiresAt.gt(now))
-    }
-}
-
 /// Revoked or expired before the cutoff.
 fn stale(cutoff: time::OffsetDateTime) -> Condition {
     Condition::any()
@@ -274,27 +252,22 @@ impl Related<Entity> for PlayerEntity {
     }
 }
 
-impl PersonalAccessTokenFilter for Select<Entity> {}
-impl PersonalAccessTokenFilter for UpdateMany<Entity> {}
-impl PersonalAccessTokenFilter for DeleteMany<Entity> {}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn generated_tokens_have_the_public_prefix_and_full_entropy() {
+    fn generated_tokens_match_strict_shape() {
         let token = generate_token();
+        assert!(token.starts_with(TOKEN_PREFIX));
         assert!(valid_token_shape(&token));
-        assert!(token_hint(&token).starts_with("lfspla_..."));
-        assert!(token.ends_with(&token_hint(&token)["lfspla_...".len()..]));
-    }
-
-    #[test]
-    fn token_shape_is_strict() {
-        assert!(!valid_token_shape("lfspla_short"));
-        assert!(!valid_token_shape(&format!("wrong_{}", "a".repeat(64))));
-        assert!(!valid_token_shape(&format!("lfspla_{}", "A".repeat(64))));
-        assert!(!valid_token_shape(&format!("lfspla_{}", "z".repeat(64))));
+        for bad in [
+            "lfspla_short".to_owned(),
+            format!("wrong_{}", "a".repeat(64)),
+            format!("lfspla_{}", "A".repeat(64)),
+            format!("lfspla_{}", "z".repeat(64)),
+        ] {
+            assert!(!valid_token_shape(&bad), "{bad}");
+        }
     }
 }

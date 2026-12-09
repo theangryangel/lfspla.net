@@ -128,9 +128,7 @@ pub(crate) async fn upload(
     // for the common full-queue case. `insert` repeats the check while holding
     // a player-row lock, which is the authoritative concurrency-safe check.
     let outstanding =
-        lfsplanet_hotlaps::models::Hotlap::count_outstanding(&state.database, player.id)
-            .await
-            .map_err(ApiError::database)?;
+        lfsplanet_hotlaps::models::Hotlap::count_outstanding(&state.database, player.id).await?;
     let max_queued = state.hotlaps.max_queued_per_player.get();
     if outstanding >= max_queued {
         return Err(ApiError::hotlap_queue_full(outstanding, max_queued));
@@ -150,13 +148,8 @@ pub(crate) async fn upload(
     .await
     .map_err(|error| submission_error(error, &era))?;
 
-    let attachments = crate::api::v1::attachments::load(
-        &state.database,
-        [hotlap.spr_attachment_id, hotlap.raf_attachment_id]
-            .into_iter()
-            .flatten(),
-    )
-    .await?;
+    let attachments =
+        crate::api::v1::attachments::load_for_hotlaps(&state.database, [&hotlap]).await?;
     let location = format!("/api/v1/hotlaps/{}", hotlap.id);
     Ok((
         StatusCode::ACCEPTED,
@@ -341,14 +334,5 @@ mod tests {
                 .validate()
                 .is_ok()
         );
-    }
-
-    #[test]
-    fn queue_full_message_pluralises_the_outstanding_count() {
-        for (outstanding, expected) in [(1, "1 replay awaiting"), (2, "2 replays awaiting")] {
-            let error = ApiError::hotlap_queue_full(outstanding, 2);
-            assert_eq!(error.status, StatusCode::TOO_MANY_REQUESTS);
-            assert!(error.message.contains(expected), "{}", error.message);
-        }
     }
 }

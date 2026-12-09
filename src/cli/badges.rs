@@ -1,5 +1,5 @@
 //! Operator-managed lifetime badge grants.
-use crate::{cli::Args, settings::Settings};
+use crate::cli::Args;
 use anyhow::Context;
 use clap::Subcommand;
 use lfsplanet_core::{
@@ -27,8 +27,7 @@ pub(crate) enum BadgesCommand {
 }
 
 pub(crate) async fn run(args: &Args, action: &BadgesCommand) -> anyhow::Result<()> {
-    let settings = Settings::load(&args.config)?;
-    let database = db::connect(&settings.database, 2).await?;
+    let (_, database) = super::connect(args).await?;
     let username = match action {
         BadgesCommand::Grant { lfs_username, .. }
         | BadgesCommand::Revoke { lfs_username, .. }
@@ -46,8 +45,8 @@ pub(crate) async fn run(args: &Args, action: &BadgesCommand) -> anyhow::Result<(
             description,
             ..
         } => {
-            lfsplanet_hotlaps::services::catalogue::badges::validate_slug(badge)?;
-            lfsplanet_hotlaps::services::catalogue::badges::validate_slug(variant)?;
+            lfsplanet_core::catalogue::badges::validate_slug(badge)?;
+            lfsplanet_core::catalogue::badges::validate_slug(variant)?;
             if let Some(description) = description {
                 lfsplanet_core::validate::bounded_text(description, "award description", 1000)?;
             }

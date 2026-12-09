@@ -1,0 +1,4 @@
+kind: ZincTrack
+track: SO4
+times:
+  - set: { at: "17:00" }

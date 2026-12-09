@@ -23,14 +23,17 @@
 	let { data }: PageProps = $props();
 	const session = useSession();
 	let webhooks = $derived(data.webhooks);
-	let format = $state<WebhookResponse['format'] | ''>('');
-	let eventKind = $state<WebhookResponse['event_kind'] | ''>('');
-	$effect(() => {
-		if (!format) format = data.options?.formats[0]?.value ?? '';
-		if (!eventKind) eventKind = data.options?.events[0]?.value ?? '';
-	});
+	let format = $derived<WebhookResponse['format'] | ''>(
+		data.options?.formats[0]?.value ?? '',
+	);
+	let eventKind = $derived<WebhookResponse['event_kind'] | ''>(
+		data.options?.events[0]?.value ?? '',
+	);
 	const selectedFormat = $derived(
 		data.options?.formats.find((option) => option.value === format),
+	);
+	const selectedEvent = $derived(
+		data.options?.events.find((option) => option.value === eventKind),
 	);
 	let name = $state('');
 	let url = $state('');
@@ -179,8 +182,7 @@
 							class="w-full"
 							disabled={pending}
 						>
-							{data.options?.events.find((option) => option.value === eventKind)
-								?.label ?? 'Choose an event'}
+							{selectedEvent?.label ?? 'Choose an event'}
 						</Select.Trigger>
 						<Select.Content>
 							{#each data.options?.events ?? [] as option (option.value)}
@@ -188,10 +190,9 @@
 							{/each}
 						</Select.Content>
 					</Select.Root>
-					{#if data.options?.events.find((option) => option.value === eventKind)?.description}
+					{#if selectedEvent?.description}
 						<p class="text-sm text-muted-foreground">
-							{data.options?.events.find((option) => option.value === eventKind)
-								?.description}
+							{selectedEvent.description}
 						</p>
 					{/if}
 				</div>

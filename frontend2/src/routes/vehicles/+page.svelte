@@ -3,8 +3,6 @@
 	import Empty from '#lib/components/app/Empty.svelte';
 	import VehicleExplorerCard from '#lib/components/app/VehicleExplorerCard.svelte';
 	import VehicleFilterBar from '#lib/components/app/VehicleFilterBar.svelte';
-	import PageIdentity from '#lib/components/app/PageIdentity.svelte';
-	import PageHeading from '#lib/components/app/PageHeading.svelte';
 	import PaginationControls from '#lib/components/app/PaginationControls.svelte';
 	import { filterKeys } from '#lib/vehicle-explorer.js';
 	import type { PageProps } from './$types';
@@ -17,14 +15,10 @@
 </script>
 
 <main id="main" class="w-full min-w-0 flex-1">
-	<PageIdentity label="Vehicle directory identity">
-		<div class="py-2">
-			<PageHeading title="Vehicles"
-				>Explore standard vehicles and vehicle mods.</PageHeading
-			>
-		</div>
-	</PageIdentity>
 	<div class="racing-data mx-auto w-full max-w-screen-2xl space-y-4 p-4 md:p-6">
+		<div class="flex flex-wrap items-center justify-between gap-3">
+			<h1 class="racing-page-title">Vehicles</h1>
+		</div>
 		<VehicleFilterBar filters={data.filters} {loading} />
 		<section
 			id="vehicle-results"
@@ -42,15 +36,13 @@
 						</li>{/each}
 				</ul>
 			{:else if data.vehicles.pagination.total_items > 0}
-				<Empty title="No vehicles on this page"
-					><p>Choose an earlier page to see vehicles.</p></Empty
-				>
+				<Empty title="No vehicles on this page">
+					<p>Choose an earlier page to see vehicles.</p>
+				</Empty>
 			{:else if hasFilters}
-				<Empty title="No matching vehicles"
-					><p>
-						Try widening a specification range or removing a filter.
-					</p></Empty
-				>
+				<Empty title="No matching vehicles">
+					<p>Try widening a specification range or removing a filter.</p>
+				</Empty>
 			{:else}<Empty title="No vehicles available" />{/if}
 		</section>
 		<PaginationControls

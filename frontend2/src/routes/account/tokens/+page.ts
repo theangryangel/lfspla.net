@@ -4,12 +4,9 @@ import type { PageLoad } from "./$types";
 
 export const load: PageLoad = async ({ fetch, parent }) => {
   const api = createApi(fetch);
-  const { me, breadcrumbs } = await parent();
+  const { me } = await parent();
   return {
-    breadcrumbs: [
-      ...breadcrumbs,
-      { label: "Personal access tokens", href: "/account/tokens" },
-    ],
+    title: "Personal access tokens",
     tokens: me.authenticated
       ? await api.personalAccessTokens
           .listPersonalAccessTokens()

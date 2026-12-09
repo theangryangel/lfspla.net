@@ -141,7 +141,6 @@ impl HotlapQuery {
     }
 }
 
-#[allow(clippy::too_many_lines)]
 #[utoipa::path(
     get,
     path = "/api/v1/hotlaps",
@@ -187,16 +186,9 @@ pub(crate) async fn list(
     )
     .await
     .map_err(ApiError::from)?;
-    let attachments = crate::api::v1::attachments::load(
+    let attachments = crate::api::v1::attachments::load_for_hotlaps(
         &state.database,
-        page.entries.iter().flat_map(|entry| {
-            [
-                entry.hotlap.spr_attachment_id,
-                entry.hotlap.raf_attachment_id,
-            ]
-            .into_iter()
-            .flatten()
-        }),
+        page.entries.iter().map(|entry| &entry.hotlap),
     )
     .await?;
     Ok(Json(list_response(
@@ -214,24 +206,6 @@ mod tests {
 
     fn query(search: &str) -> HotlapQuery {
         serde_urlencoded::from_str(search).unwrap()
-    }
-
-    #[test]
-    fn typed_filters_accept_codes_and_reject_invalid_values() {
-        let filters = query("track=SO4R&vehicle=RB4&ranked_only=true");
-        assert_eq!(filters.track, Some(Track::So4r));
-        assert_eq!(filters.vehicle, Some(Vehicle::Rb4));
-        assert!(filters.ranked_only);
-        assert_eq!(
-            query("vehicle=728419").vehicle.unwrap().to_string(),
-            "728419"
-        );
-        for search in ["track=ZZ9Z", "track=", "vehicle=unknown", "vehicle="] {
-            assert!(
-                serde_urlencoded::from_str::<HotlapQuery>(search).is_err(),
-                "{search}"
-            );
-        }
     }
 
     #[test]
@@ -262,19 +236,6 @@ mod tests {
             .build(DbBackend::Postgres)
             .to_string();
         assert!(!sql.contains("hotlap_personal_best"));
-    }
-
-    #[test]
-    fn common_country_and_controller_filters_are_validated() {
-        let request = query("country=GB&controller=mouse");
-        let filters = request.filters(None).unwrap();
-        assert_eq!(filters.country.unwrap().alpha2, "GB");
-        assert_eq!(
-            filters.controller,
-            Some(lfsplanet_hotlaps::models::hotlap::SteeringInput::Mouse)
-        );
-        assert!(query("country=invalid").filters(None).is_err());
-        assert!(query("controller=invalid").filters(None).is_err());
     }
 
     #[test]

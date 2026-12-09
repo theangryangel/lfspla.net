@@ -38,18 +38,18 @@
 			? [
 					[
 						'Power',
-						specs.power_kw != null ? `${number(specs.power_kw)} kW` : '—',
+						specs.power_kw != null ? `${number(specs.power_kw)} kW` : '-',
 					],
 					[
 						'Torque',
-						specs.torque_nm != null ? `${number(specs.torque_nm)} Nm` : '—',
+						specs.torque_nm != null ? `${number(specs.torque_nm)} Nm` : '-',
 					],
-					['Mass', specs.mass_kg != null ? `${number(specs.mass_kg)} kg` : '—'],
+					['Mass', specs.mass_kg != null ? `${number(specs.mass_kg)} kg` : '-'],
 					[
 						'Power / weight',
 						specs.power_weight_w_kg != null
 							? `${number(specs.power_weight_w_kg)} W/kg`
-							: '—',
+							: '-',
 					],
 				]
 			: []),
@@ -66,8 +66,9 @@
 				{#if mod}<a
 						class="hover:underline"
 						href="https://www.lfs.net/files/vehmods/{vehicle.code}"
-						>{vehicle.name}</a
-					>{:else}{vehicle.name}{/if}
+					>
+						{vehicle.name}
+					</a>{:else}{vehicle.name}{/if}
 			</h2>
 			<p class="mt-2 text-muted-foreground">
 				<span class="font-mono">{vehicle.code}</span>
@@ -77,8 +78,10 @@
 						href={vehicle.author_player_id != null
 							? `/drivers/${encodeURIComponent(vehicle.author)}`
 							: `/vehicles?author=${encodeURIComponent(vehicle.author)}`}
-						class="hover:underline">{vehicle.author}</a
+						class="hover:underline"
 					>
+						{vehicle.author}
+					</a>
 				</p>{/if}
 		</div>
 		<div class="flex flex-wrap gap-1.5">

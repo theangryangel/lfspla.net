@@ -134,17 +134,17 @@
 		class="max-h-[85dvh] overflow-y-auto sm:max-w-lg"
 		showCloseButton={!pending}
 	>
-		<Dialog.Header
-			><Dialog.Title>Invite members</Dialog.Title><Dialog.Description
-				>Share a private link. Players sign in and confirm before joining.</Dialog.Description
-			></Dialog.Header
-		>
+		<Dialog.Header>
+			<Dialog.Title>Invite members</Dialog.Title><Dialog.Description>
+				Share a private link. Players sign in and confirm before joining.
+			</Dialog.Description>
+		</Dialog.Header>
 		{#if error}<p role="alert" class="text-sm text-destructive">{error}</p>{/if}
 		{#if link}
 			<div class="space-y-2 rounded-lg border p-3">
-				<label for="team-invite-link" class="text-sm font-medium"
-					>Your invite link</label
-				>
+				<label for="team-invite-link" class="text-sm font-medium">
+					Your invite link
+				</label>
 				<div class="flex items-center gap-2">
 					<Input
 						id="team-invite-link"
@@ -162,8 +162,10 @@
 					onclick={() => {
 						link = '';
 						createdId = null;
-					}}>Create another link</Button
+					}}
 				>
+					Create another link
+				</Button>
 			</div>
 		{:else}
 			<form onsubmit={create} class="space-y-4">
@@ -173,8 +175,9 @@
 				>
 					<div class="grid gap-4 sm:grid-cols-2">
 						<div class="space-y-2">
-							<span class="text-sm font-medium">Expires after</span
-							><ChoiceSelect
+							<span class="text-sm font-medium">
+								Expires after
+							</span><ChoiceSelect
 								label="Invite expiry"
 								value={days}
 								options={[
@@ -187,9 +190,9 @@
 							/>
 						</div>
 						<div class="space-y-2">
-							<label for="team-invite-uses" class="text-sm font-medium"
-								>Maximum joins</label
-							><Input
+							<label for="team-invite-uses" class="text-sm font-medium">
+								Maximum joins
+							</label><Input
 								id="team-invite-uses"
 								type="number"
 								min={1}
@@ -202,8 +205,9 @@
 					<Button
 						type="submit"
 						disabled={pending || loading || loadedTeam !== teamId}
-						>{pending ? 'Creating...' : 'Create invite link'}</Button
 					>
+						{pending ? 'Creating...' : 'Create invite link'}
+					</Button>
 				</fieldset>
 			</form>
 		{/if}
@@ -215,27 +219,28 @@
 			{#if loading}<p role="status" class="text-sm text-muted-foreground">
 					Loading invite links...
 				</p>
-			{:else if loadedTeam !== teamId}<Button variant="outline" onclick={load}
-					>Retry</Button
-				>
+			{:else if loadedTeam !== teamId}<Button variant="outline" onclick={load}>
+					Retry
+				</Button>
 			{:else if invites.length}<ul class="max-h-64 divide-y overflow-y-auto">
 					{#each invites as invite (invite.id)}
 						<li class="flex items-center justify-between gap-3 py-3">
 							<div class="min-w-0 space-y-1 text-sm">
 								<div class="flex flex-wrap items-center gap-2">
-									<span>Created <DateTime value={invite.created_at} /></span
-									><Badge variant="outline"
-										>{invite.revoked_at
+									<span>
+										Created <DateTime value={invite.created_at} />
+									</span><Badge variant="outline">
+										{invite.revoked_at
 											? 'Revoked'
 											: active(invite)
 												? 'Active'
-												: 'Expired or used'}</Badge
-									>
+												: 'Expired or used'}
+									</Badge>
 								</div>
 								<p class="text-muted-foreground">
 									{invite.uses}
 									{invite.max_uses == null
-										? 'joins · Unlimited uses'
+										? 'joins, unlimited uses'
 										: `of ${invite.max_uses} joins`}
 								</p>
 								{#if invite.expires_at}<p class="text-muted-foreground">
@@ -246,8 +251,10 @@
 									variant="outline"
 									size="sm"
 									disabled={pending}
-									onclick={() => revoke(invite)}>Revoke</Button
-								>{/if}
+									onclick={() => revoke(invite)}
+								>
+									Revoke
+								</Button>{/if}
 						</li>
 					{/each}
 				</ul>{:else}<p class="text-sm text-muted-foreground">

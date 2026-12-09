@@ -10,8 +10,24 @@ tracks_source = "../assets/tracks"
 vehicles_source = "../assets/vehicles"
 community_source = "../assets/community"
 badges_source = "../assets/badges"
+zinc_source = "../assets/zinc"
 max_spr_upload_bytes = "2 MiB"
 webhook_workers = 3
+zinc_restart_after_seconds = 60
+zinc_join_url = "lfs://join=lfspla.net%20ZINC"
+zinc_motd = {
+    "title": "ZINC Is Not CTRA",
+    "lines": [
+        "A tribute to clean community racing.",
+        "^3ZINC is in testing. Expect bugs, rule changes, and possible^7",
+        "^3points or Safety Rating resets while we tune things.^7",
+        "Clean finishes earn points (+1, plus +3/+2/+1 podium bonuses with 2+ starters).",
+        "Earn points and Safety Rating to unlock faster cars and classes.",
+        "Type ^3!help^7 for commands.",
+        "Thanks for testing with us!",
+    ],
+    "button": "LET'S RACE",
+}
 
 # Frontend releases live in content-addressed directories under
 # `frontend_dir/releases`, with `frontend_dir/current` symlinked to the live one.

@@ -41,14 +41,14 @@ async fn manual_grants_survive_rebuilds_and_revoke_does_not_remove_automatic_awa
 ) -> anyhow::Result<()> {
     use sea_orm::{SqlxPostgresConnector, TransactionTrait};
     let database = SqlxPostgresConnector::from_sqlx_postgres_pool(pool.clone());
-    crate::services::catalogue::fixtures::tracks(&database).await?;
-    crate::services::catalogue::fixtures::vehicles(&database).await?;
+    lfsplanet_core::catalogue::fixtures::tracks(&database).await?;
+    lfsplanet_core::catalogue::fixtures::vehicles(&database).await?;
     let desired = crate::models::era::definition::test_definitions().remove(0);
-    let source = crate::services::catalogue::load::SourceDefinition {
+    let source = crate::services::catalogue::EraSource {
         source: "fixture.yaml".into(),
-        definition: crate::services::catalogue::CatalogueDefinition::Era(desired.clone()),
+        definition: desired.clone(),
     };
-    crate::services::catalogue::seed(&database, &[source], None, false, |_| Ok(())).await?;
+    crate::services::catalogue::seed(&database, &[source], false, |_| Ok(())).await?;
     let era = crate::models::Era::find_by_slug(&database, &desired.id)
         .await?
         .unwrap();
@@ -113,17 +113,17 @@ async fn automatic_badges_keep_ranking_completion_podium_and_newbie_eligibility(
     use sea_orm::TransactionTrait;
 
     let database = sea_orm::SqlxPostgresConnector::from_sqlx_postgres_pool(pool.clone());
-    crate::services::catalogue::fixtures::tracks(&database).await?;
-    crate::services::catalogue::fixtures::vehicles(&database).await?;
+    lfsplanet_core::catalogue::fixtures::tracks(&database).await?;
+    lfsplanet_core::catalogue::fixtures::vehicles(&database).await?;
     let mut desired = crate::models::era::definition::test_definitions().remove(0);
     desired.rankings[0].badge = Some(serde_json::from_value(serde_json::json!({
         "id": "mhr", "qualification": {"type":"ranked", "limit":3}, "completion":{"id":"gabor"}
     }))?);
-    let source = crate::services::catalogue::load::SourceDefinition {
+    let source = crate::services::catalogue::EraSource {
         source: "fixture.yaml".into(),
-        definition: crate::services::catalogue::CatalogueDefinition::Era(desired.clone()),
+        definition: desired.clone(),
     };
-    crate::services::catalogue::seed(&database, &[source], None, false, |_| Ok(())).await?;
+    crate::services::catalogue::seed(&database, &[source], false, |_| Ok(())).await?;
     let era = crate::models::Era::find_by_slug(&database, &desired.id)
         .await?
         .unwrap();

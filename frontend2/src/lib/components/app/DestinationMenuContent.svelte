@@ -36,21 +36,16 @@
 					/>
 					<div class="absolute inset-0 -z-10 bg-black/70"></div>
 					<div class="max-w-lg">
-						<span
-							class="inline-flex border border-brand-yellow/40 bg-black/30 px-2 py-0.5 text-xs font-medium text-brand-yellow"
-							>Coming soon</span
-						>
-						<h3 class="racing-section-title mt-2 text-white">
-							LFSpla.net ZINC
-						</h3>
+						<h3 class="racing-section-title text-white">LFSpla.net ZINC</h3>
 						<p class="mt-2 text-sm text-white/75">
 							Pick-up racing with persistent progression. Earn points, unlock
-							cars and build your racing record.
+							vehicles and build your racing record.
 						</p>
 						<span
 							class="mt-3 inline-block text-sm font-semibold text-brand-yellow underline-offset-4 group-hover:underline"
-							>Discover ZINC</span
 						>
+							Discover ZINC
+						</span>
 					</div>
 				</a>
 				<a
@@ -66,8 +61,9 @@
 					</p>
 					<span
 						class="mt-3 inline-block text-sm font-semibold text-brand-yellow underline-offset-4 group-hover:underline"
-						>Browse events</span
 					>
+						Browse events
+					</span>
 				</a>
 				<a
 					href="https://www.lfs.net/online/activity"
@@ -81,8 +77,9 @@
 					</p>
 					<span
 						class="mt-3 inline-block text-sm font-semibold text-brand-yellow underline-offset-4 group-hover:underline"
-						>View on LFS.net</span
 					>
+						View on LFS.net
+					</span>
 				</a>
 			</div>
 		{:else}

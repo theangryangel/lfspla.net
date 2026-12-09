@@ -9,7 +9,7 @@ use axum::{
     extract::{Query, State},
     http::StatusCode,
 };
-use insim_core::{track::Track, vehicle::Vehicle};
+use insim_core::track::Track;
 use lfsplanet_core::models::player::{Entity as PlayerEntity, PlayerFilter};
 use lfsplanet_hotlaps::models::player::PlayerComparison;
 use lfsplanet_hotlaps::models::player::PlayerHotlapComparison;
@@ -87,17 +87,7 @@ pub(crate) async fn compare(
     let vehicle = query
         .vehicle
         .filter(|value| !value.trim().is_empty())
-        .map(|value| {
-            let vehicle = value
-                .to_ascii_uppercase()
-                .parse::<Vehicle>()
-                .expect("insim_core vehicle parsing is infallible");
-            if vehicle == Vehicle::Unknown {
-                Err(())
-            } else {
-                Ok(vehicle)
-            }
-        })
+        .map(|value| crate::api::v1::parse_known_vehicle(&value))
         .transpose()
         .map_err(|_| invalid_comparison_filter())?;
     let era_id = query.era.trim();
@@ -117,12 +107,7 @@ pub(crate) async fn compare(
                 .inner_join(vehicle_model::Entity)
                 .filter(vehicle_model::Column::Available.eq(true));
         }
-        if charts
-            .one(&state.database)
-            .await
-            .map_err(ApiError::database)?
-            .is_none()
-        {
+        if charts.one(&state.database).await?.is_none() {
             return Err(invalid_comparison_filter());
         }
     }
@@ -133,8 +118,7 @@ pub(crate) async fn compare(
         PlayerEntity::find()
             .with_username(&query.right)
             .one(&state.database),
-    )
-    .map_err(ApiError::database)?;
+    )?;
     let left = left.ok_or_else(|| ApiError::not_found("player_not_found", "Player"))?;
     let right = right.ok_or_else(|| ApiError::not_found("player_not_found", "Player"))?;
 
@@ -146,8 +130,7 @@ pub(crate) async fn compare(
             track.as_deref(),
             vehicle.as_deref(),
         )
-        .await
-        .map_err(ApiError::database)?;
+        .await?;
 
     Ok(Json(PlayerComparisonResponse::from(comparison)))
 }
@@ -158,11 +141,11 @@ impl From<PlayerComparison> for PlayerComparisonResponse {
         let right: PlayerSummary = comparison.right.player.into();
         Self {
             left: ComparedPlayerResponse {
-                results: response::chart_result_responses(comparison.left.results, left.clone()),
+                results: response::chart_result_responses(comparison.left.results, &left),
                 player: left,
             },
             right: ComparedPlayerResponse {
-                results: response::chart_result_responses(comparison.right.results, right.clone()),
+                results: response::chart_result_responses(comparison.right.results, &right),
                 player: right,
             },
         }
@@ -206,8 +189,8 @@ mod tests {
         pool: sqlx::PgPool,
     ) -> anyhow::Result<()> {
         let database = sea_orm::SqlxPostgresConnector::from_sqlx_postgres_pool(pool.clone());
-        lfsplanet_hotlaps::services::catalogue::fixtures::tracks(&database).await?;
-        lfsplanet_hotlaps::services::catalogue::fixtures::vehicles(&database).await?;
+        lfsplanet_core::catalogue::fixtures::tracks(&database).await?;
+        lfsplanet_core::catalogue::fixtures::vehicles(&database).await?;
         sqlx::raw_sql(lfsplanet_hotlaps::test_support::FIXTURE_SQL)
             .execute(&pool)
             .await?;

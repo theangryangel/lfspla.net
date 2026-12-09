@@ -1,0 +1,4 @@
+kind: ZincCombo
+track: lake-kyoto-loop
+length: { laps: 3 }
+classes: [Beginner, Entry]

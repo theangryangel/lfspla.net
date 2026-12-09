@@ -66,8 +66,10 @@
 				size="xs"
 				class="h-5 px-1 text-sm text-muted-foreground"
 				aria-label={`Reset ${label} range`}
-				onclick={reset}>Reset</Button
-			>{/if}
+				onclick={reset}
+			>
+				Reset
+			</Button>{/if}
 	</div>
 	<div class="px-2">
 		<Slider.Root
@@ -123,7 +125,7 @@
 			placeholder="Min"
 			class="min-w-0"
 		/>
-		<span class="text-sm text-muted-foreground" aria-hidden="true">–</span>
+		<span class="text-sm text-muted-foreground" aria-hidden="true">to</span>
 		<Input
 			type="number"
 			min="0"

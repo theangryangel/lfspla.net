@@ -32,3 +32,28 @@ lfs_net:
     client_id: {{ oauth_client_id | tojson }}
     client_secret: {{ oauth_client_secret | tojson }}
 {% endif %}
+{% if zinc_insim_address or zinc_join_url %}
+
+zinc:
+{% if zinc_insim_address %}
+  insim_address: {{ zinc_insim_address | tojson }}
+{% endif %}
+{% if zinc_admin_password %}
+  admin_password: {{ zinc_admin_password | tojson }}
+{% endif %}
+  restart_after_seconds: {{ zinc_restart_after_seconds | tojson }}
+{% if zinc_join_url %}
+  join_url: {{ zinc_join_url | tojson }}
+{% endif %}
+{% if zinc_motd %}
+  motd:
+    title: {{ zinc_motd.title | tojson }}
+    lines:
+{% for line in zinc_motd.lines %}
+      - {{ line | tojson }}
+{% endfor %}
+{% if zinc_motd.button %}
+    button: {{ zinc_motd.button | tojson }}
+{% endif %}
+{% endif %}
+{% endif %}

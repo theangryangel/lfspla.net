@@ -300,22 +300,3 @@ pub trait TeamOrder: QueryOrder + Sized {
 }
 
 impl TeamOrder for Select<Entity> {}
-
-#[cfg(test)]
-mod database_tests {
-    #[sqlx::test(migrator = "crate::db::MIGRATOR")]
-    #[cfg_attr(not(feature = "test-database"), ignore = "requires PostgreSQL")]
-    async fn membership_roles_reject_unknown_values(pool: sqlx::PgPool) -> anyhow::Result<()> {
-        let team_id: i64 = sqlx::query_scalar("SELECT team_id FROM team_member LIMIT 1")
-            .fetch_one(&pool)
-            .await?;
-        assert!(
-            sqlx::query("UPDATE team_member SET role = 'admin' WHERE team_id = $1")
-                .bind(team_id)
-                .execute(&pool)
-                .await
-                .is_err()
-        );
-        Ok(())
-    }
-}

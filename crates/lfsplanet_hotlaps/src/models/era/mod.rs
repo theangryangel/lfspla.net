@@ -36,6 +36,7 @@ pub struct Model {
     /// Stable YAML and public API identifier. Database relations use `id`.
     pub slug: EraSlug,
     pub title: String,
+    pub description: Option<String>,
     /// Named LFS installation used to validate this era's replays.
     pub installation_id: InstallationId,
     /// LFS replay versions this physics era covers.

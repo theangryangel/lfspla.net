@@ -16,6 +16,7 @@ const COUNTRIES: [&str; 12] = [
     "GB", "DE", "FR", "FI", "SE", "NL", "PL", "US", "BR", "AU", "JP", "CA",
 ];
 
+#[allow(clippy::too_many_lines)]
 pub(super) async fn populate(
     database: &DatabaseConnection,
     options: &DemoArgs,
@@ -192,7 +193,7 @@ async fn progress<T, E>(label: &str, task: impl Future<Output = Result<T, E>>) -
 async fn create_era(database: &sea_orm::DatabaseTransaction) -> anyhow::Result<Era> {
     // Demo generation explicitly supplies every canonical track and standard vehicle.
     for track in insim_core::track::Track::ALL {
-        lfsplanet_hotlaps::services::catalogue::tracks::TrackDefinition {
+        lfsplanet_core::catalogue::tracks::TrackDefinition {
             id: *track,
             outline: None,
             image: None,
@@ -207,7 +208,7 @@ async fn create_era(database: &sea_orm::DatabaseTransaction) -> anyhow::Result<E
         .await?;
     }
     for (vehicle, _) in lfsplanet_core::models::vehicle::STANDARD_VEHICLES {
-        lfsplanet_hotlaps::services::catalogue::vehicles::VehicleDefinition {
+        lfsplanet_core::catalogue::vehicles::VehicleDefinition {
             id: *vehicle,
             image: None,
         }

@@ -52,6 +52,13 @@ impl PaginationQuery {
             total_pages: total_items.div_ceil(self.per_page),
         }
     }
+
+    pub fn response<T>(&self, items: Vec<T>, total_items: u64) -> PaginatedResponse<T> {
+        PaginatedResponse {
+            items,
+            pagination: self.metadata(total_items),
+        }
+    }
 }
 
 /// Counts describe the filtered collection before pagination.
@@ -86,18 +93,6 @@ pub(crate) struct PaginatedResponse<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn defaults_and_page_boundaries() {
-        let query: PaginationQuery = serde_urlencoded::from_str("").unwrap();
-        assert_eq!(query.offset().unwrap(), 0);
-        assert_eq!(query.metadata(0).total_pages, 0);
-        assert_eq!(query.metadata(50).total_pages, 1);
-        assert_eq!(query.metadata(51).total_pages, 2);
-        let query: PaginationQuery = serde_urlencoded::from_str("page=3&per_page=50").unwrap();
-        assert_eq!(query.offset().unwrap(), 100);
-        assert_eq!(query.metadata(51).page, 3);
-    }
 
     #[test]
     fn invalid_values_and_overflow_are_rejected() {

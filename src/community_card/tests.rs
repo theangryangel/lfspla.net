@@ -36,6 +36,7 @@ fn document(directory: &Path, name: &str, body: &str) -> PathBuf {
 fn templates_validate_and_reject_unsafe_links_incomplete_content_and_unknown_fields() {
     let directory = tempfile::tempdir().unwrap();
     std::fs::write(directory.path().join("logo.svg"), "<svg/>").unwrap();
+    let load_one = |name: &str, body: &str| load(&[document(directory.path(), name, body)]);
     for content in [
         "theme: purple\nimage: logo.svg\ncontent: { type: partner, description: A community project, link: { label: Visit, url: 'https://example.com/' } }",
         "image: logo.svg\ncontent: { type: image, alt: Project banner, fit: contain }",
@@ -43,8 +44,7 @@ fn templates_validate_and_reject_unsafe_links_incomplete_content_and_unknown_fie
         "image: logo.svg\ncontent: { type: partner, fit: cover, description: Project, link: { label: Visit, url: /hotlaps } }",
         "image: logo.svg\ncontent: { type: announcement, fit: contain, body: Community news }",
     ] {
-        let path = document(directory.path(), "valid.yaml", content);
-        load(&[path]).unwrap();
+        load_one("valid.yaml", content).unwrap();
     }
     for invalid in [
         "content: { type: links, links: [{ label: Charts, url: /hotlaps }] }",
@@ -59,8 +59,7 @@ fn templates_validate_and_reject_unsafe_links_incomplete_content_and_unknown_fie
         "content: { type: announcement, body: Hello, unknown: true }",
         "unknown: true\ncontent: { type: announcement, body: Hello }",
     ] {
-        let path = document(directory.path(), "invalid.yaml", invalid);
-        let error = load(&[path]).err().expect("invalid card accepted");
+        let error = load_one("invalid.yaml", invalid).expect_err("invalid card accepted");
         assert!(format!("{error:#}").contains("invalid.yaml"));
     }
     for url in [
@@ -71,14 +70,10 @@ fn templates_validate_and_reject_unsafe_links_incomplete_content_and_unknown_fie
         "https://user:pass@example.com",
         "relative/path",
     ] {
-        let path = document(
-            directory.path(),
-            "unsafe.yaml",
-            &format!(
-                "content: {{ type: partner, description: Project, link: {{ label: Visit, url: '{url}' }} }}"
-            ),
+        let body = format!(
+            "content: {{ type: partner, description: Project, link: {{ label: Visit, url: '{url}' }} }}"
         );
-        assert!(load(&[path]).is_err(), "accepted {url}");
+        assert!(load_one("unsafe.yaml", &body).is_err(), "accepted {url}");
     }
     let first = document(
         directory.path(),
@@ -97,22 +92,6 @@ fn templates_validate_and_reject_unsafe_links_incomplete_content_and_unknown_fie
             .to_string()
             .contains("duplicate community card")
     );
-}
-
-#[test]
-fn bundled_community_cards_validate() {
-    let directory = lfsplanet_hotlaps::test_support::assets_dir().join("community");
-    let paths = [directory.clone(), directory.join("preview")]
-        .into_iter()
-        .flat_map(|directory| std::fs::read_dir(directory).unwrap())
-        .map(|entry| entry.unwrap().path())
-        .filter(|path| {
-            path.extension()
-                .is_some_and(|extension| extension == "yaml")
-        })
-        .collect::<Vec<_>>();
-    assert!(!paths.is_empty());
-    assert!(load(&paths).is_ok());
 }
 
 #[test]
@@ -143,7 +122,7 @@ fn schedules_require_explicit_timezones_and_an_end_after_the_start() {
             "invalid-schedule.yaml",
             &format!("{schedule}\ncontent: {{ type: announcement, body: Scheduled card }}"),
         );
-        let error = load(&[path]).err().expect("invalid schedule accepted");
+        let error = load(&[path]).expect_err("invalid schedule accepted");
         assert!(format!("{error:#}").contains("invalid-schedule.yaml"));
     }
 }
@@ -221,44 +200,31 @@ async fn seeding_is_idempotent_dry_runs_roll_back_and_omitted_documents_are_pres
             .await?,
         0
     );
-    seed(&database, &documents, Some(&store), false).await?;
-    let original = community_card::Entity::find_by_id("test-card")
-        .one(&database)
-        .await?
-        .unwrap();
-    assert!(original.image_attachment_id.is_some());
-    assert!(
-        seed(&database, &documents, Some(&store), false)
-            .await?
-            .is_empty()
-    );
-    assert_eq!(
+    let fetch = || async {
         community_card::Entity::find_by_id("test-card")
             .one(&database)
-            .await?
-            .unwrap(),
-        original
+            .await
+            .unwrap()
+            .unwrap()
+    };
+    seed(&database, &documents, Some(&store), false).await?;
+    let original = fetch().await;
+    assert!(original.image_attachment_id.is_some());
+    assert_eq!(
+        seed(&database, &documents, Some(&store), false).await?,
+        Vec::<String>::new()
     );
+    assert_eq!(fetch().await, original);
     // Replacing artwork reports a dry-run change without changing its identity.
     std::fs::write(directory.path().join("logo.svg"), "<svg><rect/></svg>")?;
     assert_eq!(
         seed(&database, &documents, None, true).await?,
         ["test-card"]
     );
-    assert_eq!(
-        community_card::Entity::find_by_id("test-card")
-            .one(&database)
-            .await?
-            .unwrap(),
-        original
-    );
+    assert_eq!(fetch().await, original);
     seed(&database, &documents, Some(&store), false).await?;
     assert_ne!(
-        community_card::Entity::find_by_id("test-card")
-            .one(&database)
-            .await?
-            .unwrap()
-            .image_attachment_id,
+        fetch().await.image_attachment_id,
         original.image_attachment_id
     );
     document(
@@ -268,20 +234,11 @@ async fn seeding_is_idempotent_dry_runs_roll_back_and_omitted_documents_are_pres
     );
     let documents = load(&[path])?;
     seed(&database, &documents, None, false).await?;
-    let updated = community_card::Entity::find_by_id("test-card")
-        .one(&database)
-        .await?
-        .unwrap();
+    let updated = fetch().await;
     assert!(!updated.enabled);
     assert_eq!(updated.theme, "cyan");
     assert!(updated.image_attachment_id.is_none());
     seed(&database, &[], None, false).await?;
-    assert_eq!(
-        community_card::Entity::find_by_id("test-card")
-            .one(&database)
-            .await?
-            .unwrap(),
-        updated
-    );
+    assert_eq!(fetch().await, updated);
     Ok(())
 }

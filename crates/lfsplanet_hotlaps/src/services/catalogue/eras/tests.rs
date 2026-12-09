@@ -9,22 +9,18 @@ async fn apply(
 ) -> anyhow::Result<Vec<EraSlug>> {
     let sources = desired
         .iter()
-        .map(|era| crate::services::catalogue::load::SourceDefinition {
+        .map(|era| crate::services::catalogue::EraSource {
             source: std::path::PathBuf::from(format!("{}.yaml", era.id)),
-            definition: crate::services::catalogue::CatalogueDefinition::Era(era.clone()),
+            definition: era.clone(),
         })
         .collect::<Vec<_>>();
-    Ok(
-        crate::services::catalogue::seed(database, &sources, None, false, review)
-            .await?
-            .eras,
-    )
+    crate::services::catalogue::seed(database, &sources, false, review).await
 }
 
 async fn setup(pool: sqlx::PgPool) -> anyhow::Result<DatabaseConnection> {
     let database = SqlxPostgresConnector::from_sqlx_postgres_pool(pool);
-    crate::services::catalogue::fixtures::tracks(&database).await?;
-    crate::services::catalogue::fixtures::vehicles(&database).await?;
+    lfsplanet_core::catalogue::fixtures::tracks(&database).await?;
+    lfsplanet_core::catalogue::fixtures::vehicles(&database).await?;
     Ok(database)
 }
 

@@ -144,6 +144,7 @@ mod tests {
                 id: i64::try_from(index + 1).unwrap(),
                 slug: era.id,
                 title: era.title,
+                description: era.description,
                 installation_id: era.installation_id,
                 version_requirement: era.version_requirement,
                 open: era.open,

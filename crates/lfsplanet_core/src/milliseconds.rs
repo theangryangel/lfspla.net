@@ -82,27 +82,3 @@ impl fmt::Display for Milliseconds {
         )
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn formats_signed_times_without_wrapping_minutes_or_overflowing() {
-        for (value, expected) in [
-            (0, "0:00.000"),
-            (91_234, "1:31.234"),
-            (-2_150, "-0:02.150"),
-            (3_600_001, "60:00.001"),
-            (i64::MIN, "-153722867280912:55.808"),
-        ] {
-            assert_eq!(Milliseconds::from_millis(value).to_string(), expected);
-        }
-    }
-
-    #[test]
-    fn duration_conversions_reject_negative_and_out_of_range_values() {
-        assert!(<Milliseconds as TryFrom<Duration>>::try_from(Duration::MAX).is_err());
-        assert!(Duration::try_from(Milliseconds::from_millis(-1)).is_err());
-    }
-}

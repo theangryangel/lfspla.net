@@ -1,0 +1,5 @@
+kind: ZincCombo
+track: scawens-rt
+length: { laps: 3 }
+min_players: 5
+classes: [Beginner, Entry, TBO, Ronys]

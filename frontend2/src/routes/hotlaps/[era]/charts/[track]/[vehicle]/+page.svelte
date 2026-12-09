@@ -1,4 +1,5 @@
 <script lang="ts">
+	import FindChartButton from '#lib/components/app/FindChartButton.svelte';
 	import DateTime from '#lib/components/app/DateTime.svelte';
 	import FloatingPanel from '#lib/components/app/FloatingPanel.svelte';
 	import HotlapComparison from '#lib/components/app/HotlapComparison.svelte';
@@ -10,14 +11,13 @@
 	import PlayerBadge from '#lib/components/app/PlayerBadge.svelte';
 	import CompareButton from '#lib/components/app/CompareButton.svelte';
 	import PaginationControls from '#lib/components/app/PaginationControls.svelte';
-	import DownloadIcon from '@lucide/svelte/icons/download';
+	import HotlapDownloads from '#lib/components/app/HotlapDownloads.svelte';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import TableFrame from '#lib/components/app/TableFrame.svelte';
 	import * as Table from '#lib/components/ui/table/index.js';
 	import FilterBar from '#lib/components/app/FilterBar.svelte';
 	import type { FilterDefinition } from '#lib/filter-bar.js';
-	import { useCombinationPicker } from '#lib/picker.js';
 	import Empty from '#lib/components/app/Empty.svelte';
 	import Flag from '#lib/components/app/Flag.svelte';
 	import { controlTags, delta, lapTime, steeringLabels } from '#lib/format.js';
@@ -35,7 +35,6 @@
 
 	const session = useSession();
 	const entries = $derived(data.chart?.items ?? []);
-	const picker = useCombinationPicker();
 	const chosen = $derived(Boolean(data.track && data.vehicle));
 
 	const unavailable = $derived.by(() => {
@@ -70,26 +69,16 @@
 	const combination = $derived(
 		JSON.stringify([data.era.id, page.params.track, page.params.vehicle]),
 	);
-	let selection = $state<{ combination: string; laps: Hotlap[] }>({
-		combination: '',
-		laps: [],
-	});
-	const selectedLaps = $derived(
-		selection.combination === combination ? selection.laps : [],
-	);
-	$effect(() => {
-		if (selection.combination !== combination)
-			selection = { combination, laps: [] };
+	let selectedLaps = $derived.by<Hotlap[]>(() => {
+		void combination;
+		return [];
 	});
 	function toggleLap(lap: Hotlap) {
-		selection = {
-			combination,
-			laps: selectedLaps.some((entry) => entry.id === lap.id)
-				? selectedLaps.filter((entry) => entry.id !== lap.id)
-				: selectedLaps.length < 2
-					? [...selectedLaps, lap]
-					: selectedLaps,
-		};
+		selectedLaps = selectedLaps.some((entry) => entry.id === lap.id)
+			? selectedLaps.filter((entry) => entry.id !== lap.id)
+			: selectedLaps.length < 2
+				? [...selectedLaps, lap]
+				: selectedLaps;
 	}
 
 	const definitions: FilterDefinition[] = $derived([
@@ -125,6 +114,7 @@
 				/>
 			</div>
 		{/if}
+		<FindChartButton />
 	</div>
 	<div class="min-w-0 space-y-4">
 		{#if selectedLaps.length}
@@ -132,7 +122,7 @@
 				<HotlapComparison
 					laps={selectedLaps}
 					onRemove={toggleLap}
-					onClear={() => (selection = { combination, laps: [] })}
+					onClear={() => (selectedLaps = [])}
 				/>
 			</FloatingPanel>
 		{/if}
@@ -140,16 +130,10 @@
 			{#if !chosen}
 				<Empty title="No chart for that combination">
 					<p>{unavailable}</p>
-					<Button
-						onclick={(event) => picker.open({ from: event.currentTarget })}
-						>Choose a combination</Button
-					>
 				</Empty>
 			{:else if entries.length}
 				<TableFrame appearance="data">
-					<div
-						class="[&_th:first-child]:pl-4 [&_td:first-child]:pl-4 [&_th:last-child]:pr-4 [&_td:last-child]:pr-4 [&_caption]:px-4 [&_caption]:pb-4"
-					>
+					<div class="[&_caption]:px-4 [&_caption]:pb-4">
 						<Table.Root>
 							<Table.Header>
 								<Table.Row>
@@ -167,26 +151,33 @@
 										{order}
 										label="Driver"
 									/>
-									<Table.Head class="w-28 min-w-28 max-w-28 whitespace-nowrap"
-										>Lap time</Table.Head
-									>
+									<Table.Head class="w-28 min-w-28 max-w-28 whitespace-nowrap">
+										Lap time
+									</Table.Head>
 									<Table.Head
 										class="w-24 min-w-24 max-w-24 whitespace-nowrap"
 										title="Difference from the current world record"
-										>To WR</Table.Head
 									>
+										To WR
+									</Table.Head>
 									<Table.Head
 										class="w-24 min-w-24 max-w-24 whitespace-nowrap"
-										title="Split 1">S1</Table.Head
+										title="Split 1"
 									>
+										S1
+									</Table.Head>
 									<Table.Head
 										class="w-24 min-w-24 max-w-24 whitespace-nowrap"
-										title="Split 2">S2</Table.Head
+										title="Split 2"
 									>
+										S2
+									</Table.Head>
 									<Table.Head
 										class="w-24 min-w-24 max-w-24 whitespace-nowrap"
-										title="Split 3">S3</Table.Head
+										title="Split 3"
 									>
+										S3
+									</Table.Head>
 									<Table.Head>Controls</Table.Head>
 									<SortableHead
 										column="submitted"
@@ -216,8 +207,9 @@
 												: ''}"
 										>
 											{entry.position}
-											{#if isRecord}<span class="sr-only">World record</span
-												>{/if}
+											{#if isRecord}<span class="sr-only">
+													World record
+												</span>{/if}
 										</Table.Cell>
 										<Table.Cell>
 											<div class="flex w-max items-center gap-1">
@@ -292,14 +284,16 @@
 												<Badge
 													variant="outline"
 													class="font-normal text-muted-foreground"
-													>{steeringLabels[entry.steering]}</Badge
 												>
+													{steeringLabels[entry.steering]}
+												</Badge>
 												{#each controlTags(entry) as tag (tag)}
 													<Badge
 														variant="outline"
 														class="font-normal text-muted-foreground"
-														>{tag}</Badge
 													>
+														{tag}
+													</Badge>
 												{/each}
 											</div>
 										</Table.Cell>
@@ -307,27 +301,7 @@
 											<DateTime value={entry.created_at} /> - {entry.game_version}
 										</Table.Cell>
 										<Table.Cell>
-											{#if entry.spr?.url}
-												<Button
-													variant="ghost"
-													size="icon-sm"
-													href={entry.spr.url}
-													aria-label="Download {entry.player
-														.display_name}'s replay"
-												>
-													<DownloadIcon />
-												</Button>
-											{:else}
-												<span class="text-muted-foreground">-</span>
-											{/if}
-											{#if entry.raf}
-												<Button
-													variant="ghost"
-													size="sm"
-													href={entry.raf.url}
-													aria-label="Download RAF telemetry">RAF</Button
-												>
-											{/if}
+											<HotlapDownloads hotlap={entry} />
 										</Table.Cell>
 									</Table.Row>
 								{/each}

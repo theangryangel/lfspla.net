@@ -3,7 +3,16 @@ name = "lfsplanet"
 version = "0.1.0"
 edition = "2024"
 publish = false
+default-run = "lfsplanet"
 homepage = "https://github.com/theangryangel/lfspla.net/"
+
+[[bin]]
+name = "lfsplanet"
+path = "src/bin/planet.rs"
+
+[[bin]]
+name = "lfsplanet-zinc"
+path = "src/bin/zinc.rs"
 
 [features]
 default = ["aws"]
@@ -11,7 +20,7 @@ aws = ["object_store/aws"]
 azure = ["object_store/azure"]
 gcp = ["object_store/gcp"]
 http = ["object_store/http"]
-test-database = ["lfsplanet_core/test-database", "lfsplanet_hotlaps/test-database", "lfsplanet_race_calendar/test-database"]
+test-database = ["lfsplanet_core/test-database", "lfsplanet_hotlaps/test-database", "lfsplanet_race_calendar/test-database", "lfsplanet_zinc/test-database"]
 
 [workspace]
 members = ["crates/*"]
@@ -43,10 +52,10 @@ fake = { version = "5", features = ["derive"] }
 flate2 = "1"
 futures = "0.3"
 hex = "0.4"
-insim = { git = "https://github.com/theangryangel/insim.rs.git", rev = "604d801ff8ff45780c9d7b0b0125e395933bb72a", features = ["serde"] }
-insim_core = { git = "https://github.com/theangryangel/insim.rs.git", rev = "604d801ff8ff45780c9d7b0b0125e395933bb72a", features = ["serde"] }
-insim_extra = { git = "https://github.com/theangryangel/insim.rs.git", rev = "604d801ff8ff45780c9d7b0b0125e395933bb72a" }
-insim_pth = { git = "https://github.com/theangryangel/insim.rs.git", rev = "604d801ff8ff45780c9d7b0b0125e395933bb72a" }
+insim = { git = "https://github.com/theangryangel/insim.rs.git", rev = "ff2ba06b0f704386b657e5b33dac05eaf8862f0e", features = ["serde"] }
+insim_core = { git = "https://github.com/theangryangel/insim.rs.git", rev = "ff2ba06b0f704386b657e5b33dac05eaf8862f0e", features = ["serde"] }
+insim_extra = { git = "https://github.com/theangryangel/insim.rs.git", rev = "ff2ba06b0f704386b657e5b33dac05eaf8862f0e" }
+insim_pth = { git = "https://github.com/theangryangel/insim.rs.git", rev = "ff2ba06b0f704386b657e5b33dac05eaf8862f0e" }
 itertools = "0.15"
 lfsplanet_core = { path = "crates/lfsplanet_core" }
 lfsplanet_country_ext = { path = "crates/lfsplanet_country_ext", features = ["sea-orm"] }
@@ -59,6 +68,7 @@ lfsplanet_lfs_net_leagues = { path = "crates/lfsplanet_lfs_net_leagues" }
 lfsplanet_pubstat_types = { path = "crates/lfsplanet_pubstat_types" }
 lfsplanet_race_calendar = { path = "crates/lfsplanet_race_calendar" }
 lfsplanet_spr = { path = "crates/lfsplanet_spr" }
+lfsplanet_zinc = { path = "crates/lfsplanet_zinc" }
 memchr = "2"
 oauth2 = "5"
 object_store = "0.14"
@@ -111,6 +121,7 @@ lfsplanet_lfs_net_api = { workspace = true }
 lfsplanet_pubstat_types = { workspace = true }
 lfsplanet_race_calendar = { workspace = true }
 lfsplanet_spr = { workspace = true }
+lfsplanet_zinc = { workspace = true }
 oauth2 = { workspace = true }
 object_store = { workspace = true }
 rand = { workspace = true }
@@ -141,5 +152,9 @@ validator = { workspace = true }
 
 [dev-dependencies]
 http-body-util = "0.1"
+lfsplanet_core = { workspace = true, features = ["test-support"] }
 lfsplanet_hotlaps = { workspace = true, features = ["test-support"] }
 tower = { version = "0.5", features = ["util"] }
+
+[lints]
+workspace = true

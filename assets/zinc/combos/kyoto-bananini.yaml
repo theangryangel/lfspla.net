@@ -1,0 +1,6 @@
+kind: ZincCombo
+track: ky1
+length: { laps: 5 }
+safety: suspended
+weight: 0
+classes: [Bananini]

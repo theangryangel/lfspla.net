@@ -1,12 +1,8 @@
 //! Garbage collection of expired sessions, stale access tokens and unreferenced storage.
 
-use crate::{
-    cli::{Args, storage},
-    settings::Settings,
-};
+use crate::cli::{Args, storage};
 use anyhow::{Context, bail};
 use clap::{ArgGroup, value_parser};
-use lfsplanet_core::db;
 use sea_orm::{ConnectionTrait, DatabaseConnection, DbBackend, Statement};
 use tower_sessions::session_store::ExpiredDeletion;
 use tower_sessions_sqlx_store::PostgresStore;
@@ -49,8 +45,7 @@ pub(crate) struct GcArgs {
 
 /// Collects each selected target; every target runs even when an earlier one fails.
 pub(crate) async fn run(args: &Args, options: &GcArgs) -> anyhow::Result<()> {
-    let settings = Settings::load(&args.config)?;
-    let database = db::connect(&settings.database, 2).await?;
+    let (settings, database) = super::connect(args).await?;
     let delete = options.yes;
     let mut failures = Vec::new();
     let mut record = |name: &str, result: anyhow::Result<()>| {

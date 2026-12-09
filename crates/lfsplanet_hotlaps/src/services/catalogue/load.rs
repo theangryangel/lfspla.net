@@ -1,6 +1,6 @@
-//! Load complete input batches before changing the catalogue.
+//! Load complete batches of era documents before changing the catalogue.
 
-use super::CatalogueDefinition;
+use super::{EraDocument, EraSource};
 use crate::models::era::definition::normalise_file;
 use anyhow::{Context, ensure};
 use std::{
@@ -9,82 +9,43 @@ use std::{
 };
 use validator::Validate;
 
-/// A parsed document and the YAML file against which asset paths are resolved.
-pub struct SourceDefinition {
-    pub source: PathBuf,
-    pub definition: CatalogueDefinition,
-}
-
-/// Load tagged files selected explicitly by the caller (including shell globs).
-pub fn files(paths: &[PathBuf]) -> anyhow::Result<Vec<SourceDefinition>> {
+/// Load tagged era files selected explicitly by the caller.
+pub fn files(paths: &[PathBuf]) -> anyhow::Result<Vec<EraSource>> {
     ensure!(!paths.is_empty(), "at least one catalogue file is required");
     ensure!(
         paths.iter().all(|path| path != Path::new("-")),
         "stdin is not supported; supply catalogue YAML file paths"
     );
-    let mut ids = HashSet::new();
-    let mut documents = Vec::with_capacity(paths.len());
-    for source in paths {
-        let input = std::fs::read_to_string(source)
-            .with_context(|| format!("failed to read catalogue file {}", source.display()))?;
-        let mut definition =
-            serde_saphyr::from_str::<CatalogueDefinition>(&input).with_context(|| {
-                format!("failed to parse catalogue definition {}", source.display())
-            })?;
-        match &mut definition {
-            CatalogueDefinition::Badge(badge) => {
-                badge.validate(source)?;
-                ensure!(
-                    ids.insert(("Badge", badge.id.clone())),
-                    "duplicate badge {} in {}",
-                    badge.id,
-                    source.display()
-                );
-            }
-            CatalogueDefinition::Era(era) => {
-                normalise_file(era);
-                era.validate()
-                    .with_context(|| format!("invalid era in {}", source.display()))?;
-                ensure!(
-                    ids.insert(("Era", era.id.to_string())),
-                    "duplicate era {} in {}",
-                    era.id,
-                    source.display()
-                );
-            }
-            CatalogueDefinition::Location(location) => {
-                location.validate(source)?;
-                ensure!(
-                    ids.insert(("Location", location.id.clone())),
-                    "duplicate location {} in {}",
-                    location.id,
-                    source.display()
-                );
-                for track in &location.tracks {
-                    ensure!(
-                        ids.insert(("Track", track.id.to_string())),
-                        "duplicate track {} in {}",
-                        track.id,
-                        source.display()
-                    );
-                }
-            }
-            CatalogueDefinition::Vehicle(vehicle) => {
-                vehicle.validate(source)?;
-                ensure!(
-                    ids.insert(("Vehicle", vehicle.id.to_string())),
-                    "duplicate vehicle {} in {}",
-                    vehicle.id,
-                    source.display()
-                );
-            }
-        }
-        documents.push(SourceDefinition {
-            source: source.clone(),
-            definition,
-        });
-    }
+    let mut documents = paths
+        .iter()
+        .map(|source| {
+            let EraDocument::Era(era) = lfsplanet_core::catalogue::load::document(source)?;
+            Ok(EraSource {
+                source: source.clone(),
+                definition: era,
+            })
+        })
+        .collect::<anyhow::Result<Vec<_>>>()?;
+    prepare(&mut documents)?;
     Ok(documents)
+}
+
+/// Normalise and validate parsed eras, and reject duplicates.
+pub fn prepare(documents: &mut [EraSource]) -> anyhow::Result<()> {
+    let mut ids = HashSet::new();
+    for EraSource { source, definition } in documents {
+        normalise_file(definition);
+        definition
+            .validate()
+            .with_context(|| format!("invalid era in {}", source.display()))?;
+        ensure!(
+            ids.insert(definition.id.to_string()),
+            "duplicate era {} in {}",
+            definition.id,
+            source.display()
+        );
+    }
+    Ok(())
 }
 
 #[cfg(test)]

@@ -1,0 +1,5 @@
+kind: ZincTrack
+track: BL3
+safety: relaxed
+times:
+  - set: { at: "12:00" }

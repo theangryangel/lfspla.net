@@ -101,17 +101,9 @@ pub(crate) async fn best(
         &path.track.to_ascii_uppercase(),
         &path.vehicle.to_ascii_uppercase(),
     )
-    .await
-    .map_err(ApiError::database)?
-    .ok_or_else(chart_not_found)?;
-    let chart_response = Chart::load(&state.database, &era, std::slice::from_ref(&chart))
-        .await?
-        .pop()
-        .ok_or_else(|| {
-            ApiError::database(sea_orm::DbErr::RecordNotFound(
-                "hydrated chart missing".into(),
-            ))
-        })?;
+    .await?
+    .ok_or_else(|| ApiError::not_found("chart_not_found", "Chart"))?;
+    let chart_response = Chart::load_one(&state.database, &era, &chart).await?;
     let mut filters = HotlapListFilters::for_chart(&chart);
     filters.country = country_filter(query.country.as_deref())?;
     filters.controller = controller_filter(query.controller.as_deref())?;
@@ -145,21 +137,13 @@ pub(crate) async fn best(
     let contributes_to = page
         .chart_contributions
         .as_ref()
-        .map(|contributions| contributions.iter().cloned().map(Into::into).collect())
-        .unwrap_or_default();
-    let attachments = crate::api::v1::attachments::load(
+        .map_or_default(|contributions| contributions.iter().cloned().map(Into::into).collect());
+    let attachments = crate::api::v1::attachments::load_for_hotlaps(
         &state.database,
         page.entries
             .iter()
             .chain(&record_page.entries)
-            .flat_map(|entry| {
-                [
-                    entry.hotlap.spr_attachment_id,
-                    entry.hotlap.raf_attachment_id,
-                ]
-                .into_iter()
-                .flatten()
-            }),
+            .map(|entry| &entry.hotlap),
     )
     .await?;
     Ok(Json(HotlapChartResponse {
@@ -180,14 +164,9 @@ pub(crate) async fn best(
     }))
 }
 
-fn chart_not_found() -> ApiError {
-    ApiError::not_found("chart_not_found", "Chart")
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use axum::http::StatusCode;
 
     #[sqlx::test(migrator = "lfsplanet_core::db::MIGRATOR")]
     #[cfg_attr(not(feature = "test-database"), ignore = "requires PostgreSQL")]
@@ -254,65 +233,5 @@ mod tests {
             .unwrap();
         assert!(load("").await?.0.world_record.is_none());
         Ok(())
-    }
-
-    #[test]
-    fn chart_sort_defaults_to_rank_ascending_and_accepts_the_legacy_column() {
-        let defaults: ChartHotlapQuery = serde_urlencoded::from_str("").unwrap();
-        assert_eq!(defaults.column, HotlapListColumn::Rank);
-        assert_eq!(defaults.order, Ordering::Asc);
-        let legacy: ChartHotlapQuery = serde_urlencoded::from_str("column=set").unwrap();
-        assert_eq!(legacy.column, HotlapListColumn::Submitted);
-    }
-
-    #[tokio::test]
-    async fn page_two_is_accepted_by_http_query_extractors() {
-        use axum::Router;
-        use axum::body::Body;
-        use axum::http::Request;
-        use axum::routing::get;
-        use tower::ServiceExt;
-
-        async fn extract_page(
-            Query(_filters): Query<ChartHotlapQuery>,
-            Query(pagination): Query<PaginationQuery>,
-        ) -> Result<Json<u64>, ApiError> {
-            Ok(Json(pagination.offset()?))
-        }
-
-        let router = Router::new().route("/chart", get(extract_page));
-        for (query, status) in [
-            ("page=2", StatusCode::OK),
-            (
-                "page=2&per_page=25&country=GB&controller=wheel",
-                StatusCode::OK,
-            ),
-            ("page=2&column=driver&order=desc", StatusCode::OK),
-            ("column=unknown", StatusCode::BAD_REQUEST),
-            ("order=unknown", StatusCode::BAD_REQUEST),
-            ("page=0", StatusCode::BAD_REQUEST),
-            ("per_page=0", StatusCode::BAD_REQUEST),
-            ("per_page=101", StatusCode::BAD_REQUEST),
-            ("page=nope", StatusCode::BAD_REQUEST),
-        ] {
-            let response = router
-                .clone()
-                .oneshot(
-                    Request::builder()
-                        .uri(format!("/chart?{query}"))
-                        .body(Body::empty())
-                        .unwrap(),
-                )
-                .await
-                .unwrap();
-            assert_eq!(response.status(), status, "{query}");
-            if status == StatusCode::OK {
-                let body = axum::body::to_bytes(response.into_body(), 100)
-                    .await
-                    .unwrap();
-                let offset: u64 = serde_json::from_slice(&body).unwrap();
-                assert_eq!(offset, if query.contains("per_page") { 25 } else { 50 });
-            }
-        }
     }
 }

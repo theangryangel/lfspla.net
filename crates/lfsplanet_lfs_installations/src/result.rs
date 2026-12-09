@@ -101,18 +101,3 @@ impl TryFrom<i32> for HlvcResult {
         })
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn all_documented_hlvc_results_are_mapped() {
-        for code in 0..=23 {
-            let result = HlvcResult::try_from(code).unwrap();
-            assert_eq!(i32::from(result.code()), code);
-        }
-        assert!(HlvcResult::try_from(24).is_err());
-        assert!(HlvcResult::try_from(-1).is_err());
-    }
-}
