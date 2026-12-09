@@ -161,6 +161,13 @@ impl Zinc {
 
 /// A confirmed, clean result earns finish points at the race's XP rate.
 pub(super) fn result(zinc: &mut Zinc, res: &Res, cx: &Context<'_>) -> Effects<Msg> {
+    // Keep final flags even for disqualified results that earn no points.
+    if res.reqi.0 == 0
+        && res.confirm.contains(RaceConfirmFlags::CONFIRMED)
+        && let Some(race) = &mut zinc.race
+    {
+        race.confirm_result(cx.world(), res);
+    }
     let counts = res.reqi.0 == 0
         && res.confirm.contains(RaceConfirmFlags::CONFIRMED)
         && !res.confirm.intersects(DISQUALIFIED)

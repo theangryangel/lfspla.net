@@ -161,6 +161,44 @@ async fn races_list_newest_first_and_filter(pool: sqlx::PgPool) -> anyhow::Resul
 
 #[sqlx::test(migrator = "lfsplanet_core::db::MIGRATOR")]
 #[cfg_attr(not(feature = "test-database"), ignore = "requires PostgreSQL")]
+async fn races_with_tied_winners_are_listed_once(pool: sqlx::PgPool) -> anyhow::Result<()> {
+    let database = seeded(pool).await?;
+    let mut writer = Writer::new(database.clone());
+    writer
+        .write_race(RaceRecord::test_race(
+            "BL1",
+            None,
+            vec![
+                entry("bob", Vehicle::Xrg, Some(1), 90_000),
+                entry("amy", Vehicle::Fxo, Some(1), 85_000),
+            ],
+            vec![],
+        ))
+        .await?;
+    let bob = player(&database, "bob").await;
+    let amy = player(&database, "amy").await;
+    let winner = bob.id.min(amy.id);
+    let filter = RaceFilter::default();
+    let (all, total) = races(&database, &filter, 50, 0).await?;
+    let id = all[0].id;
+    assert_eq!(total, 4);
+    assert_eq!(all.len(), 4);
+    assert_eq!(all.iter().filter(|row| row.id == id).count(), 1);
+    assert_eq!(all[0].drivers, 2);
+    assert_eq!(all[0].winner_id, Some(winner));
+    assert_eq!(race(&database, id).await?.unwrap().winner_id, Some(winner));
+
+    // The second page must advance to another race, not another winner.
+    let (first, _) = races(&database, &filter, 1, 0).await?;
+    let (second, _) = races(&database, &filter, 1, 1).await?;
+    assert_eq!(first[0].id, id);
+    assert_ne!(second[0].id, id);
+    assert_eq!(results(&database, id).await?.len(), 2);
+    Ok(())
+}
+
+#[sqlx::test(migrator = "lfsplanet_core::db::MIGRATOR")]
+#[cfg_attr(not(feature = "test-database"), ignore = "requires PostgreSQL")]
 async fn fastest_laps_are_per_track_layout_and_car(pool: sqlx::PgPool) -> anyhow::Result<()> {
     let database = seeded(pool).await?;
     let amy = player(&database, "amy").await.id;

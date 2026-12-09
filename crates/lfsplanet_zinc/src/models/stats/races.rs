@@ -57,6 +57,8 @@ impl RaceSummary {
     }
 }
 
+// Limit the winner join to one entry even when stored results contain tied
+// first places. Match the player-id tie break used by the race detail results.
 const RACES: &str = "
 SELECT r.id, r.upvotes, r.downvotes, r.combo_id, zt.id AS circuit_id, COALESCE(zt.name, t.name) AS circuit_name,
        zt.author AS circuit_author,
@@ -69,7 +71,13 @@ FROM zinc_round r
 JOIN track t ON t.id = r.track_id
 LEFT JOIN zinc_combo c ON c.id = r.combo_id
 LEFT JOIN zinc_track zt ON zt.id = c.zinc_track_id
-LEFT JOIN zinc_round_entry w ON w.round_id = r.id AND w.finish_position = 1
+LEFT JOIN LATERAL (
+    SELECT e.player_id, e.vehicle_id, e.zinc_vehicle_id
+    FROM zinc_round_entry e
+    WHERE e.round_id = r.id AND e.finish_position = 1
+    ORDER BY e.player_id ASC
+    LIMIT 1
+) w ON TRUE
 LEFT JOIN vehicle wv ON wv.id = w.vehicle_id
 LEFT JOIN zinc_vehicle wzv ON wzv.id = w.zinc_vehicle_id";
 

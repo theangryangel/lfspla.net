@@ -14,7 +14,7 @@ use std::{
 use insim::{
     core::vehicle::Vehicle,
     identifiers::{ConnectionId, PlayerId},
-    insim::PlayerType,
+    insim::{PlayerType, RaceConfirmFlags, Res},
 };
 use insim_extra::{
     kitcar::director::Handicap,
@@ -29,7 +29,7 @@ use super::scoring::{BonusAward, SafetyAward, assign_and_award_classes, score_sa
 use crate::{
     models::{entry::EntryStatus, incident::IncidentKind},
     race_length::RaceLength,
-    safety::{CONTACT_MERGE_WINDOW, SafetyMode, incident_label, incident_points},
+    safety::{CONTACT_MERGE_WINDOW, DISQUALIFIED, SafetyMode, incident_label, incident_points},
     services::{
         record::{DriverName, EntryRecord, IncidentRecord, RaceRecord},
         server::rotation::ZincComboMeta,
@@ -66,6 +66,8 @@ struct Entrant {
     driver: DriverName,
     vehicle: Vehicle,
     handicap: Option<Handicap>,
+    /// Final confirmation flags can differ from the earlier FIN notification.
+    confirm: Option<RaceConfirmFlags>,
 }
 
 /// A race in progress.
@@ -305,8 +307,40 @@ impl Race {
                 },
                 vehicle: player.vehicle,
                 handicap,
+                confirm: None,
             },
         );
+    }
+
+    pub(super) fn confirm_result(&mut self, world: &World, res: &Res) {
+        let matches = |id: EntrantId, entrant: &Entrant| {
+            entrant.driver.uname.eq_ignore_ascii_case(&res.uname)
+                && world
+                    .entrant(id)
+                    .is_some_and(|state| state.plid == res.plid || res.plid == PlayerId(0))
+        };
+        let id = world
+            .entrant_by_plid(res.plid)
+            .and_then(|state| {
+                self.entrants
+                    .get(&state.id)
+                    .filter(|entrant| matches(state.id, entrant))
+                    .map(|_| state.id)
+            })
+            .or_else(|| {
+                // Results may arrive after a driver leaves. Only use an
+                // unambiguous identity; never attach an old result to a rejoin.
+                let mut candidates = self
+                    .entrants
+                    .iter()
+                    .filter(|(id, entrant)| matches(**id, entrant))
+                    .map(|(id, _)| *id);
+                let first = candidates.next()?;
+                candidates.next().is_none().then_some(first)
+            });
+        if let Some(entrant) = id.and_then(|id| self.entrants.get_mut(&id)) {
+            entrant.confirm = Some(res.confirm);
+        }
     }
 
     pub(crate) fn set_handicap(&mut self, world: &World, plid: PlayerId, handicap: Handicap) {
@@ -524,18 +558,18 @@ impl Race {
                     confirm,
                     result_num,
                     ..
-                } => match result_num
-                    .filter(|&n| n != 255)
-                    .and_then(|n| n.checked_add(1))
-                {
-                    Some(position) => (
-                        EntryStatus::Finished,
-                        Some(position),
-                        Some(*confirm),
-                        Some(*ttime),
-                    ),
-                    None => (EntryStatus::Dnf, None, Some(*confirm), None),
-                },
+                } => {
+                    let confirm = entrant.confirm.unwrap_or(*confirm);
+                    let position = result_num
+                        .filter(|&n| n != 255 && !confirm.intersects(DISQUALIFIED))
+                        .and_then(|n| n.checked_add(1));
+                    let status = if position.is_some() {
+                        EntryStatus::Finished
+                    } else {
+                        EntryStatus::Dnf
+                    };
+                    (status, position, Some(confirm), position.map(|_| *ttime))
+                }
                 FinishStatus::Racing | FinishStatus::Dnf => (EntryStatus::Dnf, None, None, None),
             };
             let matched = self
