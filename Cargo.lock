@@ -662,9 +662,9 @@ dependencies = [
 
 [[package]]
 name = "celes"
-version = "3.0.0"
+version = "3.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "eb69ae1d0d6ad7894fa895b9f11a79c209d1c6856735097b36351b603f93e070"
+checksum = "49e99b37dd542d9482a52e11f552c0eb97b6686dcee727e26a7a8874afb0bb07"
 dependencies = [
  "derive_more",
  "phf",
