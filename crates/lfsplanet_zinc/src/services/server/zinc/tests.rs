@@ -665,6 +665,102 @@ fn tyre_restrictions_enforced_on_join_pit_and_session_start() {
 }
 
 #[test]
+fn disqualified_results_do_not_keep_provisional_winning_positions() {
+    use crate::models::entry::EntryStatus;
+
+    for penalty in [
+        RaceConfirmFlags::DID_NOT_PIT,
+        RaceConfirmFlags::PENALTY_DT,
+        RaceConfirmFlags::PENALTY_SG,
+    ] {
+        for departed in [false, true] {
+            let mut h = Harness::with_bob("BL1");
+            h.start_race("BL1", None);
+            h.spawn_bob(Vehicle::Uf1);
+            // The FIN has no penalty yet. RES disqualifies Bob, even though
+            // its result number still says P1. Alice subsequently wins P1.
+            let _ = h.feed(Fin {
+                plid: BOB_PLID,
+                ..Default::default()
+            });
+            if departed {
+                let _ = h.feed(Cnl {
+                    ucid: BOB_UCID,
+                    ..Default::default()
+                });
+            }
+            let _ = h.feed(res(penalty));
+            let _ = h.feed(Ncn {
+                ucid: ConnectionId(3),
+                uname: "alice".into(),
+                ..Default::default()
+            });
+            let _ = h.feed(Npl {
+                ucid: ConnectionId(3),
+                plid: PlayerId(6),
+                nump: 1,
+                cname: Vehicle::Uf1,
+                ..Default::default()
+            });
+            let _ = h.feed(Fin {
+                plid: PlayerId(6),
+                ..Default::default()
+            });
+            let _ = h.feed(Res {
+                plid: PlayerId(6),
+                uname: "alice".into(),
+                confirm: RaceConfirmFlags::CONFIRMED,
+                ..Default::default()
+            });
+            h.end_to_practice("BL1");
+
+            let record = h.records.try_recv().expect("race recorded");
+            let bob = record
+                .entries
+                .iter()
+                .find(|e| e.driver.uname == "bob")
+                .unwrap();
+            assert_eq!(bob.status, EntryStatus::Dnf);
+            assert_eq!(bob.finish_position, None);
+            assert_eq!(bob.class_position, None);
+            assert_eq!(bob.race_time, None);
+            assert_eq!(bob.confirm, Some(RaceConfirmFlags::CONFIRMED | penalty));
+            assert_eq!(bob.points, 0);
+            let alice = record
+                .entries
+                .iter()
+                .find(|e| e.driver.uname == "alice")
+                .unwrap();
+            assert_eq!(alice.status, EntryStatus::Finished);
+            assert_eq!(alice.finish_position, Some(1));
+            assert_eq!(alice.points, 4);
+            assert_eq!(
+                record
+                    .entries
+                    .iter()
+                    .filter(|e| e.finish_position == Some(1))
+                    .count(),
+                1
+            );
+        }
+    }
+}
+
+#[test]
+fn race_with_only_disqualified_finishers_is_not_recorded() {
+    let mut h = Harness::with_bob("BL1");
+    h.start_race("BL1", None);
+    h.spawn_bob(Vehicle::Uf1);
+    let _ = h.feed(Fin {
+        plid: BOB_PLID,
+        ..Default::default()
+    });
+    let _ = h.feed(res(RaceConfirmFlags::DID_NOT_PIT));
+    h.end_to_practice("BL1");
+    assert!(h.records.try_recv().is_err());
+}
+
+#[test]
 fn race_recording_tracks_results_layout_variants_and_departed_drivers() {
     let mut h = Harness::with_bob("SO6X");
 
