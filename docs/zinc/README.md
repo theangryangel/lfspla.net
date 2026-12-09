@@ -12,7 +12,7 @@ Optional `zinc` section in `planet.yaml` (read only by `lfsplanet-zinc`):
 zinc:
   insim_address: 127.0.0.1:29999 # start InSim in LFS with /insim 29999
   admin_password: hunter2 # optional; needed for track changes
-  restart_after_seconds: 60
+  restart_after_seconds: 120
   join_url: "lfs://join=..." # optional website join link
   announcer: # set null or messages: [] to disable
     interval_seconds: 300

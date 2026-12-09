@@ -37,7 +37,7 @@ impl Default for ZincSettings {
         Self {
             insim_address: "127.0.0.1:29999".into(),
             admin_password: None,
-            restart_after_seconds: 60,
+            restart_after_seconds: 120,
             join_url: None,
             motd: None,
             announcer: Some(AnnouncerSettings::default()),

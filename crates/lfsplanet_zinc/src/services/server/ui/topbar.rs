@@ -2,19 +2,21 @@
 //! where the race is and where they stand.
 //!
 //! Drawn straight from ZINC's records, the [`World`] and the host's
-//! `RaceDirector`, so it never needs syncing. Countdowns ask the UI to redraw
-//! each second while they run.
+//! `RaceDirector`, so it never needs syncing. The UI redraws when a countdown
+//! ticks or the race display changes page.
 
-use insim::{
-    identifiers::ConnectionId,
-    insim::{RaceFlags, RaceLaps},
+use std::{
+    convert::Infallible,
+    time::{Duration, Instant},
 };
+
+use insim::{identifiers::ConnectionId, insim::RaceFlags};
 use insim_extra::{
     kitcar::{
         Context,
         director::{Combo, RaceDirectorStatus},
     },
-    ui::{self, Node, Ui},
+    ui::{self, Child, Component, Effects, Node, Ui},
     world::{
         World,
         game::SessionKind,
@@ -28,42 +30,143 @@ use super::super::zinc::{
 };
 use super::BUTTON_HEIGHT;
 
-/// Render one player's topbar. Countdowns ask `ui` to redraw when their numbers change.
+const STATUS_WIDTH: u16 = 30;
+const LICENCE_WIDTH: u16 = 42;
+const WIDTH: u16 = STATUS_WIDTH + LICENCE_WIDTH;
+
+/// Render one player's status and any open round vote.
 pub(crate) fn render(
     zinc: &Zinc,
     ucid: ConnectionId,
     cx: &Context<'_>,
     ui: &mut Ui<'_, Msg>,
 ) -> Node<Msg> {
-    let driver = zinc.driver(ucid);
-    let race = race(ucid, cx);
-    let round = cx.director().map_or_default(|director| round(director, ui));
-    let points = format!("^2{} pt{}", driver.points, plural(driver.points));
-    let next = next_unlock(zinc.ladder(), &driver);
-    let style = ui::components::style::panel();
-    ui::row([ui::text(race, style).w(30).h(BUTTON_HEIGHT)])
-        .when(!round.is_empty(), |bar| {
-            bar.with_child(ui::text(round, style).w(30).h(BUTTON_HEIGHT))
-        })
-        .with_children([
-            ui::text(points, style).w(12).h(BUTTON_HEIGHT),
-            ui::text(next, style).w(42).h(BUTTON_HEIGHT),
-            // Keep the topbar passive so mouse steering stays unobstructed.
-            ui::text("^8!help", style).w(10).h(BUTTON_HEIGHT),
-        ])
-        // Pinned to the window, whatever else the view draws.
+    let mut topbar = ui::col([status_row(zinc, ucid, cx, ui)])
         .position_fixed()
         .top(0)
-        .left(0)
-        .w(200)
-        .justify_center()
+        .left((200 - WIDTH) / 2)
+        .w(WIDTH);
+    if let Some((round, deadline)) = zinc.vote_prompt(cx, ucid) {
+        ui.redraw_at(deadline);
+        topbar = topbar.with_child(vote_row(ucid, round));
+    }
+    topbar
+}
+
+fn vote_row(ucid: ConnectionId, round: time::OffsetDateTime) -> Node<Msg> {
+    const CHOICE_WIDTH: u16 = 10;
+    let style = ui::components::style::panel();
+    ui::row([ui::text("Did you enjoy this round?", style)
+        .flex_grow(1)
+        .h(BUTTON_HEIGHT)])
+    .with_children([(true, "^2Yes"), (false, "^1No")].map(|(up, label)| {
+        ui::clickable(label, style, Msg::Vote { ucid, round, up })
+            .w(CHOICE_WIDTH)
+            .h(BUTTON_HEIGHT)
+            .flex_shrink(0)
+    }))
+}
+
+fn status_row(
+    zinc: &Zinc,
+    ucid: ConnectionId,
+    cx: &Context<'_>,
+    ui: &mut Ui<'_, Msg>,
+) -> Node<Msg> {
+    let driver = zinc.driver(ucid);
+    let director = cx.director();
+    if director.is_some_and(|director| director.loading) {
+        return bar(
+            "^3loading the next track".to_string(),
+            points(driver),
+            false,
+        );
+    }
+    let world = cx.world();
+    let finish = entry(ucid, world).map(|entrant| &entrant.status);
+    let must_pit = matches!(world.session(), Some(SessionKind::Race { flags, .. }) if flags.contains(RaceFlags::MUST_PIT))
+        && matches!(finish, Some(FinishStatus::Racing));
+    let progress = match director.and_then(|director| round(director, ui)) {
+        Some(Round::Countdown(status)) => return bar(status, points(driver), must_pit),
+        Some(Round::Progress(progress)) => Some(progress),
+        None => None,
+    };
+    let track = track_status(cx, finish);
+    if !world.race_active() {
+        return bar(track, points(driver), false);
+    }
+    let now = ui.now();
+    ui.child(Child::with_props(
+        RaceDisplay {
+            track,
+            progress,
+            must_pit,
+            ladder: zinc.ladder(),
+            driver,
+        },
+        || RaceTicker { started_at: now },
+    ))
+}
+
+fn bar<M>(status: String, licence: String, must_pit: bool) -> Node<M> {
+    let status = if must_pit {
+        format!("{status} ^8- ^3must pit")
+    } else {
+        status
+    };
+    let style = ui::components::style::panel();
+    // Keep status buttons passive so mouse steering stays unobstructed.
+    ui::row([
+        ui::text(status, style).w(STATUS_WIDTH).h(BUTTON_HEIGHT),
+        ui::text(licence, style).w(LICENCE_WIDTH).h(BUTTON_HEIGHT),
+    ])
+}
+
+struct RaceDisplay<'a> {
+    track: String,
+    progress: Option<String>,
+    must_pit: bool,
+    ladder: &'a Ladder,
+    driver: Driver,
+}
+
+struct RaceTicker {
+    started_at: Instant,
+}
+
+impl Component for RaceTicker {
+    type Msg = Infallible;
+    type Out = ();
+    type Props<'a> = RaceDisplay<'a>;
+
+    fn update(&mut self, msg: Infallible) -> Effects<Infallible> {
+        match msg {}
+    }
+
+    fn render(&self, display: RaceDisplay<'_>, ui: &mut Ui<'_, Infallible>) -> Node<Infallible> {
+        const PAGE_SECONDS: u64 = 5;
+        let elapsed = ui.now().saturating_duration_since(self.started_at);
+        let page = elapsed.as_secs() / PAGE_SECONDS;
+        ui.redraw_at(self.started_at + Duration::from_secs((page + 1) * PAGE_SECONDS));
+        let (status, licence) = if page.is_multiple_of(2) {
+            (display.track, points(display.driver))
+        } else {
+            (
+                display.progress.unwrap_or(display.track),
+                next_unlock(display.ladder, &display.driver),
+            )
+        };
+        bar(status, licence, display.must_pit)
+    }
+}
+
+enum Round {
+    Progress(String),
+    Countdown(String),
 }
 
 /// What the director does next. Countdowns ask `ui` to redraw as they tick.
-fn round(director: RaceDirectorStatus<'_>, ui: &mut Ui<'_, Msg>) -> String {
-    if director.loading {
-        return "^3loading the next track".to_string();
-    }
+fn round(director: RaceDirectorStatus<'_>, ui: &mut Ui<'_, Msg>) -> Option<Round> {
     let track = director.combo.map(|combo| combo.track);
     let upcoming = director.next;
     // Only worth naming if it's a different track.
@@ -73,24 +176,25 @@ fn round(director: RaceDirectorStatus<'_>, ui: &mut Ui<'_, Msg>) -> String {
     let last_race = director.races.is_some_and(|(done, of)| done + 1 >= of);
     let restart_in = director.restart_at.map(|at| ui.countdown(at));
     match (restart_in, director.races) {
-        (Some(secs), ..) => match (last_race, upcoming, next) {
+        (Some(secs), ..) => Some(Round::Countdown(match (last_race, upcoming, next) {
             (true, _, Some(next)) => format!("^3Track change: {next} in {secs}s"),
             (true, None, None) => format!("^3Track change in {secs}s"),
             _ => format!("^3Restart in {secs}s"),
-        },
+        })),
         (None, Some((done, of))) => {
             let race = format!("^7race {} of {of}", (done + 1).min(of));
-            match next {
+            Some(Round::Progress(match next {
                 Some(next) if last_race => format!("{race} ^8- then ^7{next}"),
                 _ => race,
-            }
+            }))
         }
-        (None, None) => String::new(),
+        (None, None) => None,
     }
 }
 
-fn plural(n: u32) -> &'static str {
-    if n == 1 { "" } else { "s" }
+fn points(driver: Driver) -> String {
+    let suffix = if driver.points == 1 { "" } else { "s" };
+    format!("^2{} pt{suffix}", driver.points)
 }
 
 /// The next rung's cars.
@@ -135,44 +239,29 @@ fn entry(ucid: ConnectionId, world: &World) -> Option<&EntrantState> {
         })
 }
 
-fn race(ucid: ConnectionId, cx: &Context<'_>) -> String {
+fn track_status(cx: &Context<'_>, finish: Option<&FinishStatus>) -> String {
     let world = cx.world();
     let Some(track) = world.track() else {
         return "^8Waiting for the server".to_string();
     };
     let track = active_combo(cx).map_or_else(|| track.to_string(), Combo::display_name);
-    let (laps, flags) = match world.session() {
+    match world.session() {
         None if cx.director().is_some_and(|director| !director.ready) => {
             return format!("^7{track} ^8- ^3setting up");
         }
         None => return format!("^7{track} ^8- ^7lobby, type ^3/ready"),
-        Some(SessionKind::Race { laps, flags }) => (laps, flags),
+        Some(SessionKind::Race { .. }) => {}
         Some(_) => return format!("^7{track} ^8- ^7open session"),
+    }
+    let status = match finish {
+        None => "^8spectating",
+        Some(FinishStatus::Finished {
+            result_num: Some(n),
+            ..
+        }) => return format!("^7{track} ^8- ^2finished P{}", u32::from(*n) + 1),
+        Some(FinishStatus::Finished { .. }) => "^2finished",
+        Some(FinishStatus::Dnf) => "^1retired",
+        Some(FinishStatus::Racing) => return format!("^7{track}"),
     };
-    let progress = match entry(ucid, world) {
-        None => "^8spectating".to_string(),
-        Some(entrant) => match &entrant.status {
-            FinishStatus::Finished {
-                result_num: Some(n),
-                ..
-            } => format!("^2finished P{}", u32::from(*n) + 1),
-            FinishStatus::Finished { .. } => "^2finished".to_string(),
-            FinishStatus::Dnf => "^1retired".to_string(),
-            FinishStatus::Racing => {
-                let lap = entrant.laps_done + 1;
-                let lap = match laps {
-                    RaceLaps::Laps(total) => {
-                        format!("^7lap {}/{total}", usize::from(lap).min(total))
-                    }
-                    _ => format!("^7lap {lap}"),
-                };
-                if flags.contains(RaceFlags::MUST_PIT) {
-                    format!("{lap} ^8- ^3must pit")
-                } else {
-                    lap
-                }
-            }
-        },
-    };
-    format!("^7{track} ^8- {progress}")
+    format!("^7{track} ^8- {status}")
 }

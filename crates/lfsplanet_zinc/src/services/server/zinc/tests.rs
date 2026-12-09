@@ -827,6 +827,108 @@ fn race_recording_tracks_results_layout_variants_and_departed_drivers() {
 }
 
 #[test]
+fn topbar_cycles_in_place_without_resetting_on_other_redraws() {
+    use insim::insim::{Btn, BtnStyleFlags, RaceFlags};
+    use insim_extra::ui::{Screen, id_pool::ClickIdPool};
+
+    let mut h = Harness::with_bob("BL1");
+    let track = "BL1".parse().unwrap();
+    let combo = Combo::untimed(track).name("Blackwood GP");
+    let director = RaceDirectorStatus {
+        ready: true,
+        combo: Some(&combo),
+        races: Some((0, 3)),
+        ..Default::default()
+    };
+    let mut screen = Screen::new(BOB_UCID);
+    let mut pool = ClickIdPool::new();
+    let mut draw = |h: &Harness, elapsed, director| {
+        let now = h.now + Duration::from_secs(elapsed);
+        let cx = Context::new(&h.world, now).with_director(director);
+        let mut buttons = screen
+            .render(&mut pool, now, |ui| {
+                Service::view(&h.zinc, BOB_UCID, ui, &cx)
+            })
+            .into_iter()
+            .filter_map(|packet| match packet {
+                Packet::Btn(btn) => Some(btn),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        buttons.sort_by_key(|btn| btn.l);
+        (buttons, screen.redraw_at())
+    };
+
+    let (lobby, deadline) = draw(&h, 0, director);
+    let [status, points] = lobby.as_slice() else {
+        panic!("expected two topbar buttons: {lobby:?}");
+    };
+    assert_eq!(status.text, "^7Blackwood GP ^8- ^7lobby, type ^3/ready");
+    assert_eq!(points.text, "^20 pts");
+    assert_eq!(deadline, None);
+
+    let _ = h.feed(Rst {
+        track,
+        racelaps: RaceLaps::Laps(3),
+        flags: RaceFlags::MUST_PIT,
+        ..Default::default()
+    });
+    h.spawn_bob(Vehicle::Xfg);
+    let (track_page, deadline) = draw(&h, 6, director);
+    let [status] = track_page.as_slice() else {
+        panic!("expected just the status field to change: {track_page:?}");
+    };
+    assert_eq!(status.text, "^7Blackwood GP ^8- ^3must pit");
+    assert_eq!(status.w + points.w, 72);
+    assert!(!status.bstyle.flags.contains(BtnStyleFlags::CLICK));
+    assert!(!points.bstyle.flags.contains(BtnStyleFlags::CLICK));
+    assert_eq!(deadline, Some(h.now + Duration::from_secs(11)));
+
+    let (buttons, early_deadline) = draw(&h, 9, director);
+    assert_eq!(buttons.as_slice(), &[]);
+    assert_eq!(early_deadline, deadline);
+
+    let (buttons, deadline) = draw(&h, 11, director);
+    let [round, unlock] = buttons.as_slice() else {
+        panic!("expected the second race page: {buttons:?}");
+    };
+    assert_eq!(round.text, "^7race 1 of 3 ^8- ^3must pit");
+    assert!(unlock.text.starts_with("^8Next point: "));
+    let slot = |btn: &Btn| (btn.clickid, btn.l, btn.w);
+    assert_eq!(slot(round), slot(status));
+    assert_eq!(slot(unlock), slot(points));
+    assert_eq!(deadline, Some(h.now + Duration::from_secs(16)));
+
+    let (buttons, _) = draw(&h, 16, director);
+    assert_eq!(buttons.iter().collect::<Vec<_>>(), [status, points]);
+
+    let restart = RaceDirectorStatus {
+        restart_at: Some(h.now + Duration::from_secs(26)),
+        ..director
+    };
+    let (buttons, deadline) = draw(&h, 17, restart);
+    assert!(
+        buttons
+            .iter()
+            .any(|btn| btn.text == "^3Restart in 9s ^8- ^3must pit")
+    );
+    assert_eq!(deadline, Some(h.now + Duration::from_secs(18)));
+    let (buttons, deadline) = draw(&h, 21, restart);
+    assert_eq!(buttons.len(), 1);
+    assert_eq!(buttons[0].text, "^3Restart in 5s ^8- ^3must pit");
+    assert_eq!(deadline, Some(h.now + Duration::from_secs(22)));
+
+    let loading = RaceDirectorStatus {
+        loading: true,
+        ..director
+    };
+    let (buttons, deadline) = draw(&h, 26, loading);
+    assert_eq!(buttons.len(), 1);
+    assert_eq!(buttons[0].text, "^3loading the next track");
+    assert_eq!(deadline, None);
+}
+
+#[test]
 #[allow(
     clippy::too_many_lines,
     reason = "exercise the full browser journey and venue changes on one live screen"
@@ -1392,7 +1494,7 @@ fn startup_players_loaded_hydrates_setups_and_enforces_tyres() {
     clippy::too_many_lines,
     reason = "exercise voting eligibility, clicks, persistence and stale messages across rounds"
 )]
-fn round_votes_require_a_finish_and_record_only_the_latest_vote() {
+fn round_votes_require_a_finish_and_close_the_row_on_first_vote() {
     use insim::insim::BtnStyleFlags;
     use insim_extra::ui::{Screen, id_pool::ClickIdPool};
 
@@ -1433,41 +1535,57 @@ fn round_votes_require_a_finish_and_record_only_the_latest_vote() {
         h.zinc.state().round_vote(&h.world, BOB_UCID),
         Some((round, None))
     );
+    let _ = h.chat_cmd(BOB_UCID, "!cars");
     let (mut screen, mut pool, packets) = draw(&h);
-    let choices: Vec<_> = packets
+    let buttons: Vec<_> = packets
         .iter()
         .filter_map(|packet| match packet {
-            Packet::Btn(btn) if ["^2Enjoyed it", "^1Not for me"].contains(&btn.text.as_str()) => {
-                Some(btn)
-            }
+            Packet::Btn(btn) => Some(btn),
             _ => None,
         })
         .collect();
-    assert_eq!(choices.len(), 2);
-    assert_eq!((choices[0].w, choices[0].h), (choices[1].w, choices[1].h));
-    let plus = packets
-        .iter()
-        .find_map(|p| match p {
-            Packet::Btn(b) if b.text == "^2Enjoyed it" => Some(b.clickid),
-            _ => None,
-        })
-        .expect("finished drivers see the voting dialog");
-    for _ in 0..2 {
-        for msg in screen.handle(
-            &Btc {
-                ucid: BOB_UCID,
-                clickid: plus,
-                ..Default::default()
-            }
-            .into(),
-            &mut pool,
-        ) {
-            let _ = h.update(Input::Msg(msg), None);
+    let mut row: Vec<_> = buttons.iter().copied().filter(|btn| btn.t == 5).collect();
+    row.sort_by_key(|btn| btn.l);
+    let [question, yes, no] = row.as_slice() else {
+        panic!("expected three buttons in the vote row: {row:?}");
+    };
+    assert_eq!(question.text, "Did you enjoy this round?");
+    assert_eq!(yes.text, "^2Yes");
+    assert_eq!(no.text, "^1No");
+    assert_eq!((question.w, yes.w, no.w), (52, 10, 10));
+    assert!(row.iter().all(|btn| btn.h == 5));
+    assert_eq!(question.l + question.w, yes.l);
+    assert_eq!(yes.l + yes.w, no.l);
+    let topbar = buttons.iter().filter(|btn| btn.t == 0);
+    assert_eq!(topbar.clone().map(|btn| btn.l).min(), Some(question.l));
+    assert_eq!(topbar.map(|btn| btn.l + btn.w).max(), Some(no.l + no.w));
+    assert!(!question.bstyle.flags.contains(BtnStyleFlags::CLICK));
+    assert!(yes.bstyle.flags.contains(BtnStyleFlags::CLICK));
+    assert!(no.bstyle.flags.contains(BtnStyleFlags::CLICK));
+    assert!(buttons.iter().any(|btn| btn.text.contains("Your licence")));
+
+    for msg in screen.handle(
+        &Btc {
+            ucid: BOB_UCID,
+            clickid: no.clickid,
+            ..Default::default()
         }
+        .into(),
+        &mut pool,
+    ) {
+        let _ = h.update(Input::Msg(msg), None);
+    }
+    let after_vote = screen.render(&mut pool, h.now, |ui| {
+        Service::view(&h.zinc, BOB_UCID, ui, &make_cx(&h.world, h.now, None))
+    });
+    for btn in row {
+        assert!(after_vote.iter().any(
+            |packet| matches!(packet, Packet::Bfn(deleted) if deleted.clickid == btn.clickid)
+        ));
     }
     assert_eq!(
         h.zinc.state().round_vote(&h.world, BOB_UCID),
-        Some((round, Some(true)))
+        Some((round, Some(false)))
     );
     // A spectator cannot vote, even with a message for the current round.
     let _ = h.feed(Ncn {
@@ -1487,15 +1605,16 @@ fn round_votes_require_a_finish_and_record_only_the_latest_vote() {
         Input::Msg(Msg::Vote {
             ucid: BOB_UCID,
             round,
-            up: false,
+            up: true,
         }),
         None,
     );
+    let _ = h.feed(res(RaceConfirmFlags::empty()));
     assert!(
-        draw(&h)
-            .2
-            .iter()
-            .any(|p| matches!(p, Packet::Btn(b) if b.text.contains("Not for you.")))
+        h.zinc
+            .state()
+            .vote_prompt(&make_cx(&h.world, h.now, None), BOB_UCID)
+            .is_none()
     );
     // The vote survives leaving the car and disconnecting before recording.
     let _ = h.feed(Pll {
@@ -1546,65 +1665,69 @@ fn round_votes_require_a_finish_and_record_only_the_latest_vote() {
 }
 
 #[test]
-fn voting_dialog_expires_or_can_be_dismissed_without_losing_votes() {
-    for dismiss in [false, true] {
-        let mut h = Harness::with_bob("BL1");
-        h.start_race("BL1", None);
-        h.spawn_bob(Vehicle::Uf1);
-        let _ = h.feed(Fin {
-            plid: BOB_PLID,
-            ..Default::default()
-        });
-        if dismiss {
-            // The result may arrive after a finisher has already spectated.
-            let _ = h.feed(Pll {
-                plid: BOB_PLID,
-                ..Default::default()
-            });
-        }
-        let _ = h.feed(res(RaceConfirmFlags::empty()));
-        let prompt = |h: &Harness| {
-            h.zinc
-                .state()
-                .vote_prompt(&make_cx(&h.world, h.now, None), BOB_UCID)
-        };
-        let (round, selected, deadline) = prompt(&h).unwrap();
-        assert_eq!(selected, None);
-        assert_eq!(deadline, h.now + Duration::from_secs(20));
-        let _ = h.update(
-            Input::Msg(Msg::Vote {
-                ucid: BOB_UCID,
-                round,
-                up: true,
-            }),
-            None,
+fn voting_row_expires_even_if_results_repeat() {
+    use insim_extra::ui::{Screen, id_pool::ClickIdPool};
+
+    let mut h = Harness::with_bob("BL1");
+    h.start_race("BL1", None);
+    h.spawn_bob(Vehicle::Uf1);
+    let _ = h.feed(Fin {
+        plid: BOB_PLID,
+        ..Default::default()
+    });
+    // The result may arrive after a finisher has already spectated.
+    let _ = h.feed(Pll {
+        plid: BOB_PLID,
+        ..Default::default()
+    });
+    let _ = h.feed(res(RaceConfirmFlags::empty()));
+    let prompt = |h: &Harness| {
+        h.zinc
+            .state()
+            .vote_prompt(&make_cx(&h.world, h.now, None), BOB_UCID)
+    };
+    let (round, deadline) = prompt(&h).unwrap();
+    assert_eq!(deadline, h.now + Duration::from_secs(20));
+
+    let mut screen = Screen::new(BOB_UCID);
+    let mut pool = ClickIdPool::new();
+    h.now += Duration::from_secs(19);
+    let before = screen.render(&mut pool, h.now, |ui| {
+        Service::view(&h.zinc, BOB_UCID, ui, &make_cx(&h.world, h.now, None))
+    });
+    let vote_buttons: Vec<_> = before
+        .iter()
+        .filter_map(|packet| match packet {
+            Packet::Btn(btn) if btn.t == 5 => Some(btn.clickid),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(vote_buttons.len(), 3);
+    assert_eq!(screen.redraw_at(), Some(deadline));
+
+    h.now = deadline;
+    let after = screen.render(&mut pool, h.now, |ui| {
+        Service::view(&h.zinc, BOB_UCID, ui, &make_cx(&h.world, h.now, None))
+    });
+    for id in vote_buttons {
+        assert!(
+            after
+                .iter()
+                .any(|packet| matches!(packet, Packet::Bfn(deleted) if deleted.clickid == id))
         );
-        if dismiss {
-            let _ = h.update(
-                Input::Msg(Msg::DismissVote {
-                    ucid: BOB_UCID,
-                    round,
-                }),
-                None,
-            );
-        } else {
-            h.now = deadline;
-        }
-        assert!(prompt(&h).is_none());
-        // Repeated result packets must not reopen or extend the prompt.
-        let _ = h.feed(res(RaceConfirmFlags::empty()));
-        assert!(prompt(&h).is_none());
-        let _ = h.update(
-            Input::Msg(Msg::Vote {
-                ucid: BOB_UCID,
-                round,
-                up: false,
-            }),
-            None,
-        );
-        h.end_to_practice("BL1");
-        assert!(prompt(&h).is_none());
-        let race = h.records.try_recv().unwrap();
-        assert_eq!((race.upvotes, race.downvotes), (1, 0));
     }
+    let _ = h.feed(res(RaceConfirmFlags::empty()));
+    assert!(prompt(&h).is_none());
+    let _ = h.update(
+        Input::Msg(Msg::Vote {
+            ucid: BOB_UCID,
+            round,
+            up: false,
+        }),
+        None,
+    );
+    h.end_to_practice("BL1");
+    assert!(prompt(&h).is_none());
+    let race = h.records.try_recv().unwrap();
+    assert_eq!((race.upvotes, race.downvotes), (0, 0));
 }

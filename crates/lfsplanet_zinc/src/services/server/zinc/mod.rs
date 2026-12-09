@@ -118,10 +118,6 @@ pub(crate) enum Panel {
 
 #[derive(Debug, Clone)]
 pub(crate) enum Msg {
-    DismissVote {
-        ucid: ConnectionId,
-        round: time::OffsetDateTime,
-    },
     Vote {
         ucid: ConnectionId,
         round: time::OffsetDateTime,
@@ -169,7 +165,7 @@ impl Zinc {
         &self,
         cx: &Context<'_>,
         ucid: ConnectionId,
-    ) -> Option<(time::OffsetDateTime, Option<bool>, std::time::Instant)> {
+    ) -> Option<(time::OffsetDateTime, std::time::Instant)> {
         self.race.as_ref()?.vote_prompt(cx.world(), ucid, cx.now())
     }
 
@@ -467,12 +463,6 @@ fn left(zinc: &mut Zinc, event: &Disconnected, _: &Context<'_>) -> Effects<Msg> 
 
 fn message(zinc: &mut Zinc, msg: Msg, cx: &Context<'_>) -> Effects<Msg> {
     match msg {
-        Msg::DismissVote { ucid, round } => {
-            if let Some(race) = &mut zinc.race {
-                race.dismiss_vote(cx.world(), ucid, round);
-            }
-            Effects::none()
-        }
         Msg::Vote { ucid, round, up } => {
             if let Some(race) = &mut zinc.race {
                 race.vote(cx.world(), ucid, round, up, cx.now());
