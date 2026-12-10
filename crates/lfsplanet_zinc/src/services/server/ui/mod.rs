@@ -12,14 +12,14 @@ use insim_extra::{
     ui::{self, Child, Node, Ui},
 };
 
-use super::zinc::{Msg, Panel, Zinc};
+use super::zinc::{Msg, OpenDialog, Panel, Zinc};
 use cars::CarsOut;
 use rank::RankCard;
 use top::TopOut;
 
 const BUTTON_HEIGHT: u16 = 5;
 
-/// The topbar, always, and each panel while open.
+/// The topbar and the player's open dialog, if any.
 pub(crate) fn view(
     zinc: &Zinc,
     ucid: ConnectionId,
@@ -28,22 +28,34 @@ pub(crate) fn view(
 ) -> Option<Node<Msg>> {
     let _ = cx.world().connection(ucid)?;
     let mut root = ui::container().with_child(topbar::render(zinc, ucid, cx, ui));
-    if let Some(page) = zinc.cars_page(ucid, cx) {
-        root = root.with_child(cars::render(&page, |out| match out {
-            CarsOut::Close => Msg::Close(Panel::Cars, ucid),
-            action => Msg::CarsNavigate(ucid, action),
-        }));
+    if let Some(combo_id) = zinc.lobby_cars_prompt(ucid, cx, ui) {
+        root = root.with_child(
+            ui.child(
+                Child::new(|| cars::LobbyGuide)
+                    .key(combo_id.to_owned())
+                    .on(move |()| Msg::ShowLobbyCars(ucid)),
+            ),
+        );
     }
-    if let Some(rank) = zinc.rank_view(ucid) {
-        root = root.with_child(ui.child(
+    let dialog = match zinc.dialog(ucid) {
+        Some(OpenDialog::Welcome(page)) => zinc.motd().map(|motd| motd.render(ucid, *page)),
+        Some(OpenDialog::Cars(_)) => zinc.cars_page(ucid, cx).map(|page| {
+            cars::render(&page, |out| match out {
+                CarsOut::Close => Msg::Close(Panel::Cars, ucid),
+                action => Msg::CarsNavigate(ucid, action),
+            })
+        }),
+        Some(OpenDialog::Rank(rank)) => Some(ui.child(
             Child::with_props(rank, RankCard::default).on(move |()| Msg::Close(Panel::Rank, ucid)),
-        ));
-    }
-    if let Some(top) = zinc.top_view(ucid) {
-        root = root.with_child(top::render(top, |out| match out {
+        )),
+        Some(OpenDialog::Top(top)) => Some(top::render(top, |out| match out {
             TopOut::Page(page) => Msg::TopPage(ucid, page),
             TopOut::Close => Msg::Close(Panel::Top, ucid),
-        }));
+        })),
+        None => None,
+    };
+    if let Some(dialog) = dialog {
+        root = root.with_child(dialog);
     }
     Some(root)
 }

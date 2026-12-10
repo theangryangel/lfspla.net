@@ -18,7 +18,7 @@ use insim_extra::{
 };
 
 use super::{
-    Msg, Zinc, active_combo,
+    Msg, OpenDialog, Zinc, active_combo,
     licence::{MTC_MAX_BYTES, fit_chat},
     race::{Incident, IncidentFeedback, Race},
 };
@@ -346,6 +346,9 @@ pub(super) fn session_started(
     cx: &Context<'_>,
 ) -> Effects<Msg> {
     let world = cx.world();
+    zinc.dialogs.retain(|_, dialog| {
+        !matches!(dialog, OpenDialog::Cars(navigation) if navigation.lobby_combo.is_some())
+    });
     let effects = zinc
         .finish_race(world)
         .and(zinc.recheck_tyres(cx))

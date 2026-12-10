@@ -1,0 +1,5 @@
+kind: ZincCombo
+track: kyoto-town-l
+length: { laps: 3 }
+races: 2
+classes: [GTR]

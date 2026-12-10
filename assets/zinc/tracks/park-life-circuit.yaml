@@ -4,6 +4,7 @@ track: SO6X
 layout: Park Life Circuit V1
 author: sinanju
 times:
-  - set: { at: "08:00" }
+  - live
+  - set: { at: "08:00", speed: 15 }
   - set: { at: "12:00" }
   - set: { at: "17:00" }

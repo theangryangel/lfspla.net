@@ -1,6 +1,8 @@
 kind: ZincTrack
 track: AS3
 times:
-  - set: { at: "00:00" }
+  - live
+  - set: { at: "09:00", speed: 20 }
   - set: { at: "12:00" }
-  - set: { at: "17:00", date: 21 Mar, speed: 60 }
+  - set: { at: "17:15", date: 21 Mar, utc: 0, speed: 30 }
+  - set: { at: "21:00", date: 21 Mar, utc: 0 }

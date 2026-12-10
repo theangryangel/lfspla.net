@@ -1,4 +1,5 @@
 kind: ZincTrack
 track: KY1
 times:
+  - live
   - set: { at: "12:00" }

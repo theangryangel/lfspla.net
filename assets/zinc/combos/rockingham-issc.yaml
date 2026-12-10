@@ -1,5 +1,6 @@
 kind: ZincCombo
 track: ro3
 length: { laps: 4 }
+races: 2
 start: reverse
 classes: [Super Touring]

@@ -1,0 +1,5 @@
+kind: ZincTrack
+track: WE5
+times:
+  - live
+  - set: { at: "12:00" }

@@ -60,8 +60,12 @@ rank/stats use labels and values, with an unlocked-class browser. Select a class
 vehicles and setup restrictions, then Back to return to your stats. Both levels
 paginate so fully unlocked licences fit on screen. Only vehicle access status uses red/green text.
 
-The vehicle guide opens with the current venue's classes and available/total
-variant counts, including locked classes. Select a class to view its vehicle
+Each player has one dialog slot. Opening a dialog replaces the one already open.
+The vehicle guide opens automatically once per combo when the lobby is ready.
+An automatically opened guide closes when the session starts.
+Use `!cars` or `!track` to open it at any time. The class list shows how many
+variants you can race and how many other connected drivers can race each class,
+including on loaners. Select a class to view its vehicle
 table; Back restores the previous class-list page. Both levels paginate.
 The table lists each variant's minimum setup, permitted tyres, points/SR
 requirements (including points still needed), and availability. Available variants

@@ -5,6 +5,6 @@ layout: Lake Kyoto Loop V1.1
 author: johnwalter1044
 safety: suspended
 times:
-  - set: { at: "08:00" }
-  - set: { at: "12:00" }
-  - set: { at: "17:00" }
+  - set: { at: "05:15", date: 21 Jun, utc: 9 }
+  - set: { at: "12:00", date: 21 Jun, utc: 9 }
+  - set: { at: "18:30", date: 21 Jun, utc: 9 }

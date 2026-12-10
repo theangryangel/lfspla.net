@@ -1,0 +1,6 @@
+kind: ZincCombo
+track: we4
+length: { laps: 5 }
+races: 2
+start: random
+vehicles: [56f1fe]

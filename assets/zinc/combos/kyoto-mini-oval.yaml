@@ -1,4 +1,5 @@
 kind: ZincCombo
 track: kyoto-mini-oval
 length: { laps: 5 }
+races: 2
 vehicles: [uf1b, uf1]

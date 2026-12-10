@@ -1,5 +1,6 @@
 kind: ZincCombo
 track: as1
 length: { laps: 3 }
+races: 2
 start: random
-classes: [Beginner, Entry, TB3, TBO]
+classes: [Beginner, Entry]

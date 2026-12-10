@@ -1,6 +1,7 @@
 kind: ZincCombo
 track: fe1
 length: { laps: 3 }
+races: 2
 must_pit: true
 start: reverse
 vehicles: [uf1b, a4c485, uf1, xfg90, 1dff72, a6dfb4]
