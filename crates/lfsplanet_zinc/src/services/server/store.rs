@@ -12,7 +12,7 @@ use tokio::{sync::mpsc, task::JoinHandle};
 use super::{
     ui::{
         dialog::paginate,
-        rank::Standing,
+        rank::{Standing, next_unlock},
         top::{TopEntry, TopPage},
     },
     zinc::licence::{Driver, Ladder},
@@ -137,6 +137,7 @@ impl Store {
             yellows: driver.yellows,
             collisions: driver.collisions,
             safety_rating: driver.safety_rating,
+            next_unlock: next_unlock(ladder, &driver),
             classes: driver.unlocked_classes(ladder),
         })
     }

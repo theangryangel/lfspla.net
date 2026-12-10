@@ -1,0 +1,5 @@
+kind: ZincCombo
+track: as3
+length: { laps: 3 }
+races: 2
+classes: [GT2, GTR]

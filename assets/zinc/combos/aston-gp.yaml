@@ -1,6 +1,7 @@
 kind: ZincCombo
 track: as5
 length: { laps: 3 }
+races: 2
 weight: 0.5
 min_players: 5
-classes: [GT2, GTR, Prototype]
+classes: [GT2, GTR]

@@ -1,5 +1,5 @@
 //! ZINC's runtime configuration: the LFS server it drives, the restart grace
-//! period, and the message of the day.
+//! period, practice duration, and the message of the day.
 //!
 //! The licence ladder (`zinc_vehicle`) and race rotation (`zinc_combo`) live in
 //! PostgreSQL and are seeded from `assets/zinc/` via `lfsplanet seed`.
@@ -20,6 +20,8 @@ pub struct ZincSettings {
     pub admin_password: Option<String>,
     /// Seconds after the winner finishes before the next race.
     pub restart_after_seconds: u64,
+    /// Practice before the first race on each combo, in seconds. Zero disables it.
+    pub practice_seconds: u64,
     /// Optional LFS join link (e.g. `lfs://join=Server%20Name`) shown as a
     /// "Join server" button on the website.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -37,7 +39,8 @@ impl Default for ZincSettings {
         Self {
             insim_address: "127.0.0.1:29999".into(),
             admin_password: None,
-            restart_after_seconds: 60,
+            restart_after_seconds: 120,
+            practice_seconds: 30,
             join_url: None,
             motd: None,
             announcer: Some(AnnouncerSettings::default()),
@@ -54,6 +57,7 @@ impl std::fmt::Debug for ZincSettings {
                 &self.admin_password.as_ref().map(|_| "<redacted>"),
             )
             .field("restart_after_seconds", &self.restart_after_seconds)
+            .field("practice_seconds", &self.practice_seconds)
             .field("join_url", &self.join_url)
             .field("motd", &self.motd)
             .field("announcer", &self.announcer)
@@ -62,6 +66,10 @@ impl std::fmt::Debug for ZincSettings {
 }
 
 impl ZincSettings {
+    pub(crate) fn practice_duration(&self) -> Duration {
+        Duration::from_secs(self.practice_seconds)
+    }
+
     pub(crate) fn restart_after(&self) -> Duration {
         Duration::from_secs(self.restart_after_seconds)
     }
@@ -96,4 +104,22 @@ pub struct MotdSettings {
     /// The close button's label. `CLOSE` if left out.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub button: Option<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn practice_defaults_to_thirty_seconds_and_can_be_overridden_or_disabled() {
+        for (config, seconds) in [
+            (serde_json::json!({}), 30),
+            (serde_json::json!({"restart_after_seconds": 90}), 30),
+            (serde_json::json!({"practice_seconds": 60}), 60),
+            (serde_json::json!({"practice_seconds": 0}), 0),
+        ] {
+            let settings: ZincSettings = serde_json::from_value(config).unwrap();
+            assert_eq!(settings.practice_duration(), Duration::from_secs(seconds));
+        }
+    }
 }

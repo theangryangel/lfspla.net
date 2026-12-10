@@ -41,7 +41,7 @@ pub async fn run(settings: &ZincSettings, database: &DatabaseConnection) -> anyh
         .map(announcer::Announcer::new)
         .transpose()?;
     let ladder = zinc::licence::Ladder::load(database).await?;
-    let rotation = rotation::DbRotation::new(database.clone());
+    let rotation = rotation::DbRotation::new(database.clone(), settings.practice_duration());
     rotation.ensure_ready().await?;
     let (store, writer) = store::Store::spawn(database.clone());
 
@@ -77,7 +77,8 @@ pub async fn run(settings: &ZincSettings, database: &DatabaseConnection) -> anyh
         .start(zinc::router(
             zinc::Zinc::new(ladder)
                 .with_store(store)
-                .with_rotation(rotation),
+                .with_rotation(rotation)
+                .with_motd(settings.motd.as_ref().map(motd::Motd::new)),
         ))
         .await?;
     let _announcer = match announcer {
@@ -93,11 +94,6 @@ pub async fn run(settings: &ZincSettings, database: &DatabaseConnection) -> anyh
             ),
         )
         .await?;
-    let _motd = match &settings.motd {
-        Some(motd) => Some(host.start(motd::Motd::new(motd)).await?),
-        None => None,
-    };
-
     let closed = tokio::select! {
         result = host.closed() => {
             drop(host);

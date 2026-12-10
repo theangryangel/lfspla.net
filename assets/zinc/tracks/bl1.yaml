@@ -1,4 +1,7 @@
 kind: ZincTrack
 track: BL1
 times:
+  - live
   - set: { at: "06:00" }
+  - set: { at: "09:00", speed: 20 }
+  - set: { at: "12:00" }

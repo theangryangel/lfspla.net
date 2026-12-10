@@ -10,6 +10,7 @@
 use std::{
     collections::{HashMap, HashSet},
     sync::{Arc, Mutex, MutexGuard},
+    time::Duration,
 };
 
 use anyhow::{Context, anyhow, ensure};
@@ -195,7 +196,7 @@ struct LoadedCombo {
 }
 
 impl LoadedCombo {
-    fn to_director_combo(&self) -> anyhow::Result<Combo> {
+    fn to_director_combo(&self, practice_duration: Duration) -> anyhow::Result<Combo> {
         // Drivers choose their restrictions in the garage. Keep the director's
         // handicaps clear (including stale HCP from earlier combos), and enforce
         // each actual setup through ZINC's join requests.
@@ -221,6 +222,7 @@ impl LoadedCombo {
                 self.fallback_track_name.as_deref(),
                 combo_vehicles,
             )?
+            .warmup(practice_duration)
             .with_extension(meta))
     }
 }
@@ -229,13 +231,15 @@ impl LoadedCombo {
 #[derive(Debug, Clone)]
 pub(crate) struct DbRotation {
     database: DatabaseConnection,
+    practice_duration: Duration,
     bag: Arc<Mutex<ShuffleBag>>,
 }
 
 impl DbRotation {
-    pub(crate) fn new(database: DatabaseConnection) -> Self {
+    pub(crate) fn new(database: DatabaseConnection, practice_duration: Duration) -> Self {
         Self {
             database,
+            practice_duration,
             bag: Arc::new(Mutex::new(ShuffleBag::default())),
         }
     }
@@ -250,7 +254,7 @@ impl DbRotation {
             .context("failed to load zinc combo from database")?
             .ok_or_else(|| anyhow!("unknown combo '{slug}'"))?;
         let combo_id = loaded.combo.id.clone();
-        let combo = loaded.to_director_combo()?;
+        let combo = loaded.to_director_combo(self.practice_duration)?;
         let mut guard = lock_unpoisoned(&self.bag);
         let _ = guard.seen.insert(combo_id.clone());
         guard.last_id = Some(combo_id.clone());
@@ -266,7 +270,7 @@ impl DbRotation {
             "zinc_combo has no combos with weight > 0; seed assets/zinc/combos/*.yaml first"
         );
         for loaded in combos {
-            let _ = loaded.to_director_combo()?;
+            let _ = loaded.to_director_combo(self.practice_duration)?;
         }
         Ok(())
     }
@@ -279,6 +283,7 @@ impl Rotation for DbRotation {
         world: &World,
     ) -> BoxFuture<'static, Result<Combo, RotationError>> {
         let database = self.database.clone();
+        let practice_duration = self.practice_duration;
         let bag = Arc::clone(&self.bag);
         let player_count = world.connection_count();
         async move {
@@ -299,7 +304,9 @@ impl Rotation for DbRotation {
                     )
                     .ok_or_else(|| anyhow!("no rotatable zinc combos in database"))?
             };
-            let combo = combos.swap_remove(chosen_idx).to_director_combo()?;
+            let combo = combos
+                .swap_remove(chosen_idx)
+                .to_director_combo(practice_duration)?;
             Ok::<_, RotationError>(combo)
         }
         .boxed()
@@ -492,7 +499,7 @@ mod tests {
                     .entries
                     .push(combo_entry("fxo", Vehicle::Fxo, Handicap::NONE, None));
             }
-            let combo = loaded.to_director_combo().unwrap();
+            let combo = loaded.to_director_combo(Duration::from_secs(30)).unwrap();
             assert_eq!(combo.vehicles.len(), 2);
             assert!(combo.vehicles.iter().all(|entry| entry.handicap.is_none()));
             assert_eq!(
@@ -654,7 +661,7 @@ mod database_tests {
         let tx = database.begin().await?;
         catalogue::apply(&tx, &[vehicles], &[track], &[combo]).await?;
         tx.commit().await?;
-        let mut rotation = DbRotation::new(database);
+        let mut rotation = DbRotation::new(database, Duration::from_secs(30));
         let rotated = rotation
             .next(None, &World::new())
             .await

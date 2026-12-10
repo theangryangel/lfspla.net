@@ -407,3 +407,8 @@ classes:
       - id: 8df466
         vehicle: "8DF466"
         points_required: 1000000
+
+  - name: RC Minis
+    vehicles:
+      - vehicle: "56F1FE"
+        points_required: 0

@@ -12,7 +12,8 @@ Optional `zinc` section in `planet.yaml` (read only by `lfsplanet-zinc`):
 zinc:
   insim_address: 127.0.0.1:29999 # start InSim in LFS with /insim 29999
   admin_password: hunter2 # optional; needed for track changes
-  restart_after_seconds: 60
+  restart_after_seconds: 120
+  practice_seconds: 30 # before the first race per combo; 0 disables
   join_url: "lfs://join=..." # optional website join link
   announcer: # set null or messages: [] to disable
     interval_seconds: 300
@@ -45,14 +46,39 @@ Combo changes take effect on the next rotation without restarting ZINC; ladder c
 
 ## In-game commands
 
-- `!cars`, `!rank` / `!stats`, `!top`, `!help`
+- `!cars` / `!track`, `!rank` / `!stats`, `!top`, `!help`
 - `!motd`: reopen the configured welcome message
 - `!rotate` / `!rotate <id>` (admin): move to the next combo immediately, or jump to a specific combo by id/slug
 - `!xp` / `!xp rate <1-255>` (admin): inspect or set the XP multiplier for races starting from now (scales finish and podium bonuses, leaves SR unchanged, resets to `1x` on restart)
 
+## In-game prompts
+
+Each combo begins with practice before its first race, controlled by
+`zinc.practice_seconds` (default `30`; `0` disables practice). During
+practice the prompt block shows a live countdown to the race start.
+Restart and qualifying votes are blocked for players; host actions (UCID 0)
+are allowed so the director can restart from practice into racing.
+
+There is no permanent topbar. Temporary prompts stack upward at the lower left,
+inset 40 units from the left and 55 from the bottom, above the lobby's Leave
+button and clocks, within a quarter of the screen width. A light-grey backing
+with white text keeps prompts readable; track-change notices are yellow and
+voting retains dark buttons.
+Restart/track-change countdowns sit at the bottom, with round voting above them.
+A passive pit reminder appears while a racing entrant still needs a stop and
+clears after a completed stop. Long destination names wrap onto additional lines.
+Points, safety rating and the next points unlock are available in `!rank` / `!stats`;
+vehicle requirements remain in `!cars`.
+
+Use `!uidebug` to toggle a private static preview of the prompt stack in the lobby
+or on track. It shows sample voting, pit and track-change prompts. Clicking either
+sample vote closes the preview without recording a vote. Real prompts return when
+the preview closes; preview state is cleared on disconnect.
+
 ## In-game dialogs
 
-The welcome message, vehicle guide, rank/stats and leaderboard share Zinc's
+The clickable `!help` guide, welcome message, vehicle guide, rank/stats and
+leaderboard share Zinc's
 single-background dialog shell, with transparent text, consistent padding and
 light clickable controls. Panels are centred, use widths suited to their content,
 and grow vertically as text wraps. Cars and standings use aligned table columns;
@@ -60,8 +86,16 @@ rank/stats use labels and values, with an unlocked-class browser. Select a class
 vehicles and setup restrictions, then Back to return to your stats. Both levels
 paginate so fully unlocked licences fit on screen. Only vehicle access status uses red/green text.
 
-The vehicle guide opens with the current venue's classes and available/total
-variant counts, including locked classes. Select a class to view its vehicle
+`!help` toggles the command guide. Select a command to run it; opening another
+dialog replaces Help. Admin actions are shown only to admins and permissions
+are checked again when clicked. Commands with arguments show their chat syntax.
+
+Each player has one dialog slot. Opening a dialog replaces the one already open.
+The vehicle guide opens automatically once per combo when the lobby is ready.
+An automatically opened guide closes when the session starts.
+Use `!cars` or `!track` to open it at any time. The class list shows how many
+variants you can race and how many other connected drivers can race each class,
+including on loaners. Select a class to view its vehicle
 table; Back restores the previous class-list page. Both levels paginate.
 The table lists each variant's minimum setup, permitted tyres, points/SR
 requirements (including points still needed), and availability. Available variants

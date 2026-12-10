@@ -52,10 +52,10 @@ fake = { version = "5", features = ["derive"] }
 flate2 = "1"
 futures = "0.3"
 hex = "0.4"
-insim = { git = "https://github.com/theangryangel/insim.rs.git", rev = "ff2ba06b0f704386b657e5b33dac05eaf8862f0e", features = ["serde"] }
-insim_core = { git = "https://github.com/theangryangel/insim.rs.git", rev = "ff2ba06b0f704386b657e5b33dac05eaf8862f0e", features = ["serde"] }
-insim_extra = { git = "https://github.com/theangryangel/insim.rs.git", rev = "ff2ba06b0f704386b657e5b33dac05eaf8862f0e" }
-insim_pth = { git = "https://github.com/theangryangel/insim.rs.git", rev = "ff2ba06b0f704386b657e5b33dac05eaf8862f0e" }
+insim = { git = "https://github.com/theangryangel/insim.rs.git", rev = "ebd873b2629d53b5e22ecc78f48dc01b7777459f", features = ["serde"] }
+insim_core = { git = "https://github.com/theangryangel/insim.rs.git", rev = "ebd873b2629d53b5e22ecc78f48dc01b7777459f", features = ["serde"] }
+insim_extra = { git = "https://github.com/theangryangel/insim.rs.git", rev = "ebd873b2629d53b5e22ecc78f48dc01b7777459f" }
+insim_pth = { git = "https://github.com/theangryangel/insim.rs.git", rev = "ebd873b2629d53b5e22ecc78f48dc01b7777459f" }
 itertools = "0.15"
 lfsplanet_core = { path = "crates/lfsplanet_core" }
 lfsplanet_country_ext = { path = "crates/lfsplanet_country_ext", features = ["sea-orm"] }

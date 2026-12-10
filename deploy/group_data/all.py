@@ -13,7 +13,8 @@ badges_source = "../assets/badges"
 zinc_source = "../assets/zinc"
 max_spr_upload_bytes = "2 MiB"
 webhook_workers = 3
-zinc_restart_after_seconds = 60
+zinc_restart_after_seconds = 120
+zinc_practice_seconds = 30
 zinc_join_url = "lfs://join=lfspla.net%20ZINC"
 zinc_motd = {
     "title": "ZINC Is Not CTRA",

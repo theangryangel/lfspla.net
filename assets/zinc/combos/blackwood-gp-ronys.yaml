@@ -1,0 +1,15 @@
+kind: ZincCombo
+track: bl1
+length: { laps: 3 }
+races: 2
+vehicles:
+  [
+    ronys-fxo,
+    ronys-rb4,
+    ronys-xrt,
+    ronys-fz5,
+    ronys-4d8e4c,
+    ronys-e28e9a,
+    ronys-b488fe,
+    ronys-ae6aad,
+  ]

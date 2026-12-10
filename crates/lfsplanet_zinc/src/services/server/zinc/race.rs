@@ -89,10 +89,9 @@ pub(crate) struct Race {
     recent_contacts: HashMap<(PlayerId, PlayerId), RecentContact>,
     /// Accumulated per-race incident points (`x`) by lower-case username.
     incident_x: HashMap<String, u8>,
-    /// One current vote per account; only aggregate counts are persisted.
+    /// One vote per account; only aggregate counts are persisted.
     votes: HashMap<String, bool>,
     vote_deadlines: HashMap<String, Instant>,
-    dismissed_votes: HashSet<String>,
 }
 
 /// An incident's details, for [`Race::incident`].
@@ -143,7 +142,6 @@ impl Race {
             incident_x: HashMap::new(),
             votes: HashMap::new(),
             vote_deadlines: HashMap::new(),
-            dismissed_votes: HashSet::new(),
         })
     }
 
@@ -189,7 +187,8 @@ impl Race {
             .then_some(conn.uname.as_str())
     }
 
-    pub(crate) fn vote_view(
+    #[cfg(test)]
+    pub(super) fn vote_view(
         &self,
         world: &World,
         ucid: ConnectionId,
@@ -218,30 +217,25 @@ impl Race {
         }
     }
 
+    fn open_vote(
+        &self,
+        world: &World,
+        ucid: ConnectionId,
+        now: Instant,
+    ) -> Option<(String, Instant)> {
+        let uname = self.voter(world, ucid)?.to_lowercase();
+        let deadline = *self.vote_deadlines.get(&uname)?;
+        (now < deadline && !self.votes.contains_key(&uname)).then_some((uname, deadline))
+    }
+
     pub(crate) fn vote_prompt(
         &self,
         world: &World,
         ucid: ConnectionId,
         now: Instant,
-    ) -> Option<(OffsetDateTime, Option<bool>, Instant)> {
-        let (round, selected) = self.vote_view(world, ucid)?;
-        let uname = world.connection(ucid)?.uname.to_lowercase();
-        let deadline = *self.vote_deadlines.get(&uname)?;
-        (now < deadline && !self.dismissed_votes.contains(&uname))
-            .then_some((round, selected, deadline))
-    }
-
-    pub(crate) fn dismiss_vote(
-        &mut self,
-        world: &World,
-        ucid: ConnectionId,
-        round: OffsetDateTime,
-    ) {
-        if round == self.started_at
-            && let Some(uname) = self.voter(world, ucid)
-        {
-            self.dismissed_votes.insert(uname.to_lowercase());
-        }
+    ) -> Option<(OffsetDateTime, Instant)> {
+        let (_, deadline) = self.open_vote(world, ucid, now)?;
+        Some((self.started_at, deadline))
     }
 
     pub(crate) fn vote(
@@ -253,10 +247,9 @@ impl Race {
         now: Instant,
     ) {
         if round == self.started_at
-            && self.vote_prompt(world, ucid, now).is_some()
-            && let Some(uname) = self.voter(world, ucid)
+            && let Some((uname, _)) = self.open_vote(world, ucid, now)
         {
-            self.votes.insert(uname.to_lowercase(), up);
+            self.votes.insert(uname, up);
         }
     }
 

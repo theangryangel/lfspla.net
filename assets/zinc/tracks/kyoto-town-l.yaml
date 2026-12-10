@@ -1,0 +1,9 @@
+kind: ZincTrack
+name: Kyoto Town L
+track: KY1X
+layout: Kyoto Town L
+author: MicroSpecV
+times:
+  - set: { at: "05:15", date: 21 Jun, utc: 9 }
+  - set: { at: "12:00", date: 21 Jun, utc: 9 }
+  - set: { at: "18:30", date: 21 Jun, utc: 9 }

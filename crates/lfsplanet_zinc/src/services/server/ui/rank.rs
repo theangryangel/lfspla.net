@@ -3,6 +3,7 @@
 use insim::insim::BtnStyle;
 use insim_extra::ui::{Component, Effects, Node, Ui};
 
+use super::super::zinc::licence::{Driver, Ladder};
 use super::dialog::{
     Align, Dialog, inner_width, paginate, table_header, table_row, table_row_styled,
 };
@@ -21,6 +22,7 @@ pub(crate) struct Standing {
     pub(crate) yellows: u32,
     pub(crate) collisions: u32,
     pub(crate) safety_rating: i16,
+    pub(crate) next_unlock: String,
     pub(crate) classes: Vec<(String, Vec<String>)>,
 }
 
@@ -126,6 +128,7 @@ impl Component for RankCard {
                             ],
                         ));
                     }
+                    dialog = dialog.line(&standing.next_unlock);
                     dialog = dialog.line("Unlocked classes - select to view vehicles");
                     let (page, pages) =
                         paginate(standing.classes.len(), CLASSES_PER_PAGE, self.page);
@@ -151,6 +154,34 @@ impl Component for RankCard {
             }
         }
         dialog.close(RankMsg::Close).build()
+    }
+}
+
+/// The next rung's cars.
+pub(crate) fn next_unlock(ladder: &Ladder, driver: &Driver) -> String {
+    match driver.next_rung(ladder) {
+        Some(rung) => {
+            let cars: Vec<String> = rung
+                .vehicles
+                .iter()
+                .map(|entry| {
+                    match entry
+                        .min_safety_rating
+                        .filter(|&min| driver.safety_rating < min)
+                    {
+                        Some(min) => format!("{entry} (SR {})", crate::safety::format_rating(min)),
+                        None => entry.to_string(),
+                    }
+                })
+                .collect();
+            let needed = rung.points_required.saturating_sub(driver.points);
+            if needed <= 1 {
+                format!("^8Next point: ^3{}", cars.join("; "))
+            } else {
+                format!("^8In {needed} points: ^3{}", cars.join("; "))
+            }
+        }
+        None => "^2All points requirements met".to_string(),
     }
 }
 
@@ -228,6 +259,7 @@ mod tests {
             yellows: 0,
             collisions: 0,
             safety_rating: 499,
+            next_unlock: "All points requirements met".to_owned(),
             classes: (0..14)
                 .map(|i| (format!("Class {i}"), vehicles.clone()))
                 .collect(),
@@ -236,6 +268,11 @@ mod tests {
         let mut pool = ClickIdPool::new();
         let mut buttons = HashMap::new();
         render(&mut screen, &mut pool, &view, &mut buttons);
+        assert!(
+            buttons
+                .values()
+                .any(|btn| btn.text == "All points requirements met")
+        );
         assert_eq!(click(&mut screen, &mut pool, &buttons, ">"), [] as [(); 0]);
         render(&mut screen, &mut pool, &view, &mut buttons);
         assert_eq!(
