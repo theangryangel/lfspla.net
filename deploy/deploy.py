@@ -116,6 +116,7 @@ files.template(
     zinc_insim_address=host.data.get("zinc_insim_address"),
     zinc_admin_password=host.data.get("zinc_admin_password"),
     zinc_restart_after_seconds=host.data.zinc_restart_after_seconds,
+    zinc_practice_seconds=host.data.zinc_practice_seconds,
     zinc_join_url=host.data.get("zinc_join_url"),
     zinc_motd=host.data.get("zinc_motd"),
 )
