@@ -41,7 +41,7 @@ pub async fn run(settings: &ZincSettings, database: &DatabaseConnection) -> anyh
         .map(announcer::Announcer::new)
         .transpose()?;
     let ladder = zinc::licence::Ladder::load(database).await?;
-    let rotation = rotation::DbRotation::new(database.clone());
+    let rotation = rotation::DbRotation::new(database.clone(), settings.practice_duration());
     rotation.ensure_ready().await?;
     let (store, writer) = store::Store::spawn(database.clone());
 

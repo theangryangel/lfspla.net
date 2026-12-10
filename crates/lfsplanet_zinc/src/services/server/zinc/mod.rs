@@ -66,7 +66,9 @@ pub(crate) enum Cmd {
     Rank,
     /// Reopen the message of the day.
     Motd,
-    /// List the commands.
+    /// Toggle a private preview of the lower-left prompts.
+    Uidebug,
+    /// Open the clickable command guide. Again to close.
     Help,
     /// Move on to the next track now, or pick a specific combo with !rotate <id>.
     #[chat(admin)]
@@ -106,6 +108,7 @@ pub(crate) struct Zinc {
     /// Rate for future races; reset to normal when ZINC starts.
     xp_rate: u8,
     dialogs: HashMap<ConnectionId, OpenDialog>,
+    ui_previews: HashSet<ConnectionId>,
     /// The most recent combo whose lobby guide was offered to each connection.
     lobby_cars_shown: HashMap<ConnectionId, String>,
     motd: Option<Motd>,
@@ -113,6 +116,7 @@ pub(crate) struct Zinc {
 
 #[derive(Debug)]
 pub(crate) enum OpenDialog {
+    Help(Caller),
     Welcome(usize),
     Cars(cars::CarsNavigation),
     Rank(RankView),
@@ -122,6 +126,7 @@ pub(crate) enum OpenDialog {
 impl OpenDialog {
     fn panel(&self) -> Panel {
         match self {
+            Self::Help(_) => Panel::Help,
             Self::Welcome(_) => Panel::Welcome,
             Self::Cars(_) => Panel::Cars,
             Self::Rank(_) => Panel::Rank,
@@ -132,6 +137,7 @@ impl OpenDialog {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Panel {
+    Help,
     Welcome,
     Cars,
     Rank,
@@ -140,6 +146,8 @@ pub(crate) enum Panel {
 
 #[derive(Debug, Clone)]
 pub(crate) enum Msg {
+    HelpCommand(ConnectionId, &'static str),
+    HideUiPreview(ConnectionId),
     Vote {
         ucid: ConnectionId,
         round: time::OffsetDateTime,
@@ -183,6 +191,20 @@ impl Zinc {
         ucid: ConnectionId,
     ) -> Option<(time::OffsetDateTime, Option<bool>)> {
         self.race.as_ref()?.vote_view(world, ucid)
+    }
+
+    fn toggle_ui_preview(&mut self, ucid: ConnectionId) -> Effects<Msg> {
+        let text = if self.ui_previews.remove(&ucid) {
+            "^8UI preview off"
+        } else {
+            let _ = self.ui_previews.insert(ucid);
+            "^3UI preview on - !uidebug again to close; sample votes are not recorded"
+        };
+        Effects::new().message(text, ucid)
+    }
+
+    pub(crate) fn ui_preview(&self, ucid: ConnectionId) -> bool {
+        self.ui_previews.contains(&ucid)
     }
 
     pub(crate) fn vote_prompt(
@@ -263,6 +285,7 @@ impl Zinc {
             announced_combo: None,
             xp_rate: 1,
             dialogs: HashMap::new(),
+            ui_previews: HashSet::new(),
             lobby_cars_shown: HashMap::new(),
             motd: None,
         }
@@ -283,13 +306,19 @@ impl Zinc {
         self
     }
 
-    pub(crate) fn ladder(&self) -> &Ladder {
-        &self.ladder
-    }
-
     /// A connected driver's record, or a fresh one if not yet loaded.
     pub(crate) fn driver(&self, ucid: ConnectionId) -> Driver {
         self.connected.get(&ucid).copied().unwrap_or_default()
+    }
+
+    fn toggle_help(&mut self, caller: Caller) -> Effects<Msg> {
+        let ucid = caller.ucid;
+        let dialog = if matches!(self.dialog(ucid), Some(OpenDialog::Help(_))) {
+            None
+        } else {
+            Some(OpenDialog::Help(caller))
+        };
+        self.set_dialog(ucid, dialog)
     }
 
     pub(crate) fn dialog(&self, ucid: ConnectionId) -> Option<&OpenDialog> {
@@ -476,6 +505,7 @@ fn stopping(zinc: &mut Zinc, _: &Stopping, cx: &Context<'_>) -> Effects<Msg> {
 /// Load a connecting driver's record on demand, then greet them.
 fn joined(zinc: &mut Zinc, event: &Connected, _: &Context<'_>) -> Effects<Msg> {
     let ucid = event.info.ucid;
+    let _ = zinc.ui_previews.remove(&ucid);
     let _ = zinc.connected.remove(&ucid);
     let _ = zinc.loading_drivers.remove(&ucid);
     let _ = zinc.pending_joins.remove(&ucid);
@@ -497,6 +527,7 @@ fn joined(zinc: &mut Zinc, event: &Connected, _: &Context<'_>) -> Effects<Msg> {
 
 fn left(zinc: &mut Zinc, event: &Disconnected, _: &Context<'_>) -> Effects<Msg> {
     let ucid = event.ucid;
+    let _ = zinc.ui_previews.remove(&ucid);
     let _ = zinc.connected.remove(&ucid);
     let _ = zinc.loading_drivers.remove(&ucid);
     let _ = zinc.pending_joins.remove(&ucid);
@@ -506,6 +537,11 @@ fn left(zinc: &mut Zinc, event: &Disconnected, _: &Context<'_>) -> Effects<Msg> 
 
 fn message(zinc: &mut Zinc, msg: Msg, cx: &Context<'_>) -> Effects<Msg> {
     match msg {
+        Msg::HelpCommand(ucid, name) => help_command(zinc, ucid, name, cx),
+        Msg::HideUiPreview(ucid) => {
+            let _ = zinc.ui_previews.remove(&ucid);
+            Effects::none()
+        }
         Msg::Vote { ucid, round, up } => {
             if let Some(race) = &mut zinc.race {
                 race.vote(cx.world(), ucid, round, up, cx.now());
@@ -592,15 +628,28 @@ fn message(zinc: &mut Zinc, msg: Msg, cx: &Context<'_>) -> Effects<Msg> {
     }
 }
 
-fn help() -> String {
-    Cmd::COMMANDS
-        .iter()
-        .map(|c| {
-            let admin = if c.admin() { " ^1(admin)" } else { "" };
-            format!("^7!{c} ^8- {}{admin}", c.help())
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
+fn help_command(zinc: &mut Zinc, ucid: ConnectionId, name: &str, cx: &Context<'_>) -> Effects<Msg> {
+    let Some(OpenDialog::Help(caller)) = zinc.dialog(ucid) else {
+        return Effects::none();
+    };
+    let mut caller = caller.clone();
+    let connection = cx.world().connection(ucid);
+    if connection.is_none() && !ucid.local() {
+        return Effects::none();
+    }
+    caller.admin = ucid.local() || connection.is_some_and(|connection| connection.admin);
+    caller.uname = connection.map_or_else(String::new, |connection| connection.uname.clone());
+    let Some(usage) = Cmd::usage(name) else {
+        return Effects::none();
+    };
+    if usage.admin() && !caller.admin {
+        return caller.reply("^1This command is for admins only");
+    }
+    let Ok(cmd) = name.parse::<Cmd>() else {
+        return Effects::none();
+    };
+    zinc.set_dialog(ucid, None)
+        .and(command(zinc, caller, cmd, cx))
 }
 
 #[allow(
@@ -659,7 +708,8 @@ fn command(zinc: &mut Zinc, caller: Caller, cmd: Cmd, cx: &Context<'_>) -> Effec
             zinc.set_dialog(caller.ucid, Some(OpenDialog::Welcome(0)))
         }
         Cmd::Motd => Effects::none(),
-        Cmd::Help => caller.reply(help()),
+        Cmd::Uidebug => zinc.toggle_ui_preview(caller.ucid),
+        Cmd::Help => zinc.toggle_help(caller),
         Cmd::Xp { action, rate } => {
             if action
                 .as_deref()

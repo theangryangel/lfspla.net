@@ -8,8 +8,8 @@ use super::dialog::{Align, Dialog, table_header, table_row};
 
 pub(crate) const PER_PAGE: usize = 4;
 pub(crate) const CLASSES_PER_PAGE: usize = 6;
-const COLS: [u16; 5] = [50, 30, 24, 30, 18];
-const WIDTH: u16 = 154;
+const COLS: [u16; 5] = [50, 30, 24, 26, 16];
+const WIDTH: u16 = 148;
 
 /// Request the guide when the director's ready lobby first appears on the screen.
 pub(super) struct LobbyGuide;
@@ -75,12 +75,14 @@ pub(crate) enum CarsOut {
 
 pub(crate) fn render<M: Clone>(page: &CarsPage, map: impl Fn(CarsOut) -> M) -> Node<M> {
     let (title, width) = match &page.content {
-        CarsContent::Classes(_) => ("Cars at this venue".to_owned(), 104),
-        CarsContent::Vehicles { class, .. } => (format!("Cars at this venue / {class}"), WIDTH),
+        CarsContent::Classes(_) => (format!("Available at {}", page.venue), 104),
+        CarsContent::Vehicles { class, .. } => {
+            (format!("Available at {} / {class}", page.venue), WIDTH)
+        }
     };
     let mut dialog = Dialog::new(title)
         .width(width)
-        .line(format!("{} - Your licence: {}", page.venue, page.licence));
+        .line(format!("Your licence: {}", page.licence));
     match &page.content {
         CarsContent::Classes(classes) => {
             if classes.is_empty() {

@@ -2,9 +2,10 @@
 
 pub(crate) mod cars;
 pub(super) mod dialog;
+mod help;
+pub(crate) mod prompts;
 pub(crate) mod rank;
 pub(crate) mod top;
-pub(crate) mod topbar;
 
 use insim::identifiers::ConnectionId;
 use insim_extra::{
@@ -19,7 +20,7 @@ use top::TopOut;
 
 const BUTTON_HEIGHT: u16 = 5;
 
-/// The topbar and the player's open dialog, if any.
+/// Temporary prompts and the player's open dialog, if any.
 pub(crate) fn view(
     zinc: &Zinc,
     ucid: ConnectionId,
@@ -27,7 +28,7 @@ pub(crate) fn view(
     cx: &Context<'_>,
 ) -> Option<Node<Msg>> {
     let _ = cx.world().connection(ucid)?;
-    let mut root = ui::container().with_child(topbar::render(zinc, ucid, cx, ui));
+    let mut root = ui::container().with_child(prompts::render(zinc, ucid, cx, ui));
     if let Some(combo_id) = zinc.lobby_cars_prompt(ucid, cx, ui) {
         root = root.with_child(
             ui.child(
@@ -38,6 +39,15 @@ pub(crate) fn view(
         );
     }
     let dialog = match zinc.dialog(ucid) {
+        Some(OpenDialog::Help(_)) => Some(help::render(
+            ucid,
+            ucid.local()
+                || cx
+                    .world()
+                    .connection(ucid)
+                    .is_some_and(|connection| connection.admin),
+            zinc.motd().is_some(),
+        )),
         Some(OpenDialog::Welcome(page)) => zinc.motd().map(|motd| motd.render(ucid, *page)),
         Some(OpenDialog::Cars(_)) => zinc.cars_page(ucid, cx).map(|page| {
             cars::render(&page, |out| match out {

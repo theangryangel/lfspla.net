@@ -5,10 +5,9 @@
 //!   pass, restarting shortly after the winner.
 //! - A confirmed, clean result (`Res` without a disqualification) earns a point.
 //! - Yellow flags and collisions are counted, but only while you're racing.
-//! - A topbar pinned to every screen shows the race, points and the next car
-//!   to unlock.
+//! - Temporary lower-left prompts show countdowns, round votes and pit requirements.
 //! - A message of the day greets everyone as they connect, until they close it.
-//! - `!top` opens the leaderboard and `!rank` a card with your standing.
+//! - `!top` opens the leaderboard; `!rank` shows standing, points, SR and next unlocks.
 //! - `!cars` shows the active venue's variants, setups, and licence requirements.
 //! - A separate announcer periodically points players to the website and commands.
 //! - Each point unlocks more cars on the licence ladder (`zinc_vehicle`).

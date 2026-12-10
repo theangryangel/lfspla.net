@@ -42,6 +42,7 @@ zinc:
   admin_password: {{ zinc_admin_password | tojson }}
 {% endif %}
   restart_after_seconds: {{ zinc_restart_after_seconds | tojson }}
+  practice_seconds: {{ zinc_practice_seconds | tojson }}
 {% if zinc_join_url %}
   join_url: {{ zinc_join_url | tojson }}
 {% endif %}
