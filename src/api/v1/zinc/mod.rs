@@ -5,6 +5,7 @@
 
 mod catalogue;
 mod drivers;
+mod events;
 mod races;
 mod standings;
 
@@ -36,6 +37,7 @@ pub(super) fn router() -> OpenApiRouter<ApiState> {
         .merge(races::router())
         .merge(drivers::router())
         .merge(catalogue::router())
+        .merge(events::router())
 }
 
 /// A track, by code and name.

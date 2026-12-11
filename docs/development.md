@@ -14,6 +14,11 @@ just dev
 
 Open <http://localhost:5173/hotlaps/demo>. `just demo` inserts built-in tracks/vehicles and creates a closed **Demo** era with synthetic players, hotlaps, and ZINC races (debug builds only). Pass `--seed <n>` via `cargo run -- demo --yes --seed 123` to repeat a run.
 
+Demo generation also adds sample Zinc events for `/zinc/events`, including
+upcoming sessions and an archive. To add only events to an existing development
+database, run `cargo run -- demo --yes --zinc-events-only`. Repeated runs preserve
+existing events and never change the active server mode.
+
 ## Full setup (with LFS sign-in & mod sync)
 
 1. Run `just setup` (checks deps, starts PostgreSQL, runs migrations, creates `planet.yaml` if missing).

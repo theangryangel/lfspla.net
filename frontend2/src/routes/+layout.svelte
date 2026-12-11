@@ -136,7 +136,7 @@
 					<Wordmark />
 				</a>
 				<div class="ml-6">
-					<GlobalNavigation />
+					<GlobalNavigation eras={data.eras} />
 				</div>
 				<div class="ml-auto flex items-center gap-4">
 					<!-- Only on pages with help, which the topic above decides. -->
@@ -153,7 +153,7 @@
 							<SunIcon class="size-4" aria-hidden="true" />
 						{/if}
 					</Button>
-					<MobileNavigation />
+					<MobileNavigation eras={data.eras} />
 					{#if session.signedIn}
 						<div class="hidden sm:block">
 							<DropdownMenu.Root>

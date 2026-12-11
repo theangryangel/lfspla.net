@@ -12,6 +12,8 @@ use std::time::Duration;
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct ZincSettings {
+    /// Stable identity used to select this server's persistent active event.
+    pub server_id: String,
     /// LFS InSim address (`host:port`). Start InSim in LFS with `/insim 29999`.
     pub insim_address: String,
     /// InSim admin password, if the host requires one. The director needs it
@@ -37,6 +39,7 @@ pub struct ZincSettings {
 impl Default for ZincSettings {
     fn default() -> Self {
         Self {
+            server_id: "default".into(),
             insim_address: "127.0.0.1:29999".into(),
             admin_password: None,
             restart_after_seconds: 120,
@@ -51,6 +54,7 @@ impl Default for ZincSettings {
 impl std::fmt::Debug for ZincSettings {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("ZincSettings")
+            .field("server_id", &self.server_id)
             .field("insim_address", &self.insim_address)
             .field(
                 "admin_password",

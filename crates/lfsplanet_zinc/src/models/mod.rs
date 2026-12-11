@@ -6,6 +6,8 @@
 pub mod combo;
 pub mod combo_vehicle;
 pub mod entry;
+pub mod event;
+pub mod event_result;
 pub mod incident;
 pub mod round;
 pub mod stats;

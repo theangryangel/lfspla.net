@@ -36,6 +36,127 @@ async fn ok(state: &ApiState, path: &str) -> Value {
     body
 }
 
+#[sqlx::test(migrator = "lfsplanet_core::db::MIGRATOR")]
+#[cfg_attr(not(feature = "test-database"), ignore = "requires PostgreSQL")]
+async fn events_expose_the_manual_schedule_and_details_for_one_server(
+    pool: sqlx::PgPool,
+) -> anyhow::Result<()> {
+    sqlx::query(
+        "INSERT INTO zinc_event (id, server_id, title, description, kind, status, scheduled_start_at, config)
+         VALUES
+         (1, 'default', 'Active event', 'Plain text <rules>', 'idle', 'active', '2030-01-01T18:00:00Z', '{\"private\":true}'),
+         (2, 'default', 'Shortcut evening', 'Find your route.', 'shortcut', 'scheduled', '2027-01-01T18:00:00Z', '{}'),
+         (3, 'default', 'Still scheduled', '', 'shortcut', 'scheduled', '2020-01-01T18:00:00Z', '{}'),
+         (4, 'default', 'Paused event', '', 'idle', 'paused', '2027-01-02T18:00:00Z', '{}'),
+         (5, 'default', 'Later event', '', 'precision', 'scheduled', '2027-01-03T18:00:00Z', '{}'),
+         (6, 'default', 'Completed event', '', 'shortcut', 'completed', '2025-01-01T18:00:00Z', '{}'),
+         (7, 'default', 'Cancelled event', '', 'shortcut', 'cancelled', '2024-01-01T18:00:00Z', '{}'),
+         (8, 'other-server', 'Another server', '', 'idle', 'active', '2027-01-01T18:00:00Z', '{}')"
+    ).execute(&pool).await?;
+    let mut state = ApiState::for_tests(sea_orm::SqlxPostgresConnector::from_sqlx_postgres_pool(
+        pool,
+    ));
+    state.zinc_join_url = Some("lfs://join=Test%20Server".into());
+    let upcoming = ok(&state, "/api/v1/zinc/events?per_page=2").await;
+    assert_eq!(upcoming["pagination"]["total_items"], 5);
+    assert_eq!(upcoming["items"][0]["id"], 1);
+    assert_eq!(upcoming["items"][1]["id"], 3);
+    let next = ok(&state, "/api/v1/zinc/events?per_page=2&page=2").await;
+    assert_eq!(next["items"][0]["id"], 2);
+    let past = ok(&state, "/api/v1/zinc/events?view=past").await;
+    assert_eq!(past["pagination"]["total_items"], 2);
+    assert_eq!(past["items"][0]["id"], 6);
+    assert_eq!(past["items"][1]["id"], 7);
+    let all = ok(&state, "/api/v1/zinc/events?view=all&kind=shortcut").await;
+    assert_eq!(all["pagination"]["total_items"], 4);
+    let detail = ok(&state, "/api/v1/zinc/events/1").await;
+    assert_eq!(detail["event"]["description"], "Plain text <rules>");
+    assert_eq!(detail["event"]["status"], "active");
+    assert_eq!(
+        detail["event"]["scheduled_start_at"],
+        "2030-01-01T18:00:00Z"
+    );
+    assert_eq!(detail["event"]["scheduled_end_at"], Value::Null);
+    assert_eq!(detail["join_url"], "lfs://join=Test%20Server");
+    assert!(detail["event"].get("config").is_none());
+    assert_eq!(
+        request(&state, "/api/v1/zinc/events/8").await.0,
+        StatusCode::NOT_FOUND
+    );
+    state.zinc_server_id = "other-server".into();
+    assert_eq!(
+        ok(&state, "/api/v1/zinc/events").await["pagination"]["total_items"],
+        1
+    );
+    Ok(())
+}
+
+#[sqlx::test(migrator = "lfsplanet_core::db::MIGRATOR")]
+#[cfg_attr(not(feature = "test-database"), ignore = "requires PostgreSQL")]
+async fn event_results_are_ranked_paginated_and_scoped_to_the_server(
+    pool: sqlx::PgPool,
+) -> anyhow::Result<()> {
+    use lfsplanet_core::models::player::Model as Player;
+    use lfsplanet_zinc::{
+        models::{
+            event::{EventKind, EventStatus},
+            event_result::EventResultData,
+        },
+        services::{event_results, events},
+    };
+    use sea_orm::{ActiveModelTrait, Set};
+    let state = ApiState::for_tests(sea_orm::SqlxPostgresConnector::from_sqlx_postgres_pool(
+        pool,
+    ));
+    let a = Player::record_seen(&state.database, "results-a", "Alice")
+        .await?
+        .id;
+    let b = Player::record_seen(&state.database, "results-b", "Bob")
+        .await?
+        .id;
+    let data = EventResultData::Shortcut {
+        vehicle: "XFG".into(),
+        best_time_ms: 42_000,
+        attempts: 3,
+    };
+    let slower = EventResultData::Shortcut {
+        vehicle: "XFG".into(),
+        best_time_ms: 43_000,
+        attempts: 3,
+    };
+    let mut event: lfsplanet_zinc::models::event::ActiveModel =
+        events::create_idle(&state.database, "default")
+            .await?
+            .into();
+    event.kind = Set(EventKind::Shortcut);
+    event.status = Set(EventStatus::Paused);
+    let event = event.update(&state.database).await?;
+    event_results::record(&state.database, event.id, a, data).await?;
+    event_results::record(&state.database, event.id, b, slower.clone()).await?;
+    let path = format!("/api/v1/zinc/events/{}/results", event.id);
+    let result = ok(&state, &format!("{path}?per_page=1&page=2")).await;
+    assert_eq!(result["pagination"]["total_items"], 2);
+    assert_eq!(result["items"][0]["player"]["lfs_username"], "results-b");
+    assert_eq!(result["items"][0]["position"], 2);
+    assert_eq!(result["items"][0]["data"], serde_json::to_value(slower)?);
+    let elsewhere = events::create_idle(&state.database, "other").await?;
+    assert_eq!(
+        request(
+            &state,
+            &format!("/api/v1/zinc/events/{}/results", elsewhere.id)
+        )
+        .await
+        .0,
+        StatusCode::NOT_FOUND
+    );
+    let idle = events::create_idle(&state.database, "default").await?;
+    assert_eq!(
+        ok(&state, &format!("/api/v1/zinc/events/{}/results", idle.id)).await["items"],
+        json!([])
+    );
+    Ok(())
+}
+
 fn entry(uname: &str, position: Option<u8>, best_lap_ms: u64) -> EntryRecord {
     EntryRecord {
         driver: DriverName {

@@ -255,6 +255,269 @@ export class ZincClient {
   }
 
   /**
+   * @param {LfsplanetApi.ListZincEventsRequest} request
+   * @param {ZincClient.RequestOptions} requestOptions - Request-specific configuration.
+   *
+   * @throws {@link LfsplanetApi.BadRequestError}
+   *
+   * @example
+   *     await client.zinc.listZincEvents()
+   */
+  public listZincEvents(
+    request: LfsplanetApi.ListZincEventsRequest = {},
+    requestOptions?: ZincClient.RequestOptions,
+  ): core.HttpResponsePromise<LfsplanetApi.PaginatedResponseZincEventSummary> {
+    return core.HttpResponsePromise.fromPromise(
+      this.__listZincEvents(request, requestOptions),
+    );
+  }
+
+  private async __listZincEvents(
+    request: LfsplanetApi.ListZincEventsRequest = {},
+    requestOptions?: ZincClient.RequestOptions,
+  ): Promise<
+    core.WithRawResponse<LfsplanetApi.PaginatedResponseZincEventSummary>
+  > {
+    const { view, kind, page, per_page: perPage } = request;
+    const _queryParams: Record<string, unknown> = {
+      view: view != null ? view : undefined,
+      kind: kind != null ? kind : undefined,
+      page,
+      per_page: perPage,
+    };
+    let _headers: core.Fetcher.Args["headers"] = mergeHeaders(
+      this._options?.headers,
+      requestOptions?.headers,
+    );
+    const _response = await core.fetcher({
+      url: core.url.join(
+        (await core.Supplier.get(this._options.baseUrl)) ??
+          (await core.Supplier.get(this._options.environment)),
+        "api/v1/zinc/events",
+      ),
+      method: "GET",
+      headers: _headers,
+      queryString: core.url
+        .queryBuilder()
+        .addMany(_queryParams)
+        .mergeAdditional(requestOptions?.queryParams)
+        .build(),
+      timeoutMs:
+        (requestOptions?.timeoutInSeconds ??
+          this._options?.timeoutInSeconds ??
+          60) * 1000,
+      maxRetries: requestOptions?.maxRetries ?? this._options?.maxRetries,
+      abortSignal: requestOptions?.abortSignal,
+      fetchFn: this._options?.fetch,
+      logging: this._options.logging,
+    });
+    if (_response.ok) {
+      return {
+        data: _response.body as LfsplanetApi.PaginatedResponseZincEventSummary,
+        rawResponse: _response.rawResponse,
+      };
+    }
+
+    if (_response.error.reason === "status-code") {
+      switch (_response.error.statusCode) {
+        case 400:
+          throw new LfsplanetApi.BadRequestError(
+            _response.error.body as LfsplanetApi.ErrorResponse,
+            _response.rawResponse,
+          );
+        default:
+          throw new errors.LfsplanetApiError({
+            statusCode: _response.error.statusCode,
+            body: _response.error.body,
+            rawResponse: _response.rawResponse,
+          });
+      }
+    }
+
+    return handleNonStatusCodeError(
+      _response.error,
+      _response.rawResponse,
+      "GET",
+      "/api/v1/zinc/events",
+    );
+  }
+
+  /**
+   * @param {LfsplanetApi.GetZincEventRequest} request
+   * @param {ZincClient.RequestOptions} requestOptions - Request-specific configuration.
+   *
+   * @throws {@link LfsplanetApi.NotFoundError}
+   *
+   * @example
+   *     await client.zinc.getZincEvent({
+   *         id: 1000000
+   *     })
+   */
+  public getZincEvent(
+    request: LfsplanetApi.GetZincEventRequest,
+    requestOptions?: ZincClient.RequestOptions,
+  ): core.HttpResponsePromise<LfsplanetApi.ZincEventResponse> {
+    return core.HttpResponsePromise.fromPromise(
+      this.__getZincEvent(request, requestOptions),
+    );
+  }
+
+  private async __getZincEvent(
+    request: LfsplanetApi.GetZincEventRequest,
+    requestOptions?: ZincClient.RequestOptions,
+  ): Promise<core.WithRawResponse<LfsplanetApi.ZincEventResponse>> {
+    const { id } = request;
+    let _headers: core.Fetcher.Args["headers"] = mergeHeaders(
+      this._options?.headers,
+      requestOptions?.headers,
+    );
+    const _response = await core.fetcher({
+      url: core.url.join(
+        (await core.Supplier.get(this._options.baseUrl)) ??
+          (await core.Supplier.get(this._options.environment)),
+        `api/v1/zinc/events/${core.url.encodePathParam(id)}`,
+      ),
+      method: "GET",
+      headers: _headers,
+      queryString: core.url
+        .queryBuilder()
+        .mergeAdditional(requestOptions?.queryParams)
+        .build(),
+      timeoutMs:
+        (requestOptions?.timeoutInSeconds ??
+          this._options?.timeoutInSeconds ??
+          60) * 1000,
+      maxRetries: requestOptions?.maxRetries ?? this._options?.maxRetries,
+      abortSignal: requestOptions?.abortSignal,
+      fetchFn: this._options?.fetch,
+      logging: this._options.logging,
+    });
+    if (_response.ok) {
+      return {
+        data: _response.body as LfsplanetApi.ZincEventResponse,
+        rawResponse: _response.rawResponse,
+      };
+    }
+
+    if (_response.error.reason === "status-code") {
+      switch (_response.error.statusCode) {
+        case 404:
+          throw new LfsplanetApi.NotFoundError(
+            _response.error.body as LfsplanetApi.ErrorResponse,
+            _response.rawResponse,
+          );
+        default:
+          throw new errors.LfsplanetApiError({
+            statusCode: _response.error.statusCode,
+            body: _response.error.body,
+            rawResponse: _response.rawResponse,
+          });
+      }
+    }
+
+    return handleNonStatusCodeError(
+      _response.error,
+      _response.rawResponse,
+      "GET",
+      "/api/v1/zinc/events/{id}",
+    );
+  }
+
+  /**
+   * @param {LfsplanetApi.ListZincEventResultsRequest} request
+   * @param {ZincClient.RequestOptions} requestOptions - Request-specific configuration.
+   *
+   * @throws {@link LfsplanetApi.BadRequestError}
+   * @throws {@link LfsplanetApi.NotFoundError}
+   *
+   * @example
+   *     await client.zinc.listZincEventResults({
+   *         id: 1000000
+   *     })
+   */
+  public listZincEventResults(
+    request: LfsplanetApi.ListZincEventResultsRequest,
+    requestOptions?: ZincClient.RequestOptions,
+  ): core.HttpResponsePromise<LfsplanetApi.PaginatedResponseZincEventResult> {
+    return core.HttpResponsePromise.fromPromise(
+      this.__listZincEventResults(request, requestOptions),
+    );
+  }
+
+  private async __listZincEventResults(
+    request: LfsplanetApi.ListZincEventResultsRequest,
+    requestOptions?: ZincClient.RequestOptions,
+  ): Promise<
+    core.WithRawResponse<LfsplanetApi.PaginatedResponseZincEventResult>
+  > {
+    const { id, page, per_page: perPage } = request;
+    const _queryParams: Record<string, unknown> = {
+      page,
+      per_page: perPage,
+    };
+    let _headers: core.Fetcher.Args["headers"] = mergeHeaders(
+      this._options?.headers,
+      requestOptions?.headers,
+    );
+    const _response = await core.fetcher({
+      url: core.url.join(
+        (await core.Supplier.get(this._options.baseUrl)) ??
+          (await core.Supplier.get(this._options.environment)),
+        `api/v1/zinc/events/${core.url.encodePathParam(id)}/results`,
+      ),
+      method: "GET",
+      headers: _headers,
+      queryString: core.url
+        .queryBuilder()
+        .addMany(_queryParams)
+        .mergeAdditional(requestOptions?.queryParams)
+        .build(),
+      timeoutMs:
+        (requestOptions?.timeoutInSeconds ??
+          this._options?.timeoutInSeconds ??
+          60) * 1000,
+      maxRetries: requestOptions?.maxRetries ?? this._options?.maxRetries,
+      abortSignal: requestOptions?.abortSignal,
+      fetchFn: this._options?.fetch,
+      logging: this._options.logging,
+    });
+    if (_response.ok) {
+      return {
+        data: _response.body as LfsplanetApi.PaginatedResponseZincEventResult,
+        rawResponse: _response.rawResponse,
+      };
+    }
+
+    if (_response.error.reason === "status-code") {
+      switch (_response.error.statusCode) {
+        case 400:
+          throw new LfsplanetApi.BadRequestError(
+            _response.error.body as LfsplanetApi.ErrorResponse,
+            _response.rawResponse,
+          );
+        case 404:
+          throw new LfsplanetApi.NotFoundError(
+            _response.error.body as LfsplanetApi.ErrorResponse,
+            _response.rawResponse,
+          );
+        default:
+          throw new errors.LfsplanetApiError({
+            statusCode: _response.error.statusCode,
+            body: _response.error.body,
+            rawResponse: _response.rawResponse,
+          });
+      }
+    }
+
+    return handleNonStatusCodeError(
+      _response.error,
+      _response.rawResponse,
+      "GET",
+      "/api/v1/zinc/events/{id}/results",
+    );
+  }
+
+  /**
    * @param {LfsplanetApi.ListZincRacesRequest} request
    * @param {ZincClient.RequestOptions} requestOptions - Request-specific configuration.
    *

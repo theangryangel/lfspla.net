@@ -33,6 +33,7 @@
 		{ href: '/zinc', label: 'Overview', match: ['/zinc'] },
 		{ href: '/zinc/standings', label: 'Standings', match: ['/zinc/standings'] },
 		{ href: '/zinc/races', label: 'Races', match: ['/zinc/races'] },
+		{ href: '/zinc/events', label: 'Special events', match: ['/zinc/events'] },
 		{
 			href: '/zinc/about',
 			label: 'About',

@@ -7,6 +7,9 @@
 //! are loaded from PostgreSQL (seeded via `lfsplanet seed`).
 
 mod announcer;
+mod control;
+mod controller;
+mod idle;
 mod motd;
 mod rotation;
 pub(crate) mod store;
@@ -19,9 +22,9 @@ use anyhow::Context;
 use insim::{
     Session,
     identifiers::RequestId,
-    insim::{Isi, IsiFlags, VtnAction},
+    insim::{Isi, IsiFlags},
 };
-use insim_extra::kitcar::{Host, director::RaceDirector, services::no_vote::NoVote};
+use insim_extra::kitcar::Host;
 use sea_orm::DatabaseConnection;
 
 use crate::ZincSettings;
@@ -32,19 +35,15 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 /// How long to let queued races finish writing after LFS disconnects.
 const WRITER_DRAIN_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// Load the seeded ladder and combos, connect to LFS, and run ZINC until the
-/// connection closes.
+/// Restore the selected mode, connect to LFS, and reconcile manual event
+/// changes until shutdown or disconnection. Normal Zinc is the default mode.
 pub async fn run(settings: &ZincSettings, database: &DatabaseConnection) -> anyhow::Result<()> {
-    let announcer = settings
-        .announcer
-        .as_ref()
-        .map(announcer::Announcer::new)
-        .transpose()?;
-    let ladder = zinc::licence::Ladder::load(database).await?;
-    let rotation = rotation::DbRotation::new(database.clone(), settings.practice_duration());
-    rotation.ensure_ready().await?;
-    let (store, writer) = store::Store::spawn(database.clone());
-
+    anyhow::ensure!(
+        !settings.server_id.trim().is_empty(),
+        "zinc.server_id must not be blank"
+    );
+    let event = crate::services::events::active(database, &settings.server_id).await?;
+    let prepared = controller::prepare(settings, database, event).await?;
     let address = settings.insim_address.as_str();
     let stream = tokio::time::timeout(CONNECT_TIMEOUT, tokio::net::TcpStream::connect(address))
         .await
@@ -69,41 +68,9 @@ pub async fn run(settings: &ZincSettings, database: &DatabaseConnection) -> anyh
         .context("InSim handshake failed")?;
     tracing::info!(address, "connected to InSim");
 
-    let mut host = Host::spawn(session);
-    // No car restrictions here: the ZINC service licenses each driver's cars.
-    let director = RaceDirector::new(rotation.clone()).auto_restart(settings.restart_after());
-    host.start_director(director).await?;
-    let _zinc = host
-        .start(zinc::router(
-            zinc::Zinc::new(ladder)
-                .with_store(store)
-                .with_rotation(rotation)
-                .with_motd(settings.motd.as_ref().map(motd::Motd::new)),
-        ))
-        .await?;
-    let _announcer = match announcer {
-        Some(announcer) => Some(host.start(announcer).await?),
-        None => None,
-    };
-    // A restart or qualifying vote would cut across the director's rotation.
-    // Voting to end the race is fine: the director moves on from there.
-    let _no_vote = host
-        .start(
-            NoVote::new([VtnAction::Restart, VtnAction::Qualify]).message(
-                "^3Sorry, no restart or qualifying votes here - races restart on their own",
-            ),
-        )
-        .await?;
-    let closed = tokio::select! {
-        result = host.closed() => {
-            drop(host);
-            result
-        }
-        () = shutdown_signal() => {
-            tracing::info!("shutting down ZINC");
-            host.shutdown().await
-        }
-    };
+    let host = Host::spawn(session);
+    let (store, writer) = store::Store::spawn(database.clone());
+    let closed = controller::run(host, settings, database, prepared, store).await;
     if tokio::time::timeout(WRITER_DRAIN_TIMEOUT, writer)
         .await
         .is_err()

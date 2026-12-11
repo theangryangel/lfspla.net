@@ -36,3 +36,4 @@ export * as webhooks from "./webhooks/index.js";
 export * from "./webhooks/client/requests/index.js";
 export * as zinc from "./zinc/index.js";
 export * from "./zinc/client/requests/index.js";
+export * from "./zinc/types/index.js";

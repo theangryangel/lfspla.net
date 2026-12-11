@@ -144,6 +144,10 @@ pub fn application(database: &DatabaseConnection, settings: &Settings) -> anyhow
         object_store,
         hotlaps: settings.hotlaps.clone(),
         site_notice: settings.web.site_notice.clone(),
+        zinc_server_id: settings
+            .zinc
+            .as_ref()
+            .map_or_else(|| "default".into(), |zinc| zinc.server_id.clone()),
         zinc_join_url: settings
             .zinc
             .as_ref()

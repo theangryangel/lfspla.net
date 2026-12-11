@@ -36,6 +36,9 @@ Actions stay in Geist. Avoid extra uppercase eyebrows or labels that repeat the 
 
 ## Page headers
 
+Global Hotlaps & Drag navigation opens the era mega menu on desktop and an
+expandable era list on mobile. The `/hotlaps` overview remains available directly.
+
 Every page uses one of four headers:
 
 - **List pages** (drivers, teams, tracks, vehicles, events): page title + actions on one row, then filters.
@@ -44,6 +47,16 @@ Every page uses one of four headers:
 - **Detail pages** (driver, team, track): `PageIdentity` band with `BackLink` to the parent list, `h1`, metadata/actions, and highlights; split content with `DataSplit` (main + side).
 
 Pages using these headers don't need breadcrumbs or a duplicate title band below them.
+
+Zinc event details use a compact `PageIdentity` band and the same `DataSplit`
+structure as race details, without a back link or record highlight. The band
+contains the format icon, title, ID and status tag; Start and Finish sit in
+Taking part. The Events navigation
+item provides the way back to the schedule. Event listings use the standard data table and Geist row typography, matching
+Zinc races, with compact format icons beside the event names. Each format has a shared mark and accent:
+Shortcut uses a cyan route symbol, precision a purple timer, and intermissions
+a neutral coffee cup. These identify the format;
+event lifecycle status stays separately labelled.
 
 ## Layout & dates
 

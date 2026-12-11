@@ -7,6 +7,7 @@
 	import RacesTable from '#lib/components/app/zinc/RacesTable.svelte';
 	import StandingsTable from '#lib/components/app/zinc/StandingsTable.svelte';
 	import ZincHeader from '#lib/components/app/zinc/ZincHeader.svelte';
+	import EventsTable from '#lib/components/app/zinc/EventsTable.svelte';
 	import { Progress } from '#lib/components/ui/progress/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { useSession } from '#lib/session.svelte.js';
@@ -220,16 +221,38 @@
 				<Empty title="No results yet"><p>Be the first on the board.</p></Empty>
 			{/if}
 		</section>
-		<section aria-labelledby="zinc-races" class="min-w-0 space-y-3">
-			<div class="flex items-baseline justify-between gap-3">
-				<h2 id="zinc-races" class="racing-section-title">Latest races</h2>
-			</div>
-			{#if data.races.items.length}
-				<RacesTable races={data.races.items} />
-			{:else}
-				<Empty title="No races yet" />
+		<div class="min-w-0 space-y-8">
+			{#if data.events?.items.length}
+				<section aria-labelledby="zinc-events" class="min-w-0 space-y-3">
+					<div class="flex items-baseline justify-between gap-3">
+						<h2 id="zinc-events" class="racing-section-title">
+							Special events
+						</h2>
+						<a
+							href="/zinc/events"
+							class="inline-flex items-center gap-1 text-sm font-medium underline-offset-4 hover:underline"
+						>
+							All special events<ArrowRightIcon
+								class="size-3.5"
+								aria-hidden="true"
+							/>
+						</a>
+					</div>
+					<EventsTable events={data.events.items} />
+				</section>
 			{/if}
-		</section>
+
+			<section aria-labelledby="zinc-races" class="min-w-0 space-y-3">
+				<div class="flex items-baseline justify-between gap-3">
+					<h2 id="zinc-races" class="racing-section-title">Latest races</h2>
+				</div>
+				{#if data.races.items.length}
+					<RacesTable races={data.races.items} />
+				{:else}
+					<Empty title="No races yet" />
+				{/if}
+			</section>
+		</div>
 	</div>
 </main>
 
