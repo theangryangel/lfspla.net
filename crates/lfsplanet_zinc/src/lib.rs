@@ -12,6 +12,8 @@
 //! - A separate announcer periodically points players to the website and commands.
 //! - Each point unlocks more cars on the licence ladder (`zinc_vehicle`).
 //!   Drivers keep every car they unlock.
+//! - A persistent active event can replace normal Zinc with another service.
+//!   The initial Idle format provides a quiet spectator lobby.
 
 pub mod combo_config;
 pub mod models;

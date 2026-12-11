@@ -1,6 +1,7 @@
 mod generate;
 mod persist;
 mod zinc;
+mod zinc_events;
 
 use crate::{cli::Args, settings::Settings};
 use anyhow::ensure;
@@ -23,6 +24,9 @@ pub(crate) struct DemoArgs {
     /// Only race the demo players already in the database: no new players or hotlaps.
     #[arg(long)]
     pub zinc_only: bool,
+    /// Only add example Zinc events: no new players, hotlaps or races.
+    #[arg(long, conflicts_with = "zinc_only")]
+    pub zinc_events_only: bool,
     /// Seed for repeatable generation; randomly chosen when omitted.
     #[arg(long)]
     pub seed: Option<u64>,
@@ -33,6 +37,18 @@ pub(crate) async fn run(args: &Args, options: &DemoArgs) -> anyhow::Result<()> {
     let settings = Settings::load(&args.config)?;
     eprintln!("Connecting to the database for demo generation...");
     let database = db::connect(&settings.database, 2).await?;
+    let now = time::OffsetDateTime::now_utc();
+    let server_id = settings
+        .zinc
+        .as_ref()
+        .map_or("default", |zinc| zinc.server_id.as_str());
+    let events = zinc_events::populate(&database, server_id, now).await?;
+    println!("Inserted {events} demo Zinc events (existing events preserved).");
+    if options.zinc_events_only {
+        let results = zinc_events::populate_results(&database, server_id, now).await?;
+        println!("Inserted {results} demo event results (existing results preserved).");
+        return Ok(());
+    }
     if !options.zinc_only {
         let count = persist::populate(&database, options).await?;
         println!(
@@ -40,17 +56,13 @@ pub(crate) async fn run(args: &Args, options: &DemoArgs) -> anyhow::Result<()> {
             options.players
         );
     }
+    let results = zinc_events::populate_results(&database, server_id, now).await?;
+    println!("Inserted {results} demo event results (existing results preserved).");
     if options.zinc_races > 0 {
         let mut rng = <rand::rngs::StdRng as rand::SeedableRng>::seed_from_u64(
             options.seed.unwrap_or_else(rand::random),
         );
-        zinc::populate(
-            &database,
-            &mut rng,
-            options.zinc_races,
-            time::OffsetDateTime::now_utc(),
-        )
-        .await?;
+        zinc::populate(&database, &mut rng, options.zinc_races, now).await?;
         println!(
             "Inserted {} ZINC races between demo players.",
             options.zinc_races

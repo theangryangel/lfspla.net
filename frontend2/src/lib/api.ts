@@ -12,6 +12,7 @@ export type {
 export type {
   ListHotlapsRequestColumn as HotlapListColumn,
   ListHotlapsRequestOrder as Ordering,
+  ListZincEventsRequestView as ZincEventView,
 } from "@lfsplanet/sdk/api";
 
 export type Fetch = typeof globalThis.fetch;

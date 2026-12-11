@@ -20,6 +20,7 @@ pub struct ApiState {
     pub(crate) hotlaps: HotlapSettings,
     pub(crate) site_notice: Option<String>,
     pub(crate) zinc_join_url: Option<String>,
+    pub(crate) zinc_server_id: String,
 }
 
 impl ApiState {
@@ -47,6 +48,7 @@ impl ApiState {
             hotlaps: HotlapSettings::default(),
             site_notice: None,
             zinc_join_url: None,
+            zinc_server_id: "default".into(),
         }
     }
 }

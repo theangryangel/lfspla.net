@@ -23,7 +23,7 @@ pub(super) struct PendingJoin {
     pub(super) tyres: [TyreCompound; 4],
 }
 
-pub(super) fn jrr_reply(ucid: ConnectionId, jrraction: JrrAction) -> Jrr {
+pub(crate) fn jrr_reply(ucid: ConnectionId, jrraction: JrrAction) -> Jrr {
     Jrr {
         reqi: RequestId(0),
         plid: PlayerId(0),
@@ -375,6 +375,9 @@ pub(super) fn car_selected(zinc: &mut Zinc, slc: &Slc, cx: &Context<'_>) -> Effe
 /// players yet), and waits for the answer. Let them out only in a car they've
 /// unlocked.
 pub(super) fn join_request(zinc: &mut Zinc, npl: &Npl, cx: &Context<'_>) -> Effects<Msg> {
+    if npl.nump == 0 && !zinc.enabled.load(std::sync::atomic::Ordering::SeqCst) {
+        return Effects::none();
+    }
     let handicap = Handicap::new(npl.h_mass, npl.h_tres);
     if npl.nump != 0 {
         if let Some(race) = &mut zinc.race {

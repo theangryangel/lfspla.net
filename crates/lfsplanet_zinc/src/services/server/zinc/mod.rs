@@ -15,6 +15,7 @@ mod tyres;
 use std::{
     collections::{HashMap, HashSet},
     num::NonZeroU8,
+    sync::{Arc, atomic::AtomicBool},
 };
 
 use insim::{
@@ -92,6 +93,8 @@ enum LoadTask {
 /// Live ZINC state: only currently connected players and the active race.
 #[derive(Debug)]
 pub(crate) struct Zinc {
+    /// The permanent control service answers joins while this mode is disabled.
+    enabled: Arc<AtomicBool>,
     ladder: Ladder,
     store: Store,
     rotation: Option<DbRotation>,
@@ -182,6 +185,8 @@ pub(crate) enum Msg {
 fn map_err_string<T>(result: anyhow::Result<T>) -> Result<T, String> {
     result.map_err(|error| format!("{error:#}"))
 }
+
+pub(super) use join::jrr_reply as join_reply;
 
 impl Zinc {
     #[cfg(test)]
@@ -274,6 +279,7 @@ impl Zinc {
 
     pub(crate) fn new(ladder: Ladder) -> Self {
         Self {
+            enabled: Arc::new(AtomicBool::new(true)),
             ladder,
             store: Store::default(),
             rotation: None,
@@ -293,6 +299,11 @@ impl Zinc {
 
     pub(crate) fn with_store(mut self, store: Store) -> Self {
         self.store = store;
+        self
+    }
+
+    pub(crate) fn with_enabled(mut self, enabled: Arc<AtomicBool>) -> Self {
+        self.enabled = enabled;
         self
     }
 
@@ -499,7 +510,11 @@ fn started(zinc: &mut Zinc, _: &Started, cx: &Context<'_>) -> Effects<Msg> {
     reason = "Router::on passes inputs by reference"
 )]
 fn stopping(zinc: &mut Zinc, _: &Stopping, cx: &Context<'_>) -> Effects<Msg> {
-    zinc.finish_race(cx.world())
+    let mut effects = zinc.finish_race(cx.world());
+    for (ucid, _) in zinc.pending_joins.drain() {
+        effects = effects.packet(jrr_reply(ucid, JrrAction::Reject));
+    }
+    effects
 }
 
 /// Load a connecting driver's record on demand, then greet them.
