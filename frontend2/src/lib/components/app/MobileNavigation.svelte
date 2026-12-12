@@ -1,11 +1,14 @@
 <script lang="ts">
 	import DestinationMenuContent from './DestinationMenuContent.svelte';
+	import HotlapMenuContent from './HotlapMenuContent.svelte';
+	import type { EraSummary } from '#lib/api.js';
 	import { accountLinks } from './navigation.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { useSession } from '#lib/session.svelte.js';
 	import MenuIcon from '@lucide/svelte/icons/menu';
 	import XIcon from '@lucide/svelte/icons/x';
 
+	let { eras }: { eras: EraSummary[] } = $props();
 	const session = useSession();
 	let mobileOpen = $state(false);
 
@@ -41,23 +44,22 @@
 			aria-label="Global"
 			class="dark absolute left-0 right-0 top-full z-50 max-h-[80dvh] overflow-y-auto border-y bg-background p-6 text-foreground shadow-lg"
 		>
-			<a
-				href="/hotlaps"
-				onclick={closeMobileMenu}
-				class="-mx-6 block border-b border-white/10 px-6 pb-4 text-base font-semibold transition-colors hover:text-brand-yellow"
-			>
-				Hotlaps &amp; Drag
-			</a>
+			<details open class="-mx-6 border-b border-white/10 pb-4">
+				<summary class="cursor-pointer px-6 text-base font-semibold">
+					Hotlaps &amp; Drag
+				</summary>
+				<HotlapMenuContent {eras} onNavigate={closeMobileMenu} />
+			</details>
 			<details class="-mx-6 border-b border-white/10 py-4">
-				<summary class="cursor-pointer px-6 text-base font-semibold"
-					>Online</summary
-				>
+				<summary class="cursor-pointer px-6 text-base font-semibold">
+					Online
+				</summary>
 				<DestinationMenuContent section="online" onNavigate={closeMobileMenu} />
 			</details>
 			<details class="-mx-6 border-y border-white/10 py-4">
-				<summary class="cursor-pointer px-6 text-base font-semibold"
-					>Explore</summary
-				>
+				<summary class="cursor-pointer px-6 text-base font-semibold">
+					Explore
+				</summary>
 				<DestinationMenuContent
 					section="explore"
 					onNavigate={closeMobileMenu}
@@ -73,22 +75,28 @@
 							<a
 								class="block rounded-md px-2 py-1.5 text-sm transition-colors hover:bg-accent hover:text-accent-foreground"
 								href={link.href}
-								onclick={closeMobileMenu}>{link.label}</a
+								onclick={closeMobileMenu}
 							>
+								{link.label}
+							</a>
 						{/each}
 						<button
 							class="block w-full rounded-md px-2 py-1.5 text-left text-sm transition-colors hover:bg-accent hover:text-accent-foreground disabled:opacity-50"
 							disabled={session.pending}
-							onclick={signOut}>Sign out</button
+							onclick={signOut}
 						>
+							Sign out
+						</button>
 					{:else}
 						<button
 							class="block w-full rounded-md px-2 py-1.5 text-left text-sm transition-colors hover:bg-accent hover:text-accent-foreground"
 							onclick={() => {
 								closeMobileMenu();
 								session.signIn();
-							}}>Sign in with LFS</button
+							}}
 						>
+							Sign in with LFS
+						</button>
 					{/if}
 				</div>
 			</div>

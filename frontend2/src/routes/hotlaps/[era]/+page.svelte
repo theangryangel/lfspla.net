@@ -1,8 +1,7 @@
 <script lang="ts">
 	import { page } from '$app/state';
-	import RecentHotlaps from '#lib/components/app/RecentHotlaps.svelte';
+	import EraLapBrowser from '#lib/components/app/EraLapBrowser.svelte';
 	import DataSplit from '#lib/components/app/DataSplit.svelte';
-	import LapActivityChart from '#lib/components/app/LapActivityChart.svelte';
 	import TableFrame from '#lib/components/app/TableFrame.svelte';
 	import * as Table from '#lib/components/ui/table/index.js';
 	import Flag from '#lib/components/app/Flag.svelte';
@@ -26,21 +25,40 @@
 </script>
 
 <div class="min-w-0 space-y-8">
-	<DataSplit balanced secondaryLabelledBy="record-holders-title">
+	<header class="space-y-3">
+		<h1 class="sr-only">{data.era.title} Hotlaps</h1>
+		<p class="text-sm text-muted-foreground">
+			{#if data.era.open}Replays recorded with LFS {data.era.version_requirement}.
+			{:else}Records from LFS {data.era.version_requirement}. Closed for uploads.{/if}
+		</p>
+	</header>
+	{#if data.era.description}
+		<aside
+			aria-label="Era notes"
+			class="border-l-2 border-primary/40 bg-muted/30 px-4 py-3 text-sm leading-relaxed text-muted-foreground"
+		>
+			<p class="max-w-prose">{data.era.description}</p>
+		</aside>
+	{/if}
+	<DataSplit
+		class="xl:grid-cols-[minmax(0,5fr)_minmax(0,3fr)]"
+		secondaryLabelledBy="record-holders-title"
+	>
 		<section class="min-w-0 space-y-3" aria-labelledby="recent-laps-title">
 			<div class="flex min-h-8 items-center justify-between gap-3">
-				<h2 id="recent-laps-title" class="racing-section-title">Recent laps</h2>
+				<h2 id="recent-laps-title" class="racing-section-title">Laps</h2>
 			</div>
-			<p class="text-sm text-muted-foreground">
-				The latest validated laps across this era.
-			</p>
-			<RecentHotlaps laps={data.recent} />
+			<p class="text-sm text-muted-foreground">Browse laps across this era.</p>
+			<EraLapBrowser
+				era={data.era}
+				eras={data.eras}
+				countries={data.countries}
+				refreshKey={data}
+			/>
 		</section>
 		{#snippet secondary()}
 			<section class="min-w-0 space-y-3">
-				<div
-					class="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between"
-				>
+				<div class="flex flex-col items-start gap-3">
 					<div class="min-w-0 space-y-1">
 						<h2 id="record-holders-title" class="racing-section-title">
 							World record holders
@@ -138,6 +156,4 @@
 			</section>
 		{/snippet}
 	</DataSplit>
-
-	<LapActivityChart era={data.era.id} refreshKey={data} />
 </div>

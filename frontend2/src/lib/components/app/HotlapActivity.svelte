@@ -78,7 +78,6 @@
 	let response = $state<PaginatedResponseHotlap | null>(null);
 	let loading = $state(true);
 	let unavailable = $state(false);
-	let requestId = 0;
 
 	const requestedView = $derived(
 		((page.url.searchParams.get('view') ?? '') ||
@@ -129,6 +128,9 @@
 		per_page: perPage,
 		column,
 		order,
+		submitted_from: page.url.searchParams.get('submitted_from') || undefined,
+		submitted_before:
+			page.url.searchParams.get('submitted_before') || undefined,
 	});
 
 	$effect(() => {
@@ -142,30 +144,30 @@
 	});
 
 	$effect(() => {
-		const refresh = refreshKey;
-		if (!filterMode && view === 'by_era') {
-			++requestId;
-			return;
-		}
+		void refreshKey;
+		if (!filterMode && view === 'by_era') return;
 		const params = filters;
-		void load(params, refresh);
+		const controller = new AbortController();
+		void load(params, controller.signal);
+		return () => controller.abort();
 	});
 
-	async function load(params: ListHotlapsRequest, _refresh: unknown) {
-		const id = ++requestId;
+	async function load(params: ListHotlapsRequest, signal: AbortSignal) {
 		loading = true;
 		unavailable = false;
 		response = null;
 		try {
-			const result = await api.hotlaps.listHotlaps(params);
-			if (id === requestId) response = result;
+			const result = await api.hotlaps.listHotlaps(params, {
+				abortSignal: signal,
+			});
+			if (!signal.aborted) response = result;
 		} catch {
-			if (id === requestId) {
+			if (!signal.aborted) {
 				response = null;
 				unavailable = true;
 			}
 		} finally {
-			if (id === requestId) loading = false;
+			if (!signal.aborted) loading = false;
 		}
 	}
 

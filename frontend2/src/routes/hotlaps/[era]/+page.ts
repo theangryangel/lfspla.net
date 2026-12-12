@@ -12,8 +12,7 @@ export const load: PageLoad = async ({ depends, fetch, parent, url }) => {
       "longest_standing",
       "most_hotlapped",
       "mine",
-    ].includes(legacyView ?? "") ||
-    url.searchParams.get("mine") === "true"
+    ].includes(legacyView ?? "")
   ) {
     redirect(307, `${url.pathname}/laps${url.search}`);
   }
@@ -28,6 +27,7 @@ export const load: PageLoad = async ({ depends, fetch, parent, url }) => {
     page: Number(url.searchParams.get("holders_page") || 1),
     per_page: 10,
   };
+  const countriesPromise = api.countries.listCountries();
   const holdersPromise = (async () => {
     if (holderView === "teams") {
       const result = await api.ranking.listEraTeamWorldRecordHolders(request);
@@ -47,7 +47,7 @@ export const load: PageLoad = async ({ depends, fetch, parent, url }) => {
     if (holderView === "nations") {
       const [result, countries] = await Promise.all([
         api.ranking.listEraNationWorldRecordHolders(request),
-        api.countries.listCountries(),
+        countriesPromise,
       ]);
       const names = new Map(
         countries.items.map((country) => [country.code, country.name]),
@@ -79,23 +79,14 @@ export const load: PageLoad = async ({ depends, fetch, parent, url }) => {
       })),
     };
   })();
-  const [holders, stats, recent] = await Promise.all([
+  const [holders, countries] = await Promise.all([
     holdersPromise,
-    api.eras.getEraStats({ era: era.id }).catch(() => null),
-    api.hotlaps.listHotlaps({
-      era_id: era.id,
-      state: "valid",
-      column: "submitted",
-      order: "desc",
-      page: 1,
-      per_page: 8,
-    }),
+    countriesPromise,
   ]);
   return {
-    eraStats: stats,
     holderView,
     holders: holders.items,
     holderPagination: holders.pagination,
-    recent: recent.items,
+    countries: countries.items,
   };
 };

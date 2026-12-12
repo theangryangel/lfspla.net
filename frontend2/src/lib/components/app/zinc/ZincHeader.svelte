@@ -99,7 +99,7 @@
 		class={size === 'hero' ? 'border-t border-white/10 bg-zinc-950/60' : ''}
 	>
 		<div
-			class="mx-auto flex w-full max-w-screen-2xl items-center gap-5 px-4 md:px-6"
+			class="compact-band-row mx-auto flex w-full max-w-screen-2xl items-center gap-5 px-4 md:px-6"
 		>
 			{#if size === 'bar'}
 				<!-- The mark says where you are, and takes you to ZINC's front page. -->
@@ -129,7 +129,7 @@
 					{#if joinUrl}
 						<a
 							href={joinUrl}
-							class="inline-flex shrink-0 items-center gap-1.5 text-sm font-semibold whitespace-nowrap text-brand-yellow underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-brand-yellow"
+							class="racing-tab inline-flex shrink-0 items-center gap-1.5 border-b-2 border-transparent py-3 whitespace-nowrap text-white/70 transition-colors hover:text-white focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-brand-yellow"
 						>
 							Join server
 							<ExternalLinkIcon class="size-3.5" aria-hidden="true" />

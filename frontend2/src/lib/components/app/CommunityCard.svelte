@@ -17,24 +17,22 @@
 </script>
 
 {#snippet body()}
-	<div class="community-card-copy min-w-0 space-y-2 px-5 py-3">
-		{#if card.sponsored}
-			<p
-				class="text-sm font-medium uppercase tracking-wide text-muted-foreground"
-			>
-				Sponsored
-			</p>
-		{/if}
+	<div class="community-card-copy min-w-0 space-y-1 px-12 py-3">
 		<h3
 			id={`community-card-${card.id}-title`}
-			class="racing-section-title break-words"
+			class="racing-section-title line-clamp-1 break-words"
 		>
 			{card.title}
+			{#if card.sponsored}<span
+					class="ml-2 font-sans text-xs font-normal not-italic text-muted-foreground"
+				>
+					Sponsored
+				</span>{/if}
 		</h3>
 		{#if description}
 			<p
 				id={`community-card-${card.id}-description`}
-				class="whitespace-pre-line break-words text-sm text-muted-foreground"
+				class="line-clamp-2 break-words text-sm text-muted-foreground sm:line-clamp-1"
 			>
 				{description}
 			</p>
@@ -83,13 +81,13 @@
 		--card-accent: var(--foreground);
 		display: grid;
 		min-width: 0;
-		min-height: 7.5rem;
+		min-height: 6rem;
 		height: 100%;
 		background: var(--card);
 		color: var(--foreground);
 	}
 	.community-card[data-has-image='true'] {
-		grid-template-columns: minmax(0, 1fr) minmax(7rem, 36%);
+		grid-template-columns: minmax(0, 1fr) minmax(5rem, 24%);
 	}
 	.community-card[data-theme='cyan'] {
 		--card-accent: var(--primary);

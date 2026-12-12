@@ -330,10 +330,14 @@
 	<Dialog.Root bind:open>
 		<Dialog.Trigger>
 			{#snippet child({ props })}
-				<Button {...props} class="rounded-sm">
-					<UploadIcon />
-					Upload hotlap or drag
-				</Button>
+				<button
+					{...props}
+					type="button"
+					class="racing-tab inline-flex items-center gap-1.5 border-b-2 border-transparent py-3 whitespace-nowrap text-foreground transition-colors hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+				>
+					<UploadIcon class="size-4" aria-hidden="true" />
+					Upload replays
+				</button>
 			{/snippet}
 		</Dialog.Trigger>
 		<Dialog.Content class="sm:max-w-2xl">

@@ -27,6 +27,10 @@ export interface ListHotlapsRequest {
   controller?: string;
   /** Only the caller's uploaded replays (requires authentication), including management details. */
   mine?: boolean;
+  /** Inclusive submission date in RFC 3339 format, with a UTC offset. */
+  submitted_from?: string;
+  /** Exclusive submission date in RFC 3339 format, with a UTC offset. */
+  submitted_before?: string;
   /** Defaults to submitted. Ties use chart rank ascending; unranked ties sort last. */
   column?: LfsplanetApi.ListHotlapsRequestColumn;
   /** Defaults to desc. */

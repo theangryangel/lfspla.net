@@ -26,12 +26,14 @@
 		mark,
 		actions,
 		class: className = '',
+		compact = false,
 	}: {
 		label: string;
 		items?: Item[];
 		mark?: Snippet;
 		actions?: Snippet;
 		class?: string;
+		compact?: boolean;
 	} = $props();
 
 	const current = (item: Item) =>
@@ -45,6 +47,7 @@
 <nav aria-label={label} class="section-bar border-b bg-card {className}">
 	<div
 		class="mx-auto flex w-full max-w-screen-2xl flex-wrap items-center gap-x-6 gap-y-2 px-4 md:flex-nowrap md:px-6"
+		class:compact-band-row={compact}
 	>
 		{#if mark}<div class="min-w-0 flex-1 py-2 md:flex-none">
 				{@render mark()}
@@ -73,9 +76,21 @@
 			</ul>
 		{/if}
 		{#if actions}
-			<div class="ml-auto flex shrink-0 items-center gap-2">
+			<div class="ml-auto flex shrink-0 items-center gap-2 self-stretch">
 				{@render actions()}
 			</div>
 		{/if}
 	</div>
 </nav>
+
+<style>
+	.section-bar {
+		container-type: inline-size;
+		--section-bar-gutter: 1rem;
+	}
+	@media (min-width: 48rem) {
+		.section-bar {
+			--section-bar-gutter: 1.5rem;
+		}
+	}
+</style>

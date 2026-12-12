@@ -8,10 +8,7 @@ export const load: PageLoad = async ({ fetch, depends, url, params }) => {
     const query = new URLSearchParams({
       find_chart: url.searchParams.get("order") === "asc" ? "fewest" : "most",
     });
-    redirect(
-      307,
-      `/hotlaps/${encodeURIComponent(params.era)}?${query}#lap-activity`,
-    );
+    redirect(307, `/hotlaps/${encodeURIComponent(params.era)}/laps?${query}`);
   }
   if (legacyView) {
     const query = new URLSearchParams(url.searchParams);

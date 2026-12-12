@@ -1,11 +1,14 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
+	import { cn } from '#lib/utils.js';
 	let {
+		class: className,
 		children,
 		secondary,
 		balanced = false,
 		secondaryLabelledBy,
 	}: {
+		class?: string;
 		children: Snippet;
 		secondary: Snippet;
 		balanced?: boolean;
@@ -14,9 +17,11 @@
 </script>
 
 <div
-	class="racing-data grid min-w-0 items-start gap-6"
-	class:xl:grid-cols-2={balanced}
-	class:xl:grid-cols-[minmax(0,1fr)_24rem]={!balanced}
+	class={cn(
+		'racing-data grid min-w-0 items-start gap-6',
+		balanced ? 'xl:grid-cols-2' : 'xl:grid-cols-[minmax(0,1fr)_24rem]',
+		className,
+	)}
 >
 	<div class="min-w-0">{@render children()}</div>
 	<aside

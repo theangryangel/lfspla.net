@@ -30,7 +30,6 @@
 	const presentation = $derived(view.startsWith('list') ? 'list' : 'calendar');
 	let loading = $state(true);
 	let failed = $state(false);
-	let count = $state(0);
 
 	function changeView(
 		nextPeriod: 'month' | 'week',
@@ -88,8 +87,6 @@
 			eventTimeFormat: { hour: '2-digit', minute: '2-digit', hour12: false },
 			listDayFormat: { day: 'numeric', month: 'short', year: 'numeric' },
 			listDayAltFormat: false,
-			// Empty and failed loads use our shared component below the calendar.
-			noEventsClass: 'hidden',
 			datesSet(info) {
 				title = info.view.title;
 				view = info.view.type;
@@ -113,7 +110,6 @@
 						const response = await api.events.listEvents({ ...filter, page });
 						items.push(...response.items);
 					}
-					if (!disposed && current === request) count = items.length;
 					const lastByDay = new Map<string, number>();
 					for (const event of items) {
 						lastByDay.set(new Date(event.starts_at).toDateString(), event.id);
@@ -141,7 +137,6 @@
 				} catch {
 					if (!disposed && current === request) {
 						failed = true;
-						count = 0;
 					}
 					return [];
 				} finally {
@@ -273,14 +268,10 @@
 	{#if !loading && failed}
 		<Empty title="Events couldn’t be loaded">
 			<p>Please try again.</p>
-			<Button variant="outline" onclick={() => calendar?.refetchEvents()}
-				>Retry</Button
-			>
+			<Button variant="outline" onclick={() => calendar?.refetchEvents()}>
+				Retry
+			</Button>
 		</Empty>
-	{:else if !loading && count === 0}
-		<Empty title={`No events this ${period}`}
-			><p>Try another {period} to find your next race.</p></Empty
-		>
 	{/if}
 </section>
 

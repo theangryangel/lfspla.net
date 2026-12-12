@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
+	import ArrowRightIcon from '@lucide/svelte/icons/arrow-right';
 	import * as Card from '#lib/components/ui/card/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 
@@ -43,14 +44,16 @@
 					{description}
 				</p>{/if}
 		</div>
-		{#if to}<Button variant="link" href={to}>View all →</Button>{/if}
+		{#if to}<Button variant="link" href={to}>
+				View all <ArrowRightIcon class="size-3.5" aria-hidden="true" />
+			</Button>{/if}
 		{#if action}{@render action()}{/if}
 	</header>
 	{#if surface}
 		<Card.Root class="gap-0 pb-0">
-			<Card.Content class={flush ? 'p-0' : 'space-y-4 py-4'}
-				>{@render children()}</Card.Content
-			>
+			<Card.Content class={flush ? 'p-0' : 'space-y-4 py-4'}>
+				{@render children()}
+			</Card.Content>
 		</Card.Root>
 	{:else}
 		<div

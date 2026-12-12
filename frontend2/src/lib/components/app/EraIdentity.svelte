@@ -1,11 +1,10 @@
 <script lang="ts">
-	import type { EraSummary, EraStatsResponse } from '#lib/api.js';
-	import PageIdentity from './PageIdentity.svelte';
+	import type { EraStatsResponse } from '#lib/api.js';
 	import RecordHighlight from './RecordHighlight.svelte';
 	let {
-		era,
 		stats = null,
-	}: { era: EraSummary; stats?: EraStatsResponse | null } = $props();
+		class: className = '',
+	}: { stats?: EraStatsResponse | null; class?: string } = $props();
 	const highlights = $derived([
 		{
 			label: 'Hotlaps',
@@ -17,44 +16,45 @@
 	]);
 </script>
 
-<PageIdentity label="Era identity">
-	<div class="relative space-y-2 py-1">
-		<div class="flex flex-wrap items-center gap-3">
-			<h1 class="racing-page-title">{era.title} Hotlaps</h1>
-		</div>
-		{#if era.description}
-			<p class="max-w-prose text-sm">{era.description}</p>
-		{/if}
-		<p class="max-w-prose text-sm text-muted-foreground">
-			{#if era.open}Replays recorded with LFS {era.version_requirement}.
-			{:else}Records from LFS {era.version_requirement}. Closed for uploads.{/if}
-		</p>
-	</div>
-	{#snippet highlight()}
-		<div class="era-highlights grid min-w-0 grid-cols-3 lg:w-[36rem]">
-			{#each highlights as stat (stat.label)}
-				<RecordHighlight
-					title={stat.label}
-					variant={stat.variant}
-					compact
-					class="w-auto px-6 lg:w-auto lg:px-8"
-				>
-					<p class="text-right text-2xl font-bold tabular-nums">
-						{stat.value == null ? '-' : stat.value.toLocaleString()}
-					</p>
-				</RecordHighlight>
-			{/each}
-		</div>
-	{/snippet}
-</PageIdentity>
+<div class="era-highlights min-w-0 items-stretch {className}">
+	{#each highlights as stat, index (stat.label)}
+		<RecordHighlight
+			title={stat.label}
+			variant={stat.variant}
+			showTitle={false}
+			compact
+			flushEnd={index === highlights.length - 1}
+			class="content-center px-3 py-2 lg:w-auto lg:px-8 lg:py-0"
+		>
+			<p class="flex flex-wrap items-baseline gap-x-1.5">
+				<span class="era-figure tabular-nums">
+					{stat.value == null ? '-' : stat.value.toLocaleString()}
+				</span>
+				<span class="racing-tab">{stat.label}</span>
+			</p>
+		</RecordHighlight>
+	{/each}
+</div>
 
 <style>
+	.era-highlights {
+		--header-bleed: calc(
+			max(0px, (100cqw - 96rem) / 2) + var(--section-bar-gutter, 1rem)
+		);
+	}
+	.era-highlights :global(.record-highlight:last-child)::before {
+		right: calc(-1 * var(--header-bleed));
+	}
 	@media (min-width: 64rem) {
-		.era-highlights {
-			padding-left: var(--highlight-slant);
-		}
-		.era-highlights :global(.record-highlight) {
+		.era-highlights :global(.record-highlight + .record-highlight) {
 			margin-left: calc(-1 * var(--highlight-slant));
 		}
+	}
+	.era-figure {
+		font-family: 'Barlow Condensed', sans-serif;
+		font-size: 1.5rem;
+		font-weight: 700;
+		font-style: italic;
+		line-height: 1;
 	}
 </style>

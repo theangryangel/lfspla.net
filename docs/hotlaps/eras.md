@@ -39,4 +39,12 @@ Every driver with a published lap on every chart in that ranking earns the compl
 
 ## Era statistics cache
 
-`GET /api/v1/eras/{era}/stats` (and monthly lap activity) is cached in memory for one hour per era; restarting `web` clears the cache.
+`GET /api/v1/eras/{era}/stats` is cached in memory for one hour per era; restarting `web` clears the cache.
+
+The overview and All laps pages offer **Submission date** under **Add filter**.
+Choose a UTC date range or a preset. The selected range is stored in the page
+URL and can be combined with the other lap filters.
+
+`GET /api/v1/hotlaps` accepts `submitted_from` (inclusive) and
+`submitted_before` (exclusive), as RFC 3339 timestamps. These filters also
+apply to pagination totals.

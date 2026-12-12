@@ -83,7 +83,6 @@
 		page.route.id === '/hotlaps/[era]/submissions',
 	);
 	const onRankingIndex = $derived(page.route.id === '/hotlaps/[era]/rankings');
-	const onOverview = $derived(page.route.id === '/hotlaps/[era]');
 	// Support bookmarks to the former chart and ranking picker entry points.
 	afterNavigate(({ shallow, to }) => {
 		if (shallow) return;
@@ -126,6 +125,7 @@
 
 {#snippet eraActions()}
 	<HotlapUpload era={data.era} />
+	<EraIdentity stats={data.eraStats} class="hidden self-stretch 2xl:flex" />
 {/snippet}
 
 {#snippet eraMark()}
@@ -171,15 +171,18 @@
 
 <CombinationProvider era={data.era.id} onSelect={showChart}>
 	<main id="main" class="w-full min-w-0 flex-1">
-		{#if onOverview}
-			<EraIdentity era={data.era} stats={page.data.eraStats} />
-		{/if}
 		<SectionBar
 			label="Era"
+			compact
 			items={navigation}
 			mark={eraMark}
 			actions={eraActions}
 		/>
+		<div class="era-stats-bar border-b 2xl:hidden">
+			<div class="mx-auto w-full max-w-screen-2xl px-4 md:px-6">
+				<EraIdentity stats={data.eraStats} class="grid grid-cols-3" />
+			</div>
+		</div>
 		{#if onRankingIndex}
 			<h1 class="sr-only">Rankings</h1>
 		{:else if onSubmissions}
@@ -322,3 +325,15 @@
 	era={data.era}
 	selected={onRanking ? page.data.ranking?.id : undefined}
 />
+
+<style>
+	.era-stats-bar {
+		container-type: inline-size;
+		--section-bar-gutter: 1rem;
+	}
+	@media (min-width: 48rem) {
+		.era-stats-bar {
+			--section-bar-gutter: 1.5rem;
+		}
+	}
+</style>

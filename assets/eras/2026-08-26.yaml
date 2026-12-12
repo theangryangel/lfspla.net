@@ -1,11 +1,10 @@
 kind: Era
 id: "2026-08-26"
-title: 0.8C
+title: 0.8C+
 description: >-
-  Public test version of LFS. Due to a known issue, replays from older 0.8
-  builds will not validate on newer builds; since we've established there is no
-  real difference and this is a test version, we're leaving existing records
-  as-is to avoid disruption.
+  Tracks shifted slightly in LFS 0.8C42, so some earlier uploaded hotlaps no
+  longer validate in 0.8D+. Lap times are unaffected, so existing records
+  remain and the charts continue without a reset.
 installation: "0.8"
 open: true
 version: ">=0.8C,<0.9"

@@ -1,7 +1,6 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "@bprogress/core/css";
-@import "layerchart/core.css";
 @import "./lib/styles/ui.css";
 @import "@fontsource-variable/geist";
 @import "@fontsource/barlow-condensed/latin-700-italic.css";
@@ -145,7 +144,12 @@
   * {
     @apply border-border outline-ring/50;
   }
-  [data-slot="button"] {
+  button:not(:disabled):not([aria-disabled="true"]):not([data-disabled]),
+  [role="button"]:not([aria-disabled="true"]):not([data-disabled]),
+  summary,
+  [data-slot="button"]:not(:disabled):not([aria-disabled="true"]):not(
+      [data-disabled]
+    ) {
     cursor: pointer;
   }
   [data-slot="select-trigger"],
@@ -193,6 +197,26 @@
   font-weight: 700;
   font-style: italic;
   line-height: 1.1;
+}
+
+/* Shared desktop height for compact identity and navigation bands. */
+@media (min-width: 64rem) {
+  .compact-band-row {
+    min-height: 3.5rem;
+  }
+
+  .compact-band-row > ul {
+    align-self: stretch;
+  }
+
+  .compact-band-row > ul > li {
+    display: flex;
+  }
+
+  .compact-band-row > ul > li > a {
+    display: flex;
+    align-items: center;
+  }
 }
 
 /* Labels that name where you are: section bars and view tabs. */

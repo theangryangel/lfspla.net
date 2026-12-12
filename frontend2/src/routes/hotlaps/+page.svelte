@@ -74,11 +74,6 @@
 										<h3 class="racing-section-title break-words">
 											{era.title}
 										</h3>
-										{#if era.description}
-											<p class="text-sm wrap-anywhere">
-												{era.description}
-											</p>
-										{/if}
 										<p class="text-sm text-muted-foreground wrap-anywhere">
 											Replays recorded with LFS {era.version_requirement}.
 										</p>

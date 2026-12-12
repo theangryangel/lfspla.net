@@ -10,6 +10,9 @@
 	import * as Command from '#lib/components/ui/command/index.js';
 	import ChoiceSelect from './ChoiceSelect.svelte';
 	import FilterRange from './FilterRange.svelte';
+	import FilterDateRange from './FilterDateRange.svelte';
+	import { filterKeys } from '#lib/filter-bar.js';
+	import { dateRangeSummary } from '#lib/filter-date-range.js';
 	import FilterAutocomplete from './FilterAutocomplete.svelte';
 	import type { FilterDefinition, FilterSort } from '#lib/filter-bar.js';
 
@@ -35,20 +38,15 @@
 	const active = (definition: FilterDefinition) =>
 		definition.boolean
 			? filters[definition.key] === 'true'
-			: definition.range
-				? Boolean(
-						filters[`min_${definition.key}`] ||
-						filters[`max_${definition.key}`],
-					)
-				: Boolean(filters[definition.key]);
+			: filterKeys(definition).some((key) => Boolean(filters[key]));
 	// URL parameters retain insertion order across edits, reloads and back/forward.
 	// Both bounds of a range belong to the same filter; an unsaved editor goes last.
 	const shown = $derived.by(() => {
-		const keys = Array.from(page.url.searchParams.keys(), (key) =>
-			key.replace(/^(min|max)_/, ''),
-		);
+		const keys = Array.from(page.url.searchParams.keys());
 		const position = (definition: FilterDefinition) => {
-			const index = keys.indexOf(definition.key);
+			const index = keys.findIndex((key) =>
+				filterKeys(definition).includes(key),
+			);
 			return index === -1 ? keys.length : index;
 		};
 		return definitions
@@ -65,6 +63,11 @@
 		Number(value).toLocaleString(undefined, { maximumFractionDigits: 20 });
 
 	function summary(definition: FilterDefinition) {
+		if (definition.dateRange)
+			return dateRangeSummary(
+				filters[`${definition.key}_from`],
+				filters[`${definition.key}_before`],
+			);
 		if (definition.range) {
 			const min = filters[`min_${definition.key}`];
 			const max = filters[`max_${definition.key}`];
@@ -135,9 +138,7 @@
 		editor = null;
 		if (wasActive)
 			await apply(
-				definition.range
-					? { [`min_${definition.key}`]: '', [`max_${definition.key}`]: '' }
-					: { [definition.key]: '' },
+				Object.fromEntries(filterKeys(definition).map((key) => [key, ''])),
 			);
 	}
 	async function submitRange(event: SubmitEvent, definition: FilterDefinition) {
@@ -267,6 +268,21 @@
 									{/each}
 								</Command.List>
 							</Command.Root>
+						{:else if definition.dateRange}
+							<FilterDateRange
+								from={filters[`${definition.key}_from`]}
+								before={filters[`${definition.key}_before`]}
+								disabled={loading}
+								onApply={async (from, before) => {
+									if (
+										await apply({
+											[`${definition.key}_from`]: from,
+											[`${definition.key}_before`]: before,
+										})
+									)
+										editor = null;
+								}}
+							/>
 						{:else if definition.range}
 							<form
 								onsubmit={(event) => submitRange(event, definition)}
@@ -383,12 +399,7 @@
 					void apply(
 						Object.fromEntries(
 							definitions.flatMap((definition) =>
-								definition.range
-									? [
-											[`min_${definition.key}`, ''],
-											[`max_${definition.key}`, ''],
-										]
-									: [[definition.key, '']],
+								filterKeys(definition).map((key) => [key, '']),
 							),
 						),
 					);

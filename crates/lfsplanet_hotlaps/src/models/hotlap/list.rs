@@ -252,6 +252,8 @@ pub struct HotlapListFilters<'a> {
     pub vehicle: Option<insim_core::vehicle::Vehicle>,
     pub ranked_only: bool,
     pub rank: Option<i64>,
+    pub submitted_from: Option<time::OffsetDateTime>,
+    pub submitted_before: Option<time::OffsetDateTime>,
 }
 impl<'a> HotlapListFilters<'a> {
     /// A public leaderboard has a fixed chart and only its ranked valid personal bests.
@@ -267,6 +269,12 @@ impl<'a> HotlapListFilters<'a> {
 
     pub fn select(&self) -> Select<HotlapEntity> {
         let mut hotlaps = HotlapEntity::find();
+        if let Some(from) = self.submitted_from {
+            hotlaps = hotlaps.filter(HotlapColumn::CreatedAt.gte(from));
+        }
+        if let Some(before) = self.submitted_before {
+            hotlaps = hotlaps.filter(HotlapColumn::CreatedAt.lt(before));
+        }
         if let Some(era_id) = self.era_id {
             hotlaps = hotlaps.in_era(era_id);
         }

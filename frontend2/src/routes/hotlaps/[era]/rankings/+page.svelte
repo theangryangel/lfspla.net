@@ -8,7 +8,7 @@
 	import Empty from '#lib/components/app/Empty.svelte';
 	import type { PageProps } from './$types';
 	let { data }: PageProps = $props();
-	let search = $state(page.url.searchParams.get('q') ?? '');
+	let search = $derived(page.url.searchParams.get('q') ?? '');
 	const matches = $derived(
 		data.rankings.filter((rank) =>
 			`${rank.title} ${rank.description}`

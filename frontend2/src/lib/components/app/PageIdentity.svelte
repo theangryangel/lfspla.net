@@ -3,12 +3,14 @@
 	let {
 		label,
 		as = 'header',
+		compact = false,
 		children,
 		highlight,
 	}: {
 		label: string;
 		/** `section` when stacked as one of several bands, as on a profile. */
 		as?: 'header' | 'section';
+		compact?: boolean;
 		children?: Snippet;
 		highlight?: Snippet;
 	} = $props();
@@ -22,9 +24,12 @@
 	<div
 		class="mx-auto grid w-full max-w-screen-2xl items-stretch gap-x-8 px-4 md:px-6"
 		class:lg:grid-cols-[minmax(0,1fr)_auto]={!!children && !!highlight}
+		class:compact-band-row={compact}
 	>
 		{#if children}<div
-				class="flex min-w-0 flex-col justify-center py-3 lg:py-4"
+				class="flex min-w-0 flex-col justify-center py-3 {compact
+					? 'lg:py-0'
+					: 'lg:py-4'}"
 			>
 				{@render children()}
 			</div>{/if}

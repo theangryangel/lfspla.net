@@ -33,6 +33,7 @@
 	import MobileNavigation from '#lib/components/app/MobileNavigation.svelte';
 	import { accountLinks } from '#lib/components/app/navigation.js';
 	import Wordmark from '#lib/components/app/Wordmark.svelte';
+	import SiteFooter from '#lib/components/app/SiteFooter.svelte';
 	import { setApi } from '#lib/api.js';
 	import { setSession } from '#lib/session.svelte.js';
 	import type { LayoutProps } from './$types';
@@ -130,15 +131,15 @@
 		{/if}
 		<header class="dark border-b bg-[oklch(0.145_0_0)] text-foreground">
 			<div
-				class="relative mx-auto flex max-w-screen-2xl flex-wrap items-center p-4 md:px-6"
+				class="relative mx-auto flex min-h-16 max-w-screen-2xl items-center px-4 md:px-6"
 			>
-				<a class="text-xl" href="/">
+				<a class="shrink-0 text-xl" href="/">
 					<Wordmark />
 				</a>
-				<div class="ml-6">
-					<GlobalNavigation />
+				<div class="ml-6 hidden md:block">
+					<GlobalNavigation eras={data.eras} />
 				</div>
-				<div class="ml-auto flex items-center gap-4">
+				<div class="ml-auto flex h-16 items-center gap-4">
 					<!-- Only on pages with help, which the topic above decides. -->
 					{#if helpTopic}<HelpButton topic={helpTopic} />{/if}
 					<Button
@@ -153,7 +154,7 @@
 							<SunIcon class="size-4" aria-hidden="true" />
 						{/if}
 					</Button>
-					<MobileNavigation />
+					<MobileNavigation eras={data.eras} />
 					{#if session.signedIn}
 						<div class="hidden sm:block">
 							<DropdownMenu.Root>
@@ -234,55 +235,7 @@
 			</p>
 		{/if}
 		{@render children()}
-		<footer class="border-border/50 border-t">
-			<div
-				class="mx-auto grid max-w-screen-2xl gap-4 p-4 text-sm text-muted-foreground md:grid-cols-[minmax(0,1fr)_auto] md:items-center md:px-6 md:py-6"
-			>
-				<span
-					class="order-2 text-center md:order-1 md:justify-self-start md:text-left"
-				>
-					Independent community project - Not affiliated with
-					<a
-						class="hover:text-foreground hover:underline"
-						href="https://www.lfs.net/"
-					>
-						Live for Speed
-					</a>
-				</span>
-				<nav
-					aria-label="Project"
-					class="order-1 flex flex-wrap justify-center gap-x-4 gap-y-2 md:order-2"
-				>
-					<a
-						class="hover:text-foreground hover:underline"
-						href="/api/docs"
-						data-sveltekit-reload
-					>
-						API docs
-					</a>
-					<a
-						class="hover:text-foreground hover:underline"
-						href="https://www.lfs.net/forum/565-LFS-Planet-Forum"
-					>
-						Forum
-					</a>
-					<a
-						class="hover:text-foreground hover:underline"
-						href="https://www.lfs.net/forum/565-LFS-Planet-Forum"
-						target="_blank"
-						rel="noopener noreferrer"
-					>
-						Report a problem
-					</a>
-					<a
-						class="hover:text-foreground hover:underline"
-						href="https://github.com/theangryangel/lfspla.net/blob/main/CONTRIBUTING.md"
-					>
-						Get involved
-					</a>
-				</nav>
-			</div>
-		</footer>
+		<SiteFooter />
 		<CompareTray />
 		<FloatingPanelStack />
 	</div>

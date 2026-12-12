@@ -71,6 +71,10 @@ pub(crate) struct HotlapQuery {
     /// Only the caller's uploaded replays (requires authentication), including management details.
     #[serde(default)]
     mine: bool,
+    /// Inclusive submission date in RFC 3339 format, with a UTC offset.
+    submitted_from: Option<String>,
+    /// Exclusive submission date in RFC 3339 format, with a UTC offset.
+    submitted_before: Option<String>,
     /// Defaults to submitted. Ties use chart rank ascending; unranked ties sort last.
     #[serde(default)]
     #[param(inline)]
@@ -103,9 +107,40 @@ fn descending() -> Ordering {
 }
 
 impl HotlapQuery {
-    fn filters(&self, viewer_id: Option<i64>) -> Result<HotlapListFilters<'_>, ApiError> {
+    pub(crate) fn filters(
+        &self,
+        viewer_id: Option<i64>,
+    ) -> Result<HotlapListFilters<'_>, ApiError> {
         let (state, owner) = self.scope(viewer_id)?;
+        let invalid = || {
+            ApiError::new(
+                StatusCode::BAD_REQUEST,
+                "invalid_submission_range",
+                "Use RFC 3339 submission dates with submitted_before later than submitted_from",
+            )
+        };
+        let parse = |value: Option<&str>| {
+            value
+                .map(|value| {
+                    time::OffsetDateTime::parse(
+                        value,
+                        &time::format_description::well_known::Rfc3339,
+                    )
+                })
+                .transpose()
+                .map_err(|_| invalid())
+        };
+        let submitted_from = parse(self.submitted_from.as_deref())?;
+        let submitted_before = parse(self.submitted_before.as_deref())?;
+        if submitted_from
+            .zip(submitted_before)
+            .is_some_and(|(from, before)| before <= from)
+        {
+            return Err(invalid());
+        }
         Ok(HotlapListFilters {
+            submitted_from,
+            submitted_before,
             state: state.state(),
             unpublished: state == HotlapListState::Unpublished,
             owner,
@@ -236,6 +271,77 @@ mod tests {
             .build(DbBackend::Postgres)
             .to_string();
         assert!(!sql.contains("hotlap_personal_best"));
+    }
+
+    #[test]
+    fn submission_ranges_validate_and_use_half_open_bounds() {
+        let filters =
+            query("submitted_from=2024-02-01T00:00:00Z&submitted_before=2024-03-01T00:00:00Z");
+        let resolved = filters.filters(None).unwrap();
+        let sql = resolved.select().build(DbBackend::Postgres).to_string();
+        assert!(sql.contains("\"created_at\" >="), "{sql}");
+        assert!(sql.contains("\"created_at\" <"), "{sql}");
+        for search in [
+            "submitted_from=not-a-date",
+            "submitted_before=2024-02-30T00:00:00Z",
+            "submitted_from=2024-02-01T00:00:00Z&submitted_before=2024-02-01T00:00:00Z",
+            "submitted_from=2024-03-01T00:00:00Z&submitted_before=2024-02-01T00:00:00Z",
+        ] {
+            assert!(query(search).filters(None).is_err(), "{search}");
+        }
+        assert!(
+            query("submitted_before=2024-03-01T00:00:00Z")
+                .filters(None)
+                .is_ok()
+        );
+        assert!(
+            query("submitted_from=2024-03-01T00:00:00Z")
+                .filters(None)
+                .is_ok()
+        );
+    }
+
+    #[sqlx::test(migrator = "lfsplanet_core::db::MIGRATOR")]
+    #[cfg_attr(not(feature = "test-database"), ignore = "requires PostgreSQL")]
+    async fn submission_dates_filter_items_and_pagination_totals(
+        pool: sqlx::PgPool,
+    ) -> anyhow::Result<()> {
+        use tower::ServiceExt;
+        sqlx::raw_sql(lfsplanet_hotlaps::test_support::FIXTURE_SQL)
+            .execute(&pool)
+            .await?;
+        sqlx::raw_sql(r"
+            UPDATE hotlap SET state = 'valid', hlvc_result_code = 1, finished_at = now(), created_at = '2024-02-01T00:00:00Z';
+            INSERT INTO hotlap (
+                player_id, era_id, chart_id, track, vehicle, raw_vehicle_name, lap_time_ms,
+                split_1_ms, split_2_ms, split_3_ms, split_4_ms, source, fingerprint,
+                steering, abs_enabled, player_flags, game_version, state, created_at
+            ) SELECT player_id, era_id, chart_id, track, vehicle, raw_vehicle_name, lap_time_ms,
+                split_1_ms, split_2_ms, split_3_ms, split_4_ms, 'demo', 'demo:dates:' || dates.id,
+                steering, abs_enabled, player_flags, game_version, 'valid', dates.submitted::timestamptz
+            FROM hotlap CROSS JOIN (VALUES (2, '2024-02-02T12:00:00Z'), (3, '2024-02-03T00:00:00Z')) dates(id, submitted);
+        ").execute(&pool).await?;
+        let state = ApiState::for_tests(sea_orm::SqlxPostgresConnector::from_sqlx_postgres_pool(
+            pool,
+        ));
+        let app = crate::api::router(state.hotlaps.max_spr_upload_bytes()).with_state(state);
+        for (page, expected) in [(1, "2024-02-02T12:00:00Z"), (2, "2024-02-01T00:00:00Z")] {
+            let session = tower_sessions::Session::new(
+                None,
+                std::sync::Arc::new(tower_sessions::MemoryStore::default()),
+                None,
+            );
+            let response = app.clone().oneshot(axum::http::Request::builder()
+                .uri(format!("/api/v1/hotlaps?era_id=2026-09-23&submitted_from=2024-02-01T00:00:00Z&submitted_before=2024-02-03T00:00:00Z&per_page=1&page={page}"))
+                .extension(session).body(axum::body::Body::empty())?).await?;
+            assert_eq!(response.status(), StatusCode::OK);
+            let bytes = axum::body::to_bytes(response.into_body(), 1024 * 1024).await?;
+            let result: serde_json::Value = serde_json::from_slice(&bytes)?;
+            assert_eq!(result["pagination"]["total_items"], 2);
+            assert_eq!(result["items"].as_array().unwrap().len(), 1);
+            assert_eq!(result["items"][0]["created_at"], expected);
+        }
+        Ok(())
     }
 
     #[test]
