@@ -6,6 +6,7 @@ mod help;
 pub(crate) mod prompts;
 pub(crate) mod rank;
 pub(crate) mod top;
+pub(crate) mod topbar;
 
 use insim::identifiers::ConnectionId;
 use insim_extra::{
@@ -28,7 +29,9 @@ pub(crate) fn view(
     cx: &Context<'_>,
 ) -> Option<Node<Msg>> {
     let _ = cx.world().connection(ucid)?;
-    let mut root = ui::container().with_child(prompts::render(zinc, ucid, cx, ui));
+    let mut root = ui::container()
+        .with_child(topbar::render(zinc, ucid, cx, ui))
+        .with_child(prompts::render(zinc, ucid, cx, ui));
     if let Some(combo_id) = zinc.lobby_cars_prompt(ucid, cx, ui) {
         root = root.with_child(
             ui.child(

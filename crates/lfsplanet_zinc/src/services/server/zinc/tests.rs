@@ -856,8 +856,13 @@ fn lower_left_prompts_only_render_when_needed() {
         (packets, screen.redraw_at())
     };
     let (packets, deadline) = draw(&h, 0, director);
-    assert!(packets.is_empty(), "no permanent lobby status: {packets:?}");
-    assert_eq!(deadline, None);
+    assert!(
+        !packets
+            .iter()
+            .any(|p| matches!(p, Packet::Btn(b) if b.t > 0)),
+        "no permanent lower-left lobby prompt: {packets:?}"
+    );
+    assert_eq!(deadline, Some(h.now + Duration::from_secs(10)));
 
     let _ = h.feed(Rst {
         track,
@@ -870,7 +875,7 @@ fn lower_left_prompts_only_render_when_needed() {
     let buttons: Vec<_> = packets
         .iter()
         .filter_map(|p| match p {
-            Packet::Btn(btn) => Some(btn),
+            Packet::Btn(btn) if btn.t > 0 => Some(btn),
             _ => None,
         })
         .collect();
@@ -890,10 +895,14 @@ fn lower_left_prompts_only_render_when_needed() {
     );
     assert_eq!((pit.l, pit.t, pit.w, pit.h), (41, 139, 48, 5));
     assert!(!pit.bstyle.flags.contains(BtnStyleFlags::CLICK));
-    assert_eq!(deadline, None, "no rotating status timer");
+    assert_eq!(deadline, Some(h.now + Duration::from_secs(10)));
     let (packets, deadline) = draw(&h, 11, director);
-    assert!(packets.is_empty());
-    assert_eq!(deadline, None);
+    assert!(
+        !packets
+            .iter()
+            .any(|p| matches!(p, Packet::Btn(b) if b.t > 0))
+    );
+    assert_eq!(deadline, Some(h.now + Duration::from_secs(20)));
 
     let restart = RaceDirectorStatus {
         restart_at: Some(h.now + Duration::from_secs(26)),
@@ -917,7 +926,11 @@ fn lower_left_prompts_only_render_when_needed() {
         ..Default::default()
     });
     let (packets, _) = draw(&h, 22, director);
-    assert!(!packets.iter().any(|p| matches!(p, Packet::Btn(_))));
+    assert!(
+        !packets
+            .iter()
+            .any(|p| matches!(p, Packet::Btn(b) if b.t > 0))
+    );
     assert!(
         packets
             .iter()
@@ -933,7 +946,7 @@ fn lower_left_prompts_only_render_when_needed() {
     let texts: Vec<_> = packets
         .iter()
         .filter_map(|p| match p {
-            Packet::Btn(b) => {
+            Packet::Btn(b) if b.t > 0 => {
                 assert!(b.l >= 40 && b.l + b.w <= 90 && b.t + b.h <= 145, "{b:?}");
                 Some(b.text.as_str())
             }
@@ -951,11 +964,15 @@ fn lower_left_prompts_only_render_when_needed() {
     let (packets, deadline) = draw(&h, 26, loading);
     assert!(packets.iter().any(|p| matches!(p, Packet::Btn(b)
         if b.text == "^3Loading the next track")));
-    assert_eq!(deadline, None);
+    assert_eq!(deadline, Some(h.now + Duration::from_secs(30)));
     let (packets, deadline) = draw(&h, 27, director);
-    assert!(!packets.iter().any(|p| matches!(p, Packet::Btn(_))));
+    assert!(
+        !packets
+            .iter()
+            .any(|p| matches!(p, Packet::Btn(b) if b.t > 0))
+    );
     assert!(packets.iter().any(|p| matches!(p, Packet::Bfn(_))));
-    assert_eq!(deadline, None);
+    assert_eq!(deadline, Some(h.now + Duration::from_secs(30)));
 }
 
 #[test]
@@ -2098,14 +2115,17 @@ fn ui_debug_is_private_and_sample_votes_do_not_record_votes() {
         "Must pit",
         "^3Track changes in 24s",
         "^3Next: Kyoto Mini Oval",
+        "^7Race 1/3",
+        "^21234 pts",
+        "^8Next (+40): ^3XRG +2",
     ] {
         assert!(buttons.iter().any(|b| b.text == text), "missing {text}");
     }
-    assert!(
-        buttons
-            .iter()
-            .all(|b| b.l >= 40 && b.l + b.w <= 90 && b.t + b.h <= 145)
-    );
+    assert!(buttons.iter().all(|b| {
+        let in_prompts = b.l >= 40 && b.l + b.w <= 90 && b.t + b.h <= 145;
+        let in_topbar = b.t == 0 && b.h == 5 && b.l >= 111 && b.l + b.w <= 175;
+        in_prompts || in_topbar
+    }));
     assert_eq!(screen.redraw_at(), None, "preview is static");
     let yes = buttons.iter().find(|b| b.text == "^2Yes").unwrap();
     for msg in screen.handle(
@@ -2179,8 +2199,78 @@ fn practice_countdown_ticks_until_the_first_race() {
         Service::view(&h.zinc, BOB_UCID, ui, &cx)
     });
     assert!(packets.iter().any(|p| matches!(p, Packet::Bfn(_))));
-    assert!(!packets.iter().any(|p| matches!(p, Packet::Btn(_))));
-    assert_eq!(screen.redraw_at(), None);
+    assert!(
+        !packets
+            .iter()
+            .any(|p| matches!(p, Packet::Btn(b) if b.t > 0))
+    );
+    assert_eq!(screen.redraw_at(), Some(h.now + Duration::from_secs(10)));
+}
+
+#[test]
+fn topbar_stays_top_right_and_rotates_marquee() {
+    use insim::insim::BtnStyleFlags;
+    use insim_extra::ui::{Screen, id_pool::ClickIdPool};
+
+    let h = Harness::with_bob("BL1");
+    let track = "BL1".parse().unwrap();
+    let combo = Combo::untimed(track).name("Blackwood GP");
+    let next = Combo::untimed("SO1".parse().unwrap()).name("South City Classic");
+    let director = RaceDirectorStatus {
+        ready: true,
+        combo: Some(&combo),
+        races: Some((2, 3)),
+        next: Some(&next),
+        ..Default::default()
+    };
+    let mut screen = Screen::new(BOB_UCID);
+    let mut pool = ClickIdPool::new();
+    let mut render_at = |secs: u64| {
+        let now = h.now + Duration::from_secs(secs);
+        let cx = Context::new(&h.world, now).with_director(director);
+        let packets = screen.render(&mut pool, now, |ui| {
+            Service::view(&h.zinc, BOB_UCID, ui, &cx)
+        });
+        let buttons: Vec<_> = packets
+            .into_iter()
+            .filter_map(|p| match p {
+                Packet::Btn(b) => Some(b),
+                _ => None,
+            })
+            .collect();
+        (buttons, screen.redraw_at())
+    };
+
+    let (initial, deadline) = render_at(0);
+    assert_eq!(initial.len(), 3);
+    for btn in &initial {
+        assert_eq!((btn.t, btn.h), (0, 5));
+        assert!(btn.l >= 111 && btn.l + btn.w <= 175, "{btn:?}");
+        assert!(!btn.bstyle.flags.contains(BtnStyleFlags::CLICK));
+    }
+    assert_eq!(initial[0].text, "^7Race 3/3");
+    assert_eq!(initial[1].text, "^20 pts");
+    assert!(initial[2].text.starts_with("^8Next (+1): ^3"));
+    assert_eq!(deadline, Some(h.now + Duration::from_secs(10)));
+
+    let (sr_flip, deadline) = render_at(10);
+    assert_eq!(sr_flip.len(), 1, "only the marquee slot should redraw");
+    assert_eq!(sr_flip[0].text, "^8SR ^72.50  ^8|  !rank");
+    assert_eq!(deadline, Some(h.now + Duration::from_secs(20)));
+
+    let (cmds_flip, deadline) = render_at(20);
+    assert_eq!(cmds_flip.len(), 1);
+    assert_eq!(cmds_flip[0].text, "^8!cars  !rank  !help");
+    assert_eq!(deadline, Some(h.now + Duration::from_secs(30)));
+
+    let (next_flip, deadline) = render_at(30);
+    assert_eq!(next_flip.len(), 1);
+    assert_eq!(next_flip[0].text, "^3Next: South City Classic");
+    assert_eq!(deadline, Some(h.now + Duration::from_secs(40)));
+
+    let (wrap_flip, _) = render_at(40);
+    assert_eq!(wrap_flip.len(), 1);
+    assert!(wrap_flip[0].text.starts_with("^8Next (+1): ^3"));
 }
 
 #[test]

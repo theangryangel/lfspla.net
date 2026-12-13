@@ -15,6 +15,7 @@ mod tyres;
 use std::{
     collections::{HashMap, HashSet},
     num::NonZeroU8,
+    time::Instant,
 };
 
 use insim::{
@@ -66,7 +67,7 @@ pub(crate) enum Cmd {
     Rank,
     /// Reopen the message of the day.
     Motd,
-    /// Toggle a private preview of the lower-left prompts.
+    /// Toggle a private preview of the in-game HUD and prompts.
     Uidebug,
     /// Open the clickable command guide. Again to close.
     Help,
@@ -109,6 +110,8 @@ pub(crate) struct Zinc {
     xp_rate: u8,
     dialogs: HashMap<ConnectionId, OpenDialog>,
     ui_previews: HashSet<ConnectionId>,
+    /// Shared anchor instant for rotating HUD marquee slots.
+    ui_epoch: Option<Instant>,
     /// The most recent combo whose lobby guide was offered to each connection.
     lobby_cars_shown: HashMap<ConnectionId, String>,
     motd: Option<Motd>,
@@ -286,6 +289,7 @@ impl Zinc {
             xp_rate: 1,
             dialogs: HashMap::new(),
             ui_previews: HashSet::new(),
+            ui_epoch: None,
             lobby_cars_shown: HashMap::new(),
             motd: None,
         }
@@ -309,6 +313,14 @@ impl Zinc {
     /// A connected driver's record, or a fresh one if not yet loaded.
     pub(crate) fn driver(&self, ucid: ConnectionId) -> Driver {
         self.connected.get(&ucid).copied().unwrap_or_default()
+    }
+
+    pub(crate) fn ladder(&self) -> &Ladder {
+        &self.ladder
+    }
+
+    pub(crate) fn ui_epoch(&self) -> Option<Instant> {
+        self.ui_epoch
     }
 
     fn toggle_help(&mut self, caller: Caller) -> Effects<Msg> {
@@ -477,6 +489,7 @@ pub(crate) fn router(zinc: Zinc) -> Router<Zinc, Msg> {
     reason = "Router::on passes inputs by reference"
 )]
 fn started(zinc: &mut Zinc, _: &Started, cx: &Context<'_>) -> Effects<Msg> {
+    let _ = zinc.ui_epoch.get_or_insert(cx.now());
     let mut effects = Effects::none();
     for conn in cx.world().connections() {
         if conn.uname.is_empty() || zinc.connected.contains_key(&conn.ucid) {
@@ -503,7 +516,8 @@ fn stopping(zinc: &mut Zinc, _: &Stopping, cx: &Context<'_>) -> Effects<Msg> {
 }
 
 /// Load a connecting driver's record on demand, then greet them.
-fn joined(zinc: &mut Zinc, event: &Connected, _: &Context<'_>) -> Effects<Msg> {
+fn joined(zinc: &mut Zinc, event: &Connected, cx: &Context<'_>) -> Effects<Msg> {
+    let _ = zinc.ui_epoch.get_or_insert(cx.now());
     let ucid = event.info.ucid;
     let _ = zinc.ui_previews.remove(&ucid);
     let _ = zinc.connected.remove(&ucid);
