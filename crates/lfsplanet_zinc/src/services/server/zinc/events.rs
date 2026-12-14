@@ -18,7 +18,7 @@ use insim_extra::{
 };
 
 use super::{
-    Msg, OpenDialog, Zinc, active_combo,
+    Msg, Zinc, active_combo,
     licence::{MTC_MAX_BYTES, fit_chat},
     race::{Incident, IncidentFeedback, Race},
 };
@@ -337,6 +337,9 @@ pub(super) fn object_hit(zinc: &mut Zinc, obh: &Obh, cx: &Context<'_>) -> Effect
 }
 
 pub(super) fn track_changed(zinc: &mut Zinc, _: &TrackChanged, cx: &Context<'_>) -> Effects<Msg> {
+    for variant in zinc.garage_ui.values_mut() {
+        *variant = 0;
+    }
     zinc.announce_venue_if_changed(cx)
 }
 
@@ -346,9 +349,6 @@ pub(super) fn session_started(
     cx: &Context<'_>,
 ) -> Effects<Msg> {
     let world = cx.world();
-    zinc.dialogs.retain(|_, dialog| {
-        !matches!(dialog, OpenDialog::Cars(navigation) if navigation.lobby_combo.is_some())
-    });
     let effects = zinc
         .finish_race(world)
         .and(zinc.recheck_tyres(cx))

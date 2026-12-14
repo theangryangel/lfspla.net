@@ -492,19 +492,40 @@ fn handicap_variants_enforce_setup_and_garage_hints() {
     assert_rejects(&h.join_req(2, Vehicle::Fxo, Some(&single)));
     assert_spawns(&h.update(Input::Packet(restricted.into()), Some(&single)));
 
-    // Garage Slc hints list active venue variants and fit within 127 bytes for long mod names.
+    // Garage bar lists active venue variants and fits within 127 bytes for long mod names,
+    // without spamming chat on Slc.
+    let _ = h.feed_with(
+        insim::insim::Cim {
+            ucid: BOB_UCID,
+            mode: insim::insim::CimMode::Garage(insim::insim::CimSubModeGarage::Info),
+            ..Default::default()
+        },
+        Some(&multi),
+    );
     let select = Slc {
         ucid: BOB_UCID,
         cname: Vehicle::Fxo,
         ..Default::default()
     };
     assert_eq!(
-        chat(&h.update(Input::Packet(select.clone().into()), Some(&multi))).len(),
-        2
+        chat(&h.feed_with(select, Some(&multi))),
+        Vec::<String>::new()
     );
+    let multi_bar = h
+        .zinc
+        .state()
+        .garage_bar(BOB_UCID, &make_cx(&h.world, h.now, Some(&multi)))
+        .unwrap();
+    assert_eq!(multi_bar.variant_count, 2);
+    let single_bar = h
+        .zinc
+        .state()
+        .garage_bar(BOB_UCID, &make_cx(&h.world, h.now, Some(&single)))
+        .unwrap();
+    assert_eq!(single_bar.variant_count, 1);
     assert_eq!(
-        chat(&h.update(Input::Packet(select.into()), Some(&single))),
-        ["^3FXO - FXO Turbo (25% intake) ^7available (set in garage)"]
+        single_bar.text,
+        "^3FXO - FXO Turbo^7: 25% intake ^8| ^2Available"
     );
 
     let mod_car = Vehicle::Mod(0x1D_FF72);
@@ -520,17 +541,24 @@ fn handicap_variants_enforce_setup_and_garage_hints() {
             None,
         )],
     ));
-    let mod_hint = chat(&h.feed_with(
-        Slc {
-            ucid: BOB_UCID,
-            cname: mod_car,
-            ..Default::default()
-        },
-        Some(&long_combo),
-    ));
-    assert_eq!(mod_hint.len(), 1);
-    assert!(mod_hint[0].len() <= 127);
-    assert!(mod_hint[0].contains("1DFF72") && mod_hint[0].ends_with("(set in garage)"));
+    assert_eq!(
+        chat(&h.feed_with(
+            Slc {
+                ucid: BOB_UCID,
+                cname: mod_car,
+                ..Default::default()
+            },
+            Some(&long_combo),
+        )),
+        Vec::<String>::new()
+    );
+    let bar = h
+        .zinc
+        .state()
+        .garage_bar(BOB_UCID, &make_cx(&h.world, h.now, Some(&long_combo)))
+        .unwrap();
+    assert!(bar.text.len() <= 127);
+    assert!(bar.text.contains("1DFF72") && bar.text.contains("50kg, 25% intake"));
 }
 
 #[test]
@@ -856,8 +884,13 @@ fn lower_left_prompts_only_render_when_needed() {
         (packets, screen.redraw_at())
     };
     let (packets, deadline) = draw(&h, 0, director);
-    assert!(packets.is_empty(), "no permanent lobby status: {packets:?}");
-    assert_eq!(deadline, None);
+    assert!(
+        !packets
+            .iter()
+            .any(|p| matches!(p, Packet::Btn(b) if b.t > 0)),
+        "no permanent lower-left lobby prompt: {packets:?}"
+    );
+    assert_eq!(deadline, Some(h.now + Duration::from_secs(10)));
 
     let _ = h.feed(Rst {
         track,
@@ -870,7 +903,7 @@ fn lower_left_prompts_only_render_when_needed() {
     let buttons: Vec<_> = packets
         .iter()
         .filter_map(|p| match p {
-            Packet::Btn(btn) => Some(btn),
+            Packet::Btn(btn) if btn.t > 0 => Some(btn),
             _ => None,
         })
         .collect();
@@ -890,10 +923,14 @@ fn lower_left_prompts_only_render_when_needed() {
     );
     assert_eq!((pit.l, pit.t, pit.w, pit.h), (41, 139, 48, 5));
     assert!(!pit.bstyle.flags.contains(BtnStyleFlags::CLICK));
-    assert_eq!(deadline, None, "no rotating status timer");
+    assert_eq!(deadline, Some(h.now + Duration::from_secs(10)));
     let (packets, deadline) = draw(&h, 11, director);
-    assert!(packets.is_empty());
-    assert_eq!(deadline, None);
+    assert!(
+        !packets
+            .iter()
+            .any(|p| matches!(p, Packet::Btn(b) if b.t > 0))
+    );
+    assert_eq!(deadline, Some(h.now + Duration::from_secs(20)));
 
     let restart = RaceDirectorStatus {
         restart_at: Some(h.now + Duration::from_secs(26)),
@@ -917,7 +954,11 @@ fn lower_left_prompts_only_render_when_needed() {
         ..Default::default()
     });
     let (packets, _) = draw(&h, 22, director);
-    assert!(!packets.iter().any(|p| matches!(p, Packet::Btn(_))));
+    assert!(
+        !packets
+            .iter()
+            .any(|p| matches!(p, Packet::Btn(b) if b.t > 0))
+    );
     assert!(
         packets
             .iter()
@@ -933,7 +974,7 @@ fn lower_left_prompts_only_render_when_needed() {
     let texts: Vec<_> = packets
         .iter()
         .filter_map(|p| match p {
-            Packet::Btn(b) => {
+            Packet::Btn(b) if b.t > 0 => {
                 assert!(b.l >= 40 && b.l + b.w <= 90 && b.t + b.h <= 145, "{b:?}");
                 Some(b.text.as_str())
             }
@@ -951,11 +992,15 @@ fn lower_left_prompts_only_render_when_needed() {
     let (packets, deadline) = draw(&h, 26, loading);
     assert!(packets.iter().any(|p| matches!(p, Packet::Btn(b)
         if b.text == "^3Loading the next track")));
-    assert_eq!(deadline, None);
+    assert_eq!(deadline, Some(h.now + Duration::from_secs(30)));
     let (packets, deadline) = draw(&h, 27, director);
-    assert!(!packets.iter().any(|p| matches!(p, Packet::Btn(_))));
+    assert!(
+        !packets
+            .iter()
+            .any(|p| matches!(p, Packet::Btn(b) if b.t > 0))
+    );
     assert!(packets.iter().any(|p| matches!(p, Packet::Bfn(_))));
-    assert_eq!(deadline, None);
+    assert_eq!(deadline, Some(h.now + Duration::from_secs(30)));
 }
 
 #[test]
@@ -1074,22 +1119,11 @@ fn cars_panel_browses_classes_paginates_and_handles_venue_changes() {
     }
     click(&mut h, &mut screen, &mut pool, &buttons, ">", None);
     draw(&h, &mut screen, &mut pool, None, &mut buttons);
-    assert_eq!(
-        h.zinc
-            .state()
-            .cars_navigation(BOB_UCID, &make_cx(&h.world, h.now, None))
-            .unwrap()
-            .page,
-        1
-    );
+    assert_eq!(h.zinc.state().cars_navigation(BOB_UCID).unwrap().page, 1);
     click(&mut h, &mut screen, &mut pool, &buttons, "<", None);
     draw(&h, &mut screen, &mut pool, None, &mut buttons);
     assert_eq!(
-        h.zinc
-            .state()
-            .cars_navigation(BOB_UCID, &make_cx(&h.world, h.now, None))
-            .unwrap()
-            .page,
+        h.zinc.state().cars_navigation(BOB_UCID).unwrap().page,
         1,
         "Back restores the overview page"
     );
@@ -1337,98 +1371,99 @@ fn dialog_commands_replace_the_players_slot() {
 }
 
 #[test]
-fn cars_guide_opens_once_in_the_ready_lobby_and_closes_for_racing() {
+fn lobby_topbar_button_toggles_cars_guide_and_hides_in_session() {
+    use insim::insim::BtnStyleFlags;
     use insim_extra::ui::{Screen, id_pool::ClickIdPool};
 
-    fn draw(
-        h: &mut Harness,
-        screen: &mut Screen<Msg>,
-        pool: &mut ClickIdPool,
-        combo: &Combo,
-        ready: bool,
-    ) -> Vec<Packet> {
-        let cx = Context::new(&h.world, h.now).with_director(RaceDirectorStatus {
-            combo: Some(combo),
-            ready,
-            ..Default::default()
-        });
-        let packets = screen.render(pool, h.now, |ui| Service::view(&h.zinc, BOB_UCID, ui, &cx));
-        for msg in screen.take_messages() {
-            let _ = h.zinc.update(Input::Msg(msg), &cx);
-        }
-        packets
-    }
-
     let mut h = Harness::with_bob("BL1");
-    let first = tyre_combo();
-    let second = Combo::untimed(first.track).with_extension(combo_meta("same-track", Vec::new()));
+    let combo = tyre_combo();
     let mut screen = Screen::new(BOB_UCID);
     let mut pool = ClickIdPool::new();
-    h.zinc.state_mut().motd = Some(Motd::new(&crate::settings::MotdSettings {
-        title: "Welcome".into(),
-        lines: Vec::new(),
-        button: None,
-    }));
-    let _ = h.chat_cmd(BOB_UCID, "!motd");
+    let cx = make_cx(&h.world, h.now, Some(&combo));
 
-    let _ = draw(&mut h, &mut screen, &mut pool, &first, false);
-    assert!(screen.redraw_at().is_some(), "wait for asynchronous setup");
-    assert!(matches!(
-        h.zinc.state().dialog(BOB_UCID),
-        Some(OpenDialog::Welcome(0))
-    ));
+    // While the track is still loading (director.ready == false), the lobby
+    // topbar omits the Show available vehicles button.
+    let loading_cx = Context::new(&h.world, h.now).with_director(RaceDirectorStatus {
+        ready: false,
+        loading: true,
+        combo: Some(&combo),
+        ..Default::default()
+    });
+    let loading_packets = screen.render(&mut pool, h.now, |ui| {
+        Service::view(&h.zinc, BOB_UCID, ui, &loading_cx)
+    });
+    assert!(
+        !loading_packets
+            .iter()
+            .any(|p| matches!(p, Packet::Btn(b) if b.text == "^3Show available vehicles")),
+        "button must stay hidden while track is loading"
+    );
 
-    let _ = draw(&mut h, &mut screen, &mut pool, &first, true);
+    // Once ready, lobby does not auto-open !cars, and renders a clickable Available vehicles button.
+    let packets = screen.render(&mut pool, h.now, |ui| {
+        Service::view(&h.zinc, BOB_UCID, ui, &cx)
+    });
+    assert!(h.zinc.state().dialog(BOB_UCID).is_none());
+    let cars_btn = packets
+        .iter()
+        .find_map(|p| match p {
+            Packet::Btn(b)
+                if b.text == "^3Show available vehicles"
+                    && b.bstyle.flags.contains(BtnStyleFlags::CLICK) =>
+            {
+                Some(b.clickid)
+            }
+            _ => None,
+        })
+        .expect("lobby topbar includes clickable Available vehicles button");
+
+    // Clicking the button opens !cars.
+    for msg in screen.handle(
+        &Btc {
+            ucid: BOB_UCID,
+            clickid: cars_btn,
+            ..Default::default()
+        }
+        .into(),
+        &mut pool,
+    ) {
+        let _ = h.update(Input::Msg(msg), Some(&combo));
+    }
     assert!(matches!(
         h.zinc.state().dialog(BOB_UCID),
         Some(OpenDialog::Cars(_))
     ));
-    let packets = draw(&mut h, &mut screen, &mut pool, &first, true);
-    assert!(
-        packets
-            .iter()
-            .any(|packet| matches!(packet, Packet::Btn(btn) if btn.text == format!("Available at {}", first.display_name())))
-    );
 
-    let _ = h.feed_with(
-        Mso {
+    // Clicking again closes !cars.
+    for msg in screen.handle(
+        &Btc {
             ucid: BOB_UCID,
-            usertype: MsoUserType::Prefix,
-            msg: "!cars".into(),
+            clickid: cars_btn,
             ..Default::default()
-        },
-        Some(&first),
-    );
-    let _ = draw(&mut h, &mut screen, &mut pool, &first, true);
-    assert!(
-        h.zinc.state().dialog(BOB_UCID).is_none(),
-        "stays dismissed for the same combo"
-    );
+        }
+        .into(),
+        &mut pool,
+    ) {
+        let _ = h.update(Input::Msg(msg), Some(&combo));
+    }
+    assert!(h.zinc.state().dialog(BOB_UCID).is_none());
 
-    let _ = draw(&mut h, &mut screen, &mut pool, &second, true);
-    let packets = draw(&mut h, &mut screen, &mut pool, &second, true);
-    let guide = packets
-        .iter()
-        .find_map(|packet| match packet {
-            Packet::Btn(btn) if btn.text == format!("Available at {}", second.display_name()) => {
-                Some(btn.clickid)
-            }
-            _ => None,
-        })
-        .expect("new combo on the same track opens the guide");
-
-    h.start_race("BL1", Some(&second));
-    let packets = draw(&mut h, &mut screen, &mut pool, &second, false);
+    // Once a session starts, the lobby button is removed while !track still works.
+    h.start_race("BL1", Some(&combo));
+    let cx = make_cx(&h.world, h.now, Some(&combo));
+    let packets = screen.render(&mut pool, h.now, |ui| {
+        Service::view(&h.zinc, BOB_UCID, ui, &cx)
+    });
     assert!(
         packets
             .iter()
-            .any(|packet| matches!(packet, Packet::Bfn(bfn) if bfn.clickid == guide))
+            .any(|p| matches!(p, Packet::Bfn(bfn) if bfn.clickid == cars_btn))
     );
     let _ = h.chat_cmd(BOB_UCID, "!track");
     assert!(
         h.zinc
             .state()
-            .cars_page(BOB_UCID, &make_cx(&h.world, h.now, Some(&second)))
+            .cars_page(BOB_UCID, &make_cx(&h.world, h.now, Some(&combo)))
             .is_some()
     );
 }
@@ -1547,6 +1582,7 @@ fn rotate_command_handles_next_and_specific_combo() {
 }
 
 #[test]
+#[allow(clippy::too_many_lines)]
 fn loaner_grants_lowest_requirement_vehicles_when_driver_has_none() {
     use crate::services::server::ui::cars::{CarsContent, CarsOut};
 
@@ -1595,25 +1631,49 @@ fn loaner_grants_lowest_requirement_vehicles_when_driver_has_none() {
     // Higher-tier XRT remains locked.
     assert_rejects(&h.join_req(BOB_UCID.0, Vehicle::Xrt, Some(&combo)));
 
-    // Garage hints reflect loaner vs locked.
-    let fxo_hint = chat(&h.feed_with(
-        Slc {
+    // Garage topbar reflects loaner vs locked without spamming chat.
+    let _ = h.feed_with(
+        insim::insim::Cim {
             ucid: BOB_UCID,
-            cname: Vehicle::Fxo,
+            mode: insim::insim::CimMode::Garage(insim::insim::CimSubModeGarage::Info),
             ..Default::default()
         },
         Some(&combo),
-    ));
-    assert!(fxo_hint[0].contains("loaner"));
-    let xrt_hint = chat(&h.feed_with(
-        Slc {
-            ucid: BOB_UCID,
-            cname: Vehicle::Xrt,
-            ..Default::default()
-        },
-        Some(&combo),
-    ));
-    assert!(xrt_hint[0].contains("locked"));
+    );
+    assert_eq!(
+        chat(&h.feed_with(
+            Slc {
+                ucid: BOB_UCID,
+                cname: Vehicle::Fxo,
+                ..Default::default()
+            },
+            Some(&combo),
+        )),
+        Vec::<String>::new()
+    );
+    let fxo_bar = h
+        .zinc
+        .state()
+        .garage_bar(BOB_UCID, &make_cx(&h.world, h.now, Some(&combo)))
+        .unwrap();
+    assert!(fxo_bar.text.contains("Loaner"), "{}", fxo_bar.text);
+    assert_eq!(
+        chat(&h.feed_with(
+            Slc {
+                ucid: BOB_UCID,
+                cname: Vehicle::Xrt,
+                ..Default::default()
+            },
+            Some(&combo),
+        )),
+        Vec::<String>::new()
+    );
+    let xrt_bar = h
+        .zinc
+        .state()
+        .garage_bar(BOB_UCID, &make_cx(&h.world, h.now, Some(&combo)))
+        .unwrap();
+    assert!(xrt_bar.text.contains("Locked"), "{}", xrt_bar.text);
 
     // One other driver has the same pair on loan, one owns both, and one fails the SR floor.
     for (id, name) in [(3, "alice"), (4, "charlie"), (5, "dan")] {
@@ -1722,15 +1782,30 @@ fn join_request_rejected_while_director_is_setting_up() {
     assert_rejects(&effects);
     assert_eq!(chat(&effects), ["^3Setting up, please wait..."]);
 
-    // Garage car-selection hints stay quiet while setup is in flight so
-    // drivers don't see hints for the previous combo.
-    let slc = Slc {
+    // Garage bar stays hidden while setup is in flight so drivers don't see
+    // hints for the previous combo.
+    let _ = h.feed(insim::insim::Cim {
+        ucid: BOB_UCID,
+        mode: insim::insim::CimMode::Garage(insim::insim::CimSubModeGarage::Info),
+        ..Default::default()
+    });
+    let _ = h.feed(Slc {
         ucid: BOB_UCID,
         cname: Vehicle::Xfg,
         ..Default::default()
-    };
-    let slc_effects = h.zinc.update(Input::Packet(slc.into()), &cx_setting_up);
-    assert_eq!(chat(&slc_effects), Vec::<String>::new());
+    });
+    let cx_setting_up = Context::new(&h.world, h.now).with_director(RaceDirectorStatus {
+        ready: false,
+        loading: true,
+        combo: Some(&stale_combo),
+        ..Default::default()
+    });
+    assert!(
+        h.zinc
+            .state()
+            .garage_bar(BOB_UCID, &cx_setting_up)
+            .is_none()
+    );
 
     // Mid-race (session active, ready = false, loading = false): normal join
     // checks still run (not blocked by the setup guard).
@@ -2098,14 +2173,15 @@ fn ui_debug_is_private_and_sample_votes_do_not_record_votes() {
         "Must pit",
         "^3Track changes in 24s",
         "^3Next: Kyoto Mini Oval",
+        "^7Race 1/3 ^8| ^21234 pts ^8| ^7SR 2.50",
     ] {
         assert!(buttons.iter().any(|b| b.text == text), "missing {text}");
     }
-    assert!(
-        buttons
-            .iter()
-            .all(|b| b.l >= 40 && b.l + b.w <= 90 && b.t + b.h <= 145)
-    );
+    assert!(buttons.iter().all(|b| {
+        let in_prompts = b.l >= 40 && b.l + b.w <= 90 && b.t + b.h <= 145;
+        let in_topbar = b.t == 0 && b.h == 5 && b.l == 137 && b.w == 38;
+        in_prompts || in_topbar
+    }));
     assert_eq!(screen.redraw_at(), None, "preview is static");
     let yes = buttons.iter().find(|b| b.text == "^2Yes").unwrap();
     for msg in screen.handle(
@@ -2179,8 +2255,121 @@ fn practice_countdown_ticks_until_the_first_race() {
         Service::view(&h.zinc, BOB_UCID, ui, &cx)
     });
     assert!(packets.iter().any(|p| matches!(p, Packet::Bfn(_))));
-    assert!(!packets.iter().any(|p| matches!(p, Packet::Btn(_))));
-    assert_eq!(screen.redraw_at(), None);
+    assert!(
+        !packets
+            .iter()
+            .any(|p| matches!(p, Packet::Btn(b) if b.t > 0))
+    );
+    assert_eq!(screen.redraw_at(), Some(h.now + Duration::from_secs(10)));
+}
+
+#[test]
+fn topbar_is_single_button_and_prioritizes_status() {
+    use insim::insim::BtnStyleFlags;
+    use insim_extra::ui::{Screen, id_pool::ClickIdPool};
+
+    let mut h = Harness::with_bob("BL1");
+    let track = "BL1".parse().unwrap();
+    let combo = Combo::untimed(track).name("Blackwood GP");
+    let next = Combo::untimed("SO1".parse().unwrap()).name("South City Classic");
+    let director = RaceDirectorStatus {
+        ready: true,
+        combo: Some(&combo),
+        races: Some((2, 3)),
+        next: Some(&next),
+        ..Default::default()
+    };
+    let mut screen = Screen::new(BOB_UCID);
+    let mut pool = ClickIdPool::new();
+    let mut render_at = |secs: u64, status: RaceDirectorStatus<'_>| {
+        let now = h.now + Duration::from_secs(secs);
+        let cx = Context::new(&h.world, now).with_director(status);
+        let packets = screen.render(&mut pool, now, |ui| {
+            Service::view(&h.zinc, BOB_UCID, ui, &cx)
+        });
+        let buttons: Vec<_> = packets
+            .into_iter()
+            .filter_map(|p| match p {
+                Packet::Btn(b) if b.t == 0 => Some(b),
+                _ => None,
+            })
+            .collect();
+        (buttons, screen.redraw_at())
+    };
+
+    // In the lobby (no session), the topbar includes the Available vehicles button
+    // beside the status pill, aligned to the same right edge as the garage bar.
+    let (initial, deadline) = render_at(0, director);
+    assert_eq!(initial.len(), 2);
+    let cars_btn = initial
+        .iter()
+        .find(|b| b.bstyle.flags.contains(BtnStyleFlags::CLICK))
+        .unwrap();
+    let status_btn = initial
+        .iter()
+        .find(|b| !b.bstyle.flags.contains(BtnStyleFlags::CLICK))
+        .unwrap();
+    assert_eq!(
+        (cars_btn.l, cars_btn.t, cars_btn.w, cars_btn.h),
+        (129, 0, 30, 5)
+    );
+    assert_eq!(
+        (status_btn.l, status_btn.t, status_btn.w, status_btn.h),
+        (160, 0, 38, 5)
+    );
+    assert!(status_btn.bstyle.flags.contains(BtnStyleFlags::LIGHT));
+    assert!(!status_btn.bstyle.flags.contains(BtnStyleFlags::DARK));
+    assert!(!status_btn.bstyle.flags.contains(BtnStyleFlags::CLICK));
+    assert_eq!(status_btn.text, "^7Race 3/3 ^8| ^20 pts ^8| ^7SR 2.50");
+    assert_eq!(deadline, Some(h.now + Duration::from_secs(10)));
+
+    let (unlock_flip, deadline) = render_at(10, director);
+    assert_eq!(unlock_flip.len(), 1);
+    assert!(unlock_flip[0].text.starts_with("^8Next (+1pts): ^3"));
+    assert_eq!(deadline, Some(h.now + Duration::from_secs(20)));
+
+    let (status_again, deadline) = render_at(20, director);
+    assert_eq!(status_again[0].text, "^7Race 3/3 ^8| ^20 pts ^8| ^7SR 2.50");
+    assert_eq!(deadline, Some(h.now + Duration::from_secs(30)));
+
+    let (cmds_flip, deadline) = render_at(30, director);
+    assert_eq!(cmds_flip[0].text, "^8Type ^3!help ^8for commands");
+    assert_eq!(deadline, Some(h.now + Duration::from_secs(40)));
+
+    let (status_again, _) = render_at(40, director);
+    assert_eq!(status_again[0].text, "^7Race 3/3 ^8| ^20 pts ^8| ^7SR 2.50");
+
+    let (brand_flip, _) = render_at(50, director);
+    assert_eq!(brand_flip[0].text, "^8Visit ^7lfspla^3.net");
+
+    let (status_again, _) = render_at(60, director);
+    assert_eq!(status_again[0].text, "^7Race 3/3 ^8| ^20 pts ^8| ^7SR 2.50");
+
+    let (next_flip, _) = render_at(70, director);
+    assert_eq!(next_flip[0].text, "^3Next: South City Classic");
+
+    let (wrap_flip, _) = render_at(80, director);
+    assert_eq!(wrap_flip[0].text, "^7Race 3/3 ^8| ^20 pts ^8| ^7SR 2.50");
+
+    // Once a session starts, shift left to clear LFS's lap/position counter.
+    drop(render_at);
+    h.start_race("BL1", Some(&combo));
+    let cx = Context::new(&h.world, h.now + Duration::from_secs(80)).with_director(director);
+    let packets = screen.render(&mut pool, h.now + Duration::from_secs(80), |ui| {
+        Service::view(&h.zinc, BOB_UCID, ui, &cx)
+    });
+    let on_track: Vec<_> = packets
+        .into_iter()
+        .filter_map(|p| match p {
+            Packet::Btn(b) if b.t == 0 => Some(b),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(on_track.len(), 1);
+    assert_eq!(
+        (on_track[0].l, on_track[0].t, on_track[0].w, on_track[0].h),
+        (137, 0, 38, 5)
+    );
 }
 
 #[test]
@@ -2335,4 +2524,242 @@ fn help_admin_buttons_recheck_permissions_when_clicked() {
         ));
     }
     assert!(h.zinc.state().dialog(BOB_UCID).is_none());
+}
+
+#[test]
+#[allow(clippy::too_many_lines)]
+fn garage_topbar_shows_always_on_variants_and_navigates() {
+    use insim::{
+        identifiers::ClickId,
+        insim::{Btn, BtnInst, BtnStyleFlags, Cim, CimMode, CimSubModeGarage, CimSubModeNormal},
+    };
+    use insim_extra::ui::{Screen, id_pool::ClickIdPool};
+    use std::collections::HashMap;
+
+    fn draw(
+        h: &Harness,
+        screen: &mut Screen<Msg>,
+        pool: &mut ClickIdPool,
+        combo: Option<&Combo>,
+        buttons: &mut HashMap<ClickId, Btn>,
+    ) {
+        for packet in screen.render(pool, h.now, |ui| {
+            Service::view(&h.zinc, BOB_UCID, ui, &make_cx(&h.world, h.now, combo))
+        }) {
+            match packet {
+                Packet::Btn(btn) => {
+                    assert!(u16::from(btn.t) + u16::from(btn.h) <= 200, "{btn:?}");
+                    assert!(u16::from(btn.l) + u16::from(btn.w) <= 200, "{btn:?}");
+                    buttons.insert(btn.clickid, btn);
+                }
+                Packet::Bfn(bfn) => {
+                    buttons.remove(&bfn.clickid);
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn click(
+        h: &mut Harness,
+        screen: &mut Screen<Msg>,
+        pool: &mut ClickIdPool,
+        buttons: &HashMap<ClickId, Btn>,
+        label: &str,
+        combo: Option<&Combo>,
+    ) {
+        let clickid = buttons
+            .values()
+            .find(|btn| btn.text == label && btn.bstyle.flags.contains(BtnStyleFlags::CLICK))
+            .unwrap_or_else(|| panic!("missing clickable {label}"))
+            .clickid;
+        for msg in screen.handle(
+            &Btc {
+                ucid: BOB_UCID,
+                clickid,
+                ..Default::default()
+            }
+            .into(),
+            pool,
+        ) {
+            let _ = h.update(Input::Msg(msg), combo);
+        }
+    }
+
+    let restricted = LadderEntry {
+        vehicle: Vehicle::Uf1,
+        handicap: Handicap::new(40, 10),
+        tyres: TyreChoices(vec![TyreCompound::R2, TyreCompound::R3]),
+        ..LadderEntry::unrestricted(Vehicle::Uf1)
+    };
+    let unrestricted = LadderEntry::unrestricted(Vehicle::Uf1);
+    let xfg = LadderEntry::unrestricted(Vehicle::Xfg);
+    let mut h = Harness::with_bob("BL1");
+    h.zinc.state_mut().ladder = Ladder::from_entries([
+        (0, restricted.clone()),
+        (500, unrestricted.clone()),
+        (0, xfg.clone()),
+    ]);
+    let combo = Combo::untimed(Track::Bl1).with_extension(ZincComboMeta {
+        combo_id: "bl1-uf1".into(),
+        author: None,
+        min_safety_rating: None,
+        safety_mode: SafetyMode::default(),
+        entries: vec![
+            ZincComboEntry {
+                zinc_vehicle_id: "uf1-open".into(),
+                entry: unrestricted,
+            },
+            ZincComboEntry {
+                zinc_vehicle_id: "uf1-cup".into(),
+                entry: restricted,
+            },
+            ZincComboEntry {
+                zinc_vehicle_id: "xfg".into(),
+                entry: xfg,
+            },
+        ],
+    });
+    let mut screen = Screen::new(BOB_UCID);
+    let mut pool = ClickIdPool::new();
+    let mut buttons = HashMap::new();
+
+    // Normal mode: standard topbar, not always-on.
+    draw(&h, &mut screen, &mut pool, Some(&combo), &mut buttons);
+    assert!(
+        buttons
+            .values()
+            .all(|btn| !btn.inst.contains(BtnInst::ALWAYSON))
+    );
+
+    // Entering garage before selecting a car prompts to pick a car with ALWAYSON.
+    let _ = h.feed_with(
+        Cim {
+            ucid: BOB_UCID,
+            mode: CimMode::Garage(CimSubModeGarage::Info),
+            ..Default::default()
+        },
+        Some(&combo),
+    );
+    draw(&h, &mut screen, &mut pool, Some(&combo), &mut buttons);
+    assert_eq!(buttons.len(), 1);
+    let prompt = buttons.values().next().unwrap();
+    assert!(prompt.inst.contains(BtnInst::ALWAYSON));
+    assert!(prompt.text.contains("Select a car"), "{}", prompt.text);
+
+    // Selecting UF1 (2 variants: unlocked cup first, locked unrestricted second)
+    // renders clickable ALWAYSON < and > buttons and starts on the available one.
+    let _ = h.feed_with(
+        Slc {
+            ucid: BOB_UCID,
+            cname: Vehicle::Uf1,
+            ..Default::default()
+        },
+        Some(&combo),
+    );
+    draw(&h, &mut screen, &mut pool, Some(&combo), &mut buttons);
+    assert_eq!(buttons.len(), 3);
+    assert!(
+        buttons
+            .values()
+            .all(|btn| btn.inst.contains(BtnInst::ALWAYSON))
+    );
+    let text = buttons
+        .values()
+        .find(|btn| !btn.bstyle.flags.contains(BtnStyleFlags::CLICK))
+        .unwrap();
+    assert!(text.text.contains("UF1"), "{}", text.text);
+    assert!(text.text.contains("(1/2)"), "{}", text.text);
+    assert!(text.text.contains("40kg"), "{}", text.text);
+    assert!(text.text.contains("10%"), "{}", text.text);
+    assert!(text.text.contains("R2, R3"), "{}", text.text);
+    assert!(text.text.contains("Available"), "{}", text.text);
+
+    // Clicking ">" moves to the second (locked) variant.
+    click(&mut h, &mut screen, &mut pool, &buttons, ">", Some(&combo));
+    draw(&h, &mut screen, &mut pool, Some(&combo), &mut buttons);
+    let text = buttons
+        .values()
+        .find(|btn| !btn.bstyle.flags.contains(BtnStyleFlags::CLICK))
+        .unwrap();
+    assert!(text.text.contains("(2/2)"), "{}", text.text);
+    assert!(text.text.contains("Unrestricted"), "{}", text.text);
+    assert!(text.text.contains("Locked (500 pts)"), "{}", text.text);
+
+    // Clicking ">" again wraps back to 1/2, and "<" wraps to 2/2.
+    click(&mut h, &mut screen, &mut pool, &buttons, ">", Some(&combo));
+    draw(&h, &mut screen, &mut pool, Some(&combo), &mut buttons);
+    assert!(
+        buttons
+            .values()
+            .any(|btn| btn.text.contains("(1/2)") && btn.text.contains("Available"))
+    );
+    click(&mut h, &mut screen, &mut pool, &buttons, "<", Some(&combo));
+    draw(&h, &mut screen, &mut pool, Some(&combo), &mut buttons);
+    assert!(
+        buttons
+            .values()
+            .any(|btn| btn.text.contains("(2/2)") && btn.text.contains("Locked"))
+    );
+
+    // Switching to a single-variant car in CarSelect hides < / > and shows a single bar.
+    let _ = h.feed_with(
+        Cim {
+            ucid: BOB_UCID,
+            mode: CimMode::CarSelect,
+            ..Default::default()
+        },
+        Some(&combo),
+    );
+    let _ = h.feed_with(
+        Slc {
+            ucid: BOB_UCID,
+            cname: Vehicle::Xfg,
+            ..Default::default()
+        },
+        Some(&combo),
+    );
+    draw(&h, &mut screen, &mut pool, Some(&combo), &mut buttons);
+    assert_eq!(buttons.len(), 1);
+    let single = buttons.values().next().unwrap();
+    assert!(single.inst.contains(BtnInst::ALWAYSON));
+    assert!(single.text.contains("XFG"), "{}", single.text);
+    assert!(single.text.contains("Available"), "{}", single.text);
+
+    // Selecting a disallowed car shows the venue refusal.
+    let _ = h.feed_with(
+        Slc {
+            ucid: BOB_UCID,
+            cname: Vehicle::Fbm,
+            ..Default::default()
+        },
+        Some(&combo),
+    );
+    draw(&h, &mut screen, &mut pool, Some(&combo), &mut buttons);
+    assert_eq!(buttons.len(), 1);
+    assert!(
+        buttons
+            .values()
+            .next()
+            .unwrap()
+            .text
+            .contains("not allowed on this venue")
+    );
+
+    // Leaving the garage restores the normal non-ALWAYSON lobby topbar.
+    let _ = h.feed_with(
+        Cim {
+            ucid: BOB_UCID,
+            mode: CimMode::Normal(CimSubModeNormal::Normal),
+            ..Default::default()
+        },
+        Some(&combo),
+    );
+    draw(&h, &mut screen, &mut pool, Some(&combo), &mut buttons);
+    assert_eq!(buttons.len(), 2);
+    assert!(
+        buttons
+            .values()
+            .all(|btn| !btn.inst.contains(BtnInst::ALWAYSON))
+    );
 }

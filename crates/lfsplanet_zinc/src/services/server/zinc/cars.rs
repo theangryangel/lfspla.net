@@ -1,18 +1,12 @@
 //! Build the vehicle guide from the current combo and the driver's current licence.
 
-use std::{
-    collections::{BTreeMap, HashMap, HashSet},
-    time::Duration,
-};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use insim::identifiers::ConnectionId;
-use insim_extra::{
-    kitcar::{Context, Effects},
-    ui::Ui,
-};
+use insim_extra::kitcar::Context;
 
 use super::{
-    Msg, OpenDialog, Zinc, active_combo, active_combo_meta,
+    OpenDialog, Zinc, active_combo, active_combo_meta,
     join::is_loaner_id,
     licence::{Driver, LadderEntry, OTHER_VEHICLES_CLASS, format_handicap},
 };
@@ -36,8 +30,6 @@ pub(crate) struct CarsNavigation {
     pub(super) class: Option<String>,
     pub(super) page: usize,
     pub(super) classes_page: usize,
-    /// An automatically opened guide is only visible in this combo's ready lobby.
-    pub(super) lobby_combo: Option<String>,
 }
 
 impl CarsNavigation {
@@ -94,69 +86,11 @@ impl CarsNavigation {
 }
 
 impl Zinc {
-    pub(crate) fn lobby_cars_prompt<'a>(
-        &self,
-        ucid: ConnectionId,
-        cx: &'a Context<'_>,
-        ui: &mut Ui<'_, Msg>,
-    ) -> Option<&'a str> {
-        if cx.world().lobby_track().is_none() || !self.connected.contains_key(&ucid) {
-            return None;
-        }
-        if cx.director().is_some_and(|director| !director.ready) {
-            // Layout setup can complete in the director's task without a world event.
-            ui.redraw_after(Duration::from_millis(250));
-        }
-        self.pending_lobby_cars(ucid, cx)
-    }
-
-    fn ready_lobby_combo<'a>(cx: &'a Context<'_>) -> Option<&'a str> {
-        if cx.world().lobby_track().is_none()
-            || !cx.director().is_some_and(|director| director.ready)
-        {
-            return None;
-        }
-        Some(&active_combo_meta(cx)?.combo_id)
-    }
-
-    fn pending_lobby_cars<'a>(&self, ucid: ConnectionId, cx: &'a Context<'_>) -> Option<&'a str> {
-        let combo_id = Self::ready_lobby_combo(cx)?;
-        (self.connected.contains_key(&ucid)
-            && !self.loading_drivers.contains(&ucid)
-            && self.lobby_cars_shown.get(&ucid).map(String::as_str) != Some(combo_id))
-        .then_some(combo_id)
-    }
-
-    pub(super) fn show_lobby_cars(&mut self, ucid: ConnectionId, cx: &Context<'_>) -> Effects<Msg> {
-        let Some(combo_id) = self.pending_lobby_cars(ucid, cx) else {
-            return Effects::none();
-        };
-        let _ = self.lobby_cars_shown.insert(ucid, combo_id.to_owned());
-        if self.cars_navigation(ucid, cx).is_some() {
-            return Effects::none();
-        }
-        self.set_dialog(
-            ucid,
-            Some(OpenDialog::Cars(CarsNavigation {
-                lobby_combo: Some(combo_id.to_owned()),
-                ..Default::default()
-            })),
-        )
-    }
-
-    pub(super) fn cars_navigation(
-        &self,
-        ucid: ConnectionId,
-        cx: &Context<'_>,
-    ) -> Option<&CarsNavigation> {
+    pub(super) fn cars_navigation(&self, ucid: ConnectionId) -> Option<&CarsNavigation> {
         let OpenDialog::Cars(navigation) = self.dialog(ucid)? else {
             return None;
         };
-        navigation
-            .lobby_combo
-            .as_deref()
-            .is_none_or(|combo_id| Self::ready_lobby_combo(cx) == Some(combo_id))
-            .then_some(navigation)
+        Some(navigation)
     }
 
     pub(super) fn cars_navigate(&mut self, ucid: ConnectionId, action: CarsOut, cx: &Context<'_>) {
@@ -197,7 +131,7 @@ impl Zinc {
     }
 
     pub(crate) fn cars_page(&self, ucid: ConnectionId, cx: &Context<'_>) -> Option<CarsPage> {
-        let navigation = self.cars_navigation(ucid, cx)?;
+        let navigation = self.cars_navigation(ucid)?;
         let driver = *self.connected.get(&ucid)?;
         let meta = active_combo_meta(cx);
         let combo = active_combo(cx);
@@ -294,7 +228,7 @@ impl Zinc {
         counts
     }
 
-    fn car_unlocked(&self, driver: Driver, entry: &LadderEntry, sr: i16) -> bool {
+    pub(super) fn car_unlocked(&self, driver: Driver, entry: &LadderEntry, sr: i16) -> bool {
         driver.safety_rating >= sr && driver.can_drive(&self.ladder, entry.vehicle, entry.handicap)
     }
 

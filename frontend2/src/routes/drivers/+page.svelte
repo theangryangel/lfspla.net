@@ -40,10 +40,10 @@
 		<section
 			id="driver-results"
 			aria-label="Driver matches"
-			class="w-full space-y-3"
+			class={['w-full space-y-3 transition-opacity', loading && 'opacity-60']}
 			aria-busy={loading}
 		>
-			{#if loading}<p role="status" class="text-sm text-muted-foreground">
+			{#if loading}<p role="status" class="sr-only">
 					Loading drivers...
 				</p>{/if}
 			{#if data.players.items.length}

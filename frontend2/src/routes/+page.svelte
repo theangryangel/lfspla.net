@@ -24,7 +24,9 @@
 		class="overflow-x-clip border-b bg-card text-card-foreground"
 	>
 		<div class="mx-auto flex max-w-screen-2xl flex-col lg:h-14 lg:flex-row">
-			<div class="h-14 min-w-0 shrink-0 px-4 md:px-6 lg:flex-1">
+			<div
+				class="flex h-14 min-w-0 shrink-0 items-center px-4 md:px-6 lg:flex-1"
+			>
 				<CommunityTicker spotlights={data.stats?.spotlights ?? []} />
 			</div>
 			<div class="hidden h-full shrink-0 lg:block">

@@ -66,7 +66,7 @@
 						<a
 							href={item.href}
 							aria-current={current(item) ? 'page' : undefined}
-							data-sveltekit-reset={item.noscroll ? false : undefined}
+							data-sveltekit-reset={item.noscroll ? 'false' : undefined}
 							class="racing-tab block border-b-2 border-transparent py-3 whitespace-nowrap text-muted-foreground transition-colors hover:text-foreground aria-[current=page]:border-brand-yellow aria-[current=page]:text-foreground"
 						>
 							{item.label}

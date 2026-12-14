@@ -178,10 +178,8 @@
 			mark={eraMark}
 			actions={eraActions}
 		/>
-		<div class="era-stats-bar border-b 2xl:hidden">
-			<div class="mx-auto w-full max-w-screen-2xl px-4 md:px-6">
-				<EraIdentity stats={data.eraStats} class="grid grid-cols-3" />
-			</div>
+		<div class="border-b 2xl:hidden">
+			<EraIdentity stats={data.eraStats} tiles class="grid grid-cols-3" />
 		</div>
 		{#if onRankingIndex}
 			<h1 class="sr-only">Rankings</h1>
@@ -325,15 +323,3 @@
 	era={data.era}
 	selected={onRanking ? page.data.ranking?.id : undefined}
 />
-
-<style>
-	.era-stats-bar {
-		container-type: inline-size;
-		--section-bar-gutter: 1rem;
-	}
-	@media (min-width: 48rem) {
-		.era-stats-bar {
-			--section-bar-gutter: 1.5rem;
-		}
-	}
-</style>

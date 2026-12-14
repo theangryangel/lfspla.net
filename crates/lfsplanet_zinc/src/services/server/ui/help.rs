@@ -27,7 +27,7 @@ pub(crate) fn render(ucid: ConnectionId, admin: bool, has_motd: bool) -> Node<Ms
         dialog = dialog.choice("!motd - Welcome message", Msg::HelpCommand(ucid, "motd"));
     }
     dialog = dialog.choice(
-        "!uidebug - Toggle prompt preview",
+        "!uidebug - Toggle HUD and prompt preview",
         Msg::HelpCommand(ucid, "uidebug"),
     );
     if admin {

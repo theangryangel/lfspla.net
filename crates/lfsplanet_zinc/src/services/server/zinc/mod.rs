@@ -15,6 +15,7 @@ mod tyres;
 use std::{
     collections::{HashMap, HashSet},
     num::NonZeroU8,
+    time::Instant,
 };
 
 use insim::{
@@ -66,7 +67,7 @@ pub(crate) enum Cmd {
     Rank,
     /// Reopen the message of the day.
     Motd,
-    /// Toggle a private preview of the lower-left prompts.
+    /// Toggle a private preview of the in-game HUD and prompts.
     Uidebug,
     /// Open the clickable command guide. Again to close.
     Help,
@@ -109,8 +110,11 @@ pub(crate) struct Zinc {
     xp_rate: u8,
     dialogs: HashMap<ConnectionId, OpenDialog>,
     ui_previews: HashSet<ConnectionId>,
-    /// The most recent combo whose lobby guide was offered to each connection.
-    lobby_cars_shown: HashMap<ConnectionId, String>,
+    /// Shared anchor instant for rotating HUD marquee slots.
+    ui_epoch: Option<Instant>,
+    /// Variant index shown in the garage topbar while a connection is in
+    /// `CimMode::Garage` or `CimMode::CarSelect`.
+    garage_ui: HashMap<ConnectionId, usize>,
     motd: Option<Motd>,
 }
 
@@ -144,10 +148,17 @@ pub(crate) enum Panel {
     Top,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum GarageStep {
+    Prev,
+    Next,
+}
+
 #[derive(Debug, Clone)]
 pub(crate) enum Msg {
     HelpCommand(ConnectionId, &'static str),
     HideUiPreview(ConnectionId),
+    GarageVariant(ConnectionId, GarageStep),
     Vote {
         ucid: ConnectionId,
         round: time::OffsetDateTime,
@@ -167,7 +178,7 @@ pub(crate) enum Msg {
     WelcomePage(ConnectionId, usize),
     TopPage(ConnectionId, usize),
     CarsNavigate(ConnectionId, super::ui::cars::CarsOut),
-    ShowLobbyCars(ConnectionId),
+    ToggleCars(ConnectionId),
     TopLoaded {
         ucid: ConnectionId,
         result: Result<TopPage, String>,
@@ -191,6 +202,29 @@ impl Zinc {
         ucid: ConnectionId,
     ) -> Option<(time::OffsetDateTime, Option<bool>)> {
         self.race.as_ref()?.vote_view(world, ucid)
+    }
+
+    fn toggle_cars(&mut self, ucid: ConnectionId, cx: &Context<'_>) -> Effects<Msg> {
+        if self.cars_navigation(ucid).is_some() {
+            return self.set_dialog(ucid, None);
+        }
+        if !self.connected.contains_key(&ucid) {
+            let mut effects =
+                Effects::new().message("^8Your licence is loading - try !cars again shortly", ucid);
+            if self.store.has_database()
+                && !self.loading_drivers.contains(&ucid)
+                && let Some(conn) = cx.world().connection(ucid)
+                && !conn.uname.is_empty()
+            {
+                effects =
+                    effects.and(self.load_connecting_driver(ucid, &conn.uname, &conn.pname, true));
+            }
+            return effects;
+        }
+        self.set_dialog(
+            ucid,
+            Some(OpenDialog::Cars(cars::CarsNavigation::default())),
+        )
     }
 
     fn toggle_ui_preview(&mut self, ucid: ConnectionId) -> Effects<Msg> {
@@ -286,7 +320,8 @@ impl Zinc {
             xp_rate: 1,
             dialogs: HashMap::new(),
             ui_previews: HashSet::new(),
-            lobby_cars_shown: HashMap::new(),
+            ui_epoch: None,
+            garage_ui: HashMap::new(),
             motd: None,
         }
     }
@@ -309,6 +344,14 @@ impl Zinc {
     /// A connected driver's record, or a fresh one if not yet loaded.
     pub(crate) fn driver(&self, ucid: ConnectionId) -> Driver {
         self.connected.get(&ucid).copied().unwrap_or_default()
+    }
+
+    pub(crate) fn ladder(&self) -> &Ladder {
+        &self.ladder
+    }
+
+    pub(crate) fn ui_epoch(&self) -> Option<Instant> {
+        self.ui_epoch
     }
 
     fn toggle_help(&mut self, caller: Caller) -> Effects<Msg> {
@@ -454,6 +497,7 @@ pub(crate) fn router(zinc: Zinc) -> Router<Zinc, Msg> {
         .on(joined)
         .on(left)
         .on(join::car_selected)
+        .on(join::interface_mode_changed)
         .on(join::join_request)
         .on(tyres::pit)
         .on(tyres::left)
@@ -477,6 +521,7 @@ pub(crate) fn router(zinc: Zinc) -> Router<Zinc, Msg> {
     reason = "Router::on passes inputs by reference"
 )]
 fn started(zinc: &mut Zinc, _: &Started, cx: &Context<'_>) -> Effects<Msg> {
+    let _ = zinc.ui_epoch.get_or_insert(cx.now());
     let mut effects = Effects::none();
     for conn in cx.world().connections() {
         if conn.uname.is_empty() || zinc.connected.contains_key(&conn.ucid) {
@@ -503,12 +548,14 @@ fn stopping(zinc: &mut Zinc, _: &Stopping, cx: &Context<'_>) -> Effects<Msg> {
 }
 
 /// Load a connecting driver's record on demand, then greet them.
-fn joined(zinc: &mut Zinc, event: &Connected, _: &Context<'_>) -> Effects<Msg> {
+fn joined(zinc: &mut Zinc, event: &Connected, cx: &Context<'_>) -> Effects<Msg> {
+    let _ = zinc.ui_epoch.get_or_insert(cx.now());
     let ucid = event.info.ucid;
     let _ = zinc.ui_previews.remove(&ucid);
     let _ = zinc.connected.remove(&ucid);
     let _ = zinc.loading_drivers.remove(&ucid);
     let _ = zinc.pending_joins.remove(&ucid);
+    let _ = zinc.garage_ui.remove(&ucid);
     let effects = if zinc.motd.is_some() && !ucid.local() {
         zinc.set_dialog(ucid, Some(OpenDialog::Welcome(0)))
     } else {
@@ -531,7 +578,7 @@ fn left(zinc: &mut Zinc, event: &Disconnected, _: &Context<'_>) -> Effects<Msg> 
     let _ = zinc.connected.remove(&ucid);
     let _ = zinc.loading_drivers.remove(&ucid);
     let _ = zinc.pending_joins.remove(&ucid);
-    let _ = zinc.lobby_cars_shown.remove(&ucid);
+    let _ = zinc.garage_ui.remove(&ucid);
     zinc.set_dialog(ucid, None).cancel(LoadTask::Driver(ucid))
 }
 
@@ -540,6 +587,10 @@ fn message(zinc: &mut Zinc, msg: Msg, cx: &Context<'_>) -> Effects<Msg> {
         Msg::HelpCommand(ucid, name) => help_command(zinc, ucid, name, cx),
         Msg::HideUiPreview(ucid) => {
             let _ = zinc.ui_previews.remove(&ucid);
+            Effects::none()
+        }
+        Msg::GarageVariant(ucid, step) => {
+            zinc.step_garage_variant(ucid, step, cx);
             Effects::none()
         }
         Msg::Vote { ucid, round, up } => {
@@ -560,7 +611,7 @@ fn message(zinc: &mut Zinc, msg: Msg, cx: &Context<'_>) -> Effects<Msg> {
             zinc.cars_navigate(ucid, action, cx);
             Effects::none()
         }
-        Msg::ShowLobbyCars(ucid) => zinc.show_lobby_cars(ucid, cx),
+        Msg::ToggleCars(ucid) => zinc.toggle_cars(ucid, cx),
         Msg::WelcomePage(ucid, page) => {
             if let Some(OpenDialog::Welcome(slot)) = zinc.dialogs.get_mut(&ucid) {
                 *slot = page;
@@ -658,32 +709,7 @@ fn help_command(zinc: &mut Zinc, ucid: ConnectionId, name: &str, cx: &Context<'_
 )]
 fn command(zinc: &mut Zinc, caller: Caller, cmd: Cmd, cx: &Context<'_>) -> Effects<Msg> {
     match cmd {
-        Cmd::Cars => {
-            if zinc.cars_navigation(caller.ucid, cx).is_some() {
-                return zinc.set_dialog(caller.ucid, None);
-            }
-            if !zinc.connected.contains_key(&caller.ucid) {
-                let mut effects =
-                    caller.reply("^8Your licence is loading - try !cars again shortly");
-                if zinc.store.has_database()
-                    && !zinc.loading_drivers.contains(&caller.ucid)
-                    && let Some(conn) = cx.world().connection(caller.ucid)
-                    && !conn.uname.is_empty()
-                {
-                    effects = effects.and(zinc.load_connecting_driver(
-                        caller.ucid,
-                        &conn.uname,
-                        &conn.pname,
-                        true,
-                    ));
-                }
-                return effects;
-            }
-            zinc.set_dialog(
-                caller.ucid,
-                Some(OpenDialog::Cars(cars::CarsNavigation::default())),
-            )
-        }
+        Cmd::Cars => zinc.toggle_cars(caller.ucid, cx),
         Cmd::Stats | Cmd::Rank => {
             if matches!(zinc.dialog(caller.ucid), Some(OpenDialog::Rank(_))) {
                 return zinc.set_dialog(caller.ucid, None);

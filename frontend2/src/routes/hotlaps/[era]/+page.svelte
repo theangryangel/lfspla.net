@@ -53,7 +53,7 @@
 				era={data.era}
 				eras={data.eras}
 				countries={data.countries}
-				refreshKey={data}
+				refreshKey={data.eraStats}
 			/>
 		</section>
 		{#snippet secondary()}
@@ -69,6 +69,7 @@
 					</div>
 					<nav
 						aria-label="World record holder views"
+						data-sveltekit-reset="false"
 						class="inline-flex w-fit items-center rounded-lg border border-input bg-background/60"
 					>
 						{#each views as view, index (view.key)}

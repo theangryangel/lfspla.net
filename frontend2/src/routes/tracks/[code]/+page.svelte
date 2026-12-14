@@ -88,13 +88,14 @@
 		{#if searchError}<p role="alert" class="text-destructive">
 				{searchError}
 			</p>{/if}
-		{#if loading}<p role="status" class="text-sm text-muted-foreground">
+		{#if loading}<p role="status" class="sr-only">
 				Loading tracks...
 			</p>{/if}
 		<section
 			id="track-results"
 			aria-label="Track configurations"
 			aria-busy={loading}
+			class={['transition-opacity', loading && 'opacity-60']}
 		>
 			{#if data.tracks.items.length}
 				<ul

@@ -1,8 +1,8 @@
 //! ZINC Is Not CTRA: a small tribute to the community-run LFS network whose
 //! points and licence system made clean public racing work. Not affiliated.
 //!
-//! - Races rotate through the seeded combos (`zinc_combo`), reshuffled each
-//!   pass, restarting shortly after the winner.
+//! - Races rotate through the seeded combos (`zinc_combo`), drawing weighted
+//!   from the least recently played half, restarting shortly after the winner.
 //! - A confirmed, clean result (`Res` without a disqualification) earns a point.
 //! - Yellow flags and collisions are counted, but only while you're racing.
 //! - Temporary lower-left prompts show countdowns, round votes and pit requirements.

@@ -4,6 +4,7 @@
 	import PlayIcon from '@lucide/svelte/icons/play';
 	import ChevronLeftIcon from '@lucide/svelte/icons/chevron-left';
 	import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
+	import { Badge } from '#lib/components/ui/badge/index.js';
 	import type { SpotlightResponse } from '#lib/api.js';
 	import { lapTime } from '#lib/format.js';
 
@@ -44,11 +45,6 @@
 			? 'No laps recorded'
 			: `${figure} ${current?.highlight_label.toLowerCase()}`,
 	);
-	const label = $derived(
-		current?.title.toLowerCase().includes('hotlap')
-			? current.title
-			: `${current?.title} hotlaps`,
-	);
 	function step(direction: -1 | 1) {
 		paused = true;
 		index = (index + direction + spotlights.length) % spotlights.length;
@@ -65,7 +61,7 @@
 </script>
 
 <div
-	class="flex h-full min-w-0 items-center gap-3 text-sm"
+	class="flex h-full w-full min-w-0 items-center gap-2 text-sm sm:gap-3"
 	role="region"
 	aria-label="Community spotlight"
 	onpointerenter={() => (hovered = true)}
@@ -80,12 +76,18 @@
 	}}
 >
 	{#if current}
+		<Badge
+			variant="outline"
+			class="shrink-0 border-yellow-500/40 bg-brand-yellow/10 text-yellow-800 dark:text-brand-yellow"
+		>
+			Hotlaps
+		</Badge>
 		<a
 			{href}
-			class="min-w-0 flex-1 truncate hover:underline focus-visible:outline-2 focus-visible:outline-ring"
-			title={`${label}: ${name} ${detail}`}
+			class="line-clamp-2 min-w-0 flex-1 leading-snug hover:underline focus-visible:outline-2 focus-visible:outline-ring sm:line-clamp-none sm:truncate"
+			title={`Hotlaps — ${current.title}: ${name} ${detail}`}
 		>
-			<span class="text-muted-foreground">{label}:</span>
+			<span class="text-muted-foreground">{current.title}:</span>
 			<strong class="font-semibold">{name}</strong>
 			<span class="text-muted-foreground"> {detail}</span>
 		</a>
@@ -95,33 +97,37 @@
 		</span>
 	{/if}
 	{#if spotlights.length > 1}
-		<button
-			type="button"
-			class="flex size-8 shrink-0 cursor-pointer items-center justify-center text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
-			aria-label="Previous community spotlight"
-			onclick={() => step(-1)}
-		>
-			<ChevronLeftIcon class="size-4" aria-hidden="true" />
-		</button>
-		<button
-			type="button"
-			class="flex size-8 shrink-0 cursor-pointer items-center justify-center text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
-			aria-label={paused ? 'Resume spotlight ticker' : 'Pause spotlight ticker'}
-			aria-pressed={paused}
-			onclick={() => (paused = !paused)}
-		>
-			{#if paused}<PlayIcon
-					class="size-3.5"
-					aria-hidden="true"
-				/>{:else}<PauseIcon class="size-3.5" aria-hidden="true" />{/if}
-		</button>
-		<button
-			type="button"
-			class="flex size-8 shrink-0 cursor-pointer items-center justify-center text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
-			aria-label="Next community spotlight"
-			onclick={() => step(1)}
-		>
-			<ChevronRightIcon class="size-4" aria-hidden="true" />
-		</button>
+		<div class="flex shrink-0 items-center">
+			<button
+				type="button"
+				class="flex size-8 shrink-0 cursor-pointer items-center justify-center text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+				aria-label="Previous community spotlight"
+				onclick={() => step(-1)}
+			>
+				<ChevronLeftIcon class="size-4" aria-hidden="true" />
+			</button>
+			<button
+				type="button"
+				class="hidden size-8 shrink-0 cursor-pointer items-center justify-center text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring sm:flex"
+				aria-label={paused
+					? 'Resume spotlight ticker'
+					: 'Pause spotlight ticker'}
+				aria-pressed={paused}
+				onclick={() => (paused = !paused)}
+			>
+				{#if paused}<PlayIcon
+						class="size-3.5"
+						aria-hidden="true"
+					/>{:else}<PauseIcon class="size-3.5" aria-hidden="true" />{/if}
+			</button>
+			<button
+				type="button"
+				class="flex size-8 shrink-0 cursor-pointer items-center justify-center text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+				aria-label="Next community spotlight"
+				onclick={() => step(1)}
+			>
+				<ChevronRightIcon class="size-4" aria-hidden="true" />
+			</button>
+		</div>
 	{/if}
 </div>
