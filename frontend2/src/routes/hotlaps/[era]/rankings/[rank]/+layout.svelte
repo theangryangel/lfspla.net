@@ -54,7 +54,11 @@
 					</p>
 				{/if}
 			</div>
-			<nav aria-label="Ranking views" class="flex flex-wrap items-center gap-2">
+			<nav
+				aria-label="Ranking views"
+				data-sveltekit-reset="false"
+				class="flex flex-wrap items-center gap-2"
+			>
 				<div
 					class="inline-flex w-fit items-center rounded-lg border border-input bg-background/60"
 				>

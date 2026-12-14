@@ -2,7 +2,7 @@ kind: ZincCombo
 track: scawens-rt
 length: { laps: 3 }
 races: 2
-min_players: 5
+min_players: 3
 classes: [TBO]
 vehicles:
   [

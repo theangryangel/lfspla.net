@@ -155,7 +155,6 @@
 	async function load(params: ListHotlapsRequest, signal: AbortSignal) {
 		loading = true;
 		unavailable = false;
-		response = null;
 		try {
 			const result = await api.hotlaps.listHotlaps(params, {
 				abortSignal: signal,
@@ -198,7 +197,7 @@
 {#snippet results()}
 	{#if !filterMode && view === 'by_era' && eraBreakdown}
 		{@render eraBreakdown()}
-	{:else if loading}
+	{:else if loading && !response}
 		<p class="py-10 text-center text-sm text-muted-foreground" role="status">
 			Loading hotlaps...
 		</p>
@@ -207,26 +206,37 @@
 			<p>The hotlap feed could not be loaded.</p>
 		</Empty>
 	{:else if items.length === 0}
-		<Empty
-			title={pagination && pagination.total_items > 0
-				? 'No hotlaps on this page'
-				: mine
-					? 'No uploads yet'
-					: worldRecords
-						? 'No world records yet'
-						: 'No hotlaps yet'}
+		<div
+			aria-busy={loading}
+			class={['transition-opacity', loading && 'opacity-60']}
 		>
+			{#if loading}<p class="sr-only" role="status">Loading hotlaps...</p>{/if}
+			<Empty
+				title={pagination && pagination.total_items > 0
+					? 'No hotlaps on this page'
+					: mine
+						? 'No uploads yet'
+						: worldRecords
+							? 'No world records yet'
+							: 'No hotlaps yet'}
+			>
+				{#if pagination && pagination.total_items > 0}
+					<p>Choose another page below.</p>
+				{/if}
+			</Empty>
 			{#if pagination && pagination.total_items > 0}
-				<p>Choose another page below.</p>
+				<div class="p-4">
+					<PaginationControls {pagination} label="hotlaps" />
+				</div>
 			{/if}
-		</Empty>
-		{#if pagination && pagination.total_items > 0}
-			<div class="p-4">
-				<PaginationControls {pagination} label="hotlaps" />
-			</div>
-		{/if}
+		</div>
 	{:else}
-		<TableFrame {appearance}>
+		<div
+			aria-busy={loading}
+			class={['transition-opacity', loading && 'opacity-60']}
+		>
+			{#if loading}<p class="sr-only" role="status">Loading hotlaps...</p>{/if}
+			<TableFrame {appearance}>
 			<Table.Root>
 				<Table.Header>
 					<Table.Row>
@@ -357,6 +367,7 @@
 				<PaginationControls {pagination} label="hotlaps" />
 			</div>
 		{/if}
+		</div>
 	{/if}
 {/snippet}
 

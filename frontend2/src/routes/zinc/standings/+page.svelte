@@ -59,6 +59,7 @@
 
 			<nav
 				aria-label="Standings view"
+				data-sveltekit-reset="false"
 				class="inline-flex w-fit items-center rounded-lg border border-input bg-background/60"
 			>
 				{#each tabs as tab, index (tab.key)}

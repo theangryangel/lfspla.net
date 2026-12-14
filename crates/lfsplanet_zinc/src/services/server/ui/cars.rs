@@ -1,8 +1,6 @@
 //! A live, paginated guide to the active venue's vehicle variants.
 
-use std::convert::Infallible;
-
-use insim_extra::ui::{self, Component, Effects, Node, Ui};
+use insim_extra::ui::{self, Node};
 
 use super::dialog::{Align, Dialog, table_header, table_row};
 
@@ -10,27 +8,6 @@ pub(crate) const PER_PAGE: usize = 4;
 pub(crate) const CLASSES_PER_PAGE: usize = 6;
 const COLS: [u16; 5] = [50, 30, 24, 26, 16];
 const WIDTH: u16 = 148;
-
-/// Request the guide when the director's ready lobby first appears on the screen.
-pub(super) struct LobbyGuide;
-
-impl Component for LobbyGuide {
-    type Msg = Infallible;
-    type Out = ();
-    type Props<'a> = ();
-
-    fn mounted(&mut self, (): &()) -> Effects<Infallible> {
-        Effects::new().emit(())
-    }
-
-    fn update(&mut self, msg: Infallible) -> Effects<Infallible> {
-        match msg {}
-    }
-
-    fn render(&self, (): (), _: &mut Ui<'_, Infallible>) -> Node<Infallible> {
-        ui::container()
-    }
-}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct CarRow {

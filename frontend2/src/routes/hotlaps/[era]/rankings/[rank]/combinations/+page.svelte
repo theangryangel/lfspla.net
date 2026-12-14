@@ -100,7 +100,8 @@
 						aria-label="Search combinations"
 						placeholder="Search combinations..."
 						value={search}
-						oninput={(e) => setQuery({ q: e.currentTarget.value, page: '' })}
+						oninput={(e) =>
+							setQuery({ q: e.currentTarget.value, page: '' }, true)}
 					/>
 					{#if session.signedIn}
 						<Choices

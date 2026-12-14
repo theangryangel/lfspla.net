@@ -18,7 +18,7 @@ use insim_extra::{
 };
 
 use super::super::zinc::{
-    Msg, Zinc,
+    GarageStep, Msg, Zinc,
     licence::{Driver, Ladder},
 };
 use super::{BUTTON_HEIGHT, dialog::text_capacity};
@@ -28,8 +28,24 @@ use crate::{models::vehicle::vehicle_label, safety::format_rating};
 pub(crate) const RIGHT_INSET: u16 = 25;
 pub(crate) const WIDTH: u16 = 38;
 pub(crate) const LEFT_INSET: u16 = 200 - RIGHT_INSET - WIDTH;
+/// Right margin when no native lap/position counter is shown (lobby & garage).
+pub(crate) const GARAGE_RIGHT_INSET: u16 = 2;
+pub(crate) const LOBBY_CARS_WIDTH: u16 = 30;
+pub(crate) const LOBBY_GAP: u16 = 1;
+pub(crate) const LOBBY_WIDTH: u16 = LOBBY_CARS_WIDTH + LOBBY_GAP + WIDTH;
+pub(crate) const LOBBY_LEFT_INSET: u16 = 200 - GARAGE_RIGHT_INSET - LOBBY_WIDTH;
+pub(crate) const GARAGE_WIDTH: u16 = 90;
+pub(crate) const GARAGE_LEFT_INSET: u16 = 200 - GARAGE_RIGHT_INSET - GARAGE_WIDTH;
+const NAV_BUTTON_WIDTH: u16 = 6;
 /// Seconds between rotating slides.
 pub(crate) const ROTATE_SECS: u64 = 10;
+
+/// View model for the always-on garage / car-select topbar.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct GarageBar {
+    pub(crate) text: String,
+    pub(crate) variant_count: usize,
+}
 
 pub(crate) fn render(
     zinc: &Zinc,
@@ -37,8 +53,17 @@ pub(crate) fn render(
     cx: &Context<'_>,
     ui: &mut Ui<'_, Msg>,
 ) -> Node<Msg> {
+    if let Some(bar) = zinc.garage_bar(ucid, cx) {
+        return garage_button(ucid, bar);
+    }
+    let in_lobby = cx.world().session().is_none();
     if zinc.ui_preview(ucid) {
-        return button("^7Race 1/3 ^8| ^21234 pts ^8| ^7SR 2.50".to_owned());
+        let left = if in_lobby {
+            200 - GARAGE_RIGHT_INSET - WIDTH
+        } else {
+            LEFT_INSET
+        };
+        return button("^7Race 1/3 ^8| ^21234 pts ^8| ^7SR 2.50".to_owned(), left);
     }
 
     let driver = zinc.driver(ucid);
@@ -51,18 +76,84 @@ pub(crate) fn render(
     );
     let secondary = secondary_items(zinc.ladder(), &driver, cx);
     let text = pick_slide(&primary, &secondary, zinc, cx, ui);
-    button(text)
+    if in_lobby && cx.director().is_some_and(|d| d.ready) {
+        lobby_bar(ucid, text)
+    } else if in_lobby {
+        button(text, 200 - GARAGE_RIGHT_INSET - WIDTH)
+    } else {
+        button(text, LEFT_INSET)
+    }
 }
 
-fn button(text: String) -> Node<Msg> {
+fn button(text: String, left: u16) -> Node<Msg> {
     let style = BtnStyle::default().light().white();
     // Passive text leaves mouse steering unobstructed.
     ui::text(text, style)
         .position_fixed()
         .top(0)
-        .left(LEFT_INSET)
+        .left(left)
         .w(WIDTH)
         .h(BUTTON_HEIGHT)
+}
+
+fn lobby_bar(ucid: ConnectionId, status: String) -> Node<Msg> {
+    let style = BtnStyle::default().light().white();
+    ui::row([
+        ui::clickable("^3Show available vehicles", style, Msg::ToggleCars(ucid))
+            .key("lobby-cars")
+            .w(LOBBY_CARS_WIDTH)
+            .h(BUTTON_HEIGHT)
+            .flex_shrink(0),
+        ui::text(status, style)
+            .key("topbar-status")
+            .w(WIDTH)
+            .h(BUTTON_HEIGHT)
+            .flex_shrink(0),
+    ])
+    .gap(LOBBY_GAP)
+    .position_fixed()
+    .top(0)
+    .left(LOBBY_LEFT_INSET)
+    .w(LOBBY_WIDTH)
+    .h(BUTTON_HEIGHT)
+}
+
+fn garage_button(ucid: ConnectionId, bar: GarageBar) -> Node<Msg> {
+    let style = BtnStyle::default().light().white();
+    if bar.variant_count > 1 {
+        ui::row([
+            ui::clickable("<", style, Msg::GarageVariant(ucid, GarageStep::Prev))
+                .key("garage-prev")
+                .w(NAV_BUTTON_WIDTH)
+                .h(BUTTON_HEIGHT)
+                .flex_shrink(0),
+            ui::text(bar.text, style)
+                .key("garage-text")
+                .flex_grow(1)
+                .h(BUTTON_HEIGHT),
+            ui::clickable(">", style, Msg::GarageVariant(ucid, GarageStep::Next))
+                .key("garage-next")
+                .w(NAV_BUTTON_WIDTH)
+                .h(BUTTON_HEIGHT)
+                .flex_shrink(0),
+        ])
+        .always_on()
+        .gap(1)
+        .position_fixed()
+        .top(0)
+        .left(GARAGE_LEFT_INSET)
+        .w(GARAGE_WIDTH)
+        .h(BUTTON_HEIGHT)
+    } else {
+        ui::text(bar.text, style)
+            .key("garage-text")
+            .always_on()
+            .position_fixed()
+            .top(0)
+            .left(GARAGE_LEFT_INSET)
+            .w(GARAGE_WIDTH)
+            .h(BUTTON_HEIGHT)
+    }
 }
 
 fn session_label(cx: &Context<'_>) -> String {
@@ -133,7 +224,7 @@ fn next_unlock_summary(ladder: &Ladder, driver: &Driver, capacity: usize) -> Str
         return "^2All cars unlocked".to_owned();
     };
     let needed = rung.points_required.saturating_sub(driver.points);
-    let prefix = format!("Next (+{needed}): ");
+    let prefix = format!("Next (+{needed}pts): ");
     let suffix = if rung.vehicles.len() > 1 {
         format!(" +{}", rung.vehicles.len() - 1)
     } else {

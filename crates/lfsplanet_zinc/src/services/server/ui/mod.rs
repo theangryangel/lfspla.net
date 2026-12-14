@@ -32,15 +32,6 @@ pub(crate) fn view(
     let mut root = ui::container()
         .with_child(topbar::render(zinc, ucid, cx, ui))
         .with_child(prompts::render(zinc, ucid, cx, ui));
-    if let Some(combo_id) = zinc.lobby_cars_prompt(ucid, cx, ui) {
-        root = root.with_child(
-            ui.child(
-                Child::new(|| cars::LobbyGuide)
-                    .key(combo_id.to_owned())
-                    .on(move |()| Msg::ShowLobbyCars(ucid)),
-            ),
-        );
-    }
     let dialog = match zinc.dialog(ucid) {
         Some(OpenDialog::Help(_)) => Some(help::render(
             ucid,

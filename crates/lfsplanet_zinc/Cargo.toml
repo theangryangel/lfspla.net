@@ -14,7 +14,6 @@ futures = { workspace = true }
 insim = { workspace = true, features = ["tokio"] }
 insim_extra = { workspace = true }
 lfsplanet_core = { workspace = true }
-rand = { workspace = true }
 sea-orm = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

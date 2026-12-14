@@ -1,28 +1,32 @@
-//! Database-backed combo rotation with in-memory bag shuffling.
+//! Database-backed combo rotation driven by recent `zinc_round` history.
 //!
-//! Each `next` queries rotatable `zinc_combo` rows (`weight > 0`, joined with `zinc_track`,
-//! `track`, and `zinc_vehicle`) from PostgreSQL so newly seeded, edited, or
-//! disabled combos take effect on the next rotation without restarting ZINC.
-//! An in-memory bag tracks which combos have already played in the current pass
-//! so every combo runs once before any repeats, and a new pass never opens with
-//! the combo that just finished.
+//! Each `next` queries rotatable `zinc_combo` rows (`weight > 0`, joined with
+//! `zinc_track`, `track`, and `zinc_vehicle`) alongside each combo's latest
+//! `ended_at` from `zinc_round`. Newly seeded, edited, or disabled combos take
+//! effect on the next rotation without restarting ZINC, and recency survives
+//! restarts.
+//!
+//! From the eligible pool (excluding the active combo and, when possible, the
+//! same LFS track site), the least-recently-played half (with never-played
+//! combos first) is drawn by `weight`.
 
 use std::{
     collections::{HashMap, HashSet},
-    sync::{Arc, Mutex, MutexGuard},
     time::Duration,
 };
 
 use anyhow::{Context, anyhow, ensure};
 use futures::{FutureExt, future::BoxFuture};
-use insim::core::vehicle::Vehicle;
+use insim::core::{track::Track, vehicle::Vehicle};
 use insim_extra::{
     kitcar::director::{Combo, ComboVehicle, Handicap, Rotation, RotationError},
     world::World,
 };
 use lfsplanet_core::{models as core_models, track_id::TrackId};
-use rand::RngExt;
-use sea_orm::{ColumnTrait, DatabaseConnection, EntityTrait, QueryFilter, QueryOrder};
+use sea_orm::{
+    ColumnTrait, DatabaseConnection, DbBackend, EntityTrait, FromQueryResult, QueryFilter,
+    QueryOrder, Statement,
+};
 
 use super::zinc::licence::LadderEntry;
 use crate::{
@@ -84,107 +88,9 @@ impl ZincComboMeta {
     }
 }
 
-#[derive(Debug, Default)]
-struct ShuffleBag {
-    seen: HashSet<String>,
-    last_id: Option<String>,
-}
-
-impl ShuffleBag {
-    fn non_repeating_candidates<'a>(
-        &self,
-        eligible: &[usize],
-        id_of: impl Fn(usize) -> &'a str,
-    ) -> Vec<usize> {
-        eligible
-            .iter()
-            .copied()
-            .filter(|&idx| eligible.len() == 1 || self.last_id.as_deref() != Some(id_of(idx)))
-            .collect()
-    }
-
-    fn pick<T>(
-        &mut self,
-        items: &[T],
-        id_of: impl Fn(&T) -> &str,
-        weight_of: impl Fn(&T) -> f64,
-        rng: &mut impl RngExt,
-    ) -> Option<usize> {
-        let eligible: Vec<usize> = items
-            .iter()
-            .enumerate()
-            .filter(|(_, item)| {
-                let w = weight_of(item);
-                w.is_finite() && w > 0.0
-            })
-            .map(|(index, _)| index)
-            .collect();
-        if eligible.is_empty() {
-            return None;
-        }
-        let first_weight = weight_of(&items[eligible[0]]);
-        let uniform = eligible
-            .iter()
-            .all(|&idx| (weight_of(&items[idx]) - first_weight).abs() <= f64::EPSILON);
-
-        let chosen = if uniform {
-            let mut candidates: Vec<usize> = eligible
-                .iter()
-                .copied()
-                .filter(|&idx| !self.seen.contains(id_of(&items[idx])))
-                .collect();
-            if candidates.is_empty() {
-                self.seen.clear();
-                candidates = self.non_repeating_candidates(&eligible, |idx| id_of(&items[idx]));
-            }
-            let picked = candidates[rng.random_range(0..candidates.len())];
-            let _ = self.seen.insert(id_of(&items[picked]).to_owned());
-            picked
-        } else {
-            self.seen.clear();
-            let candidates = self.non_repeating_candidates(&eligible, |idx| id_of(&items[idx]));
-            let total: f64 = candidates.iter().map(|&idx| weight_of(&items[idx])).sum();
-            let mut draw = rng.random_range(0.0..total);
-            let mut picked = *candidates.last()?;
-            for &idx in &candidates {
-                draw -= weight_of(&items[idx]);
-                if draw < 0.0 {
-                    picked = idx;
-                    break;
-                }
-            }
-            picked
-        };
-
-        self.last_id = Some(id_of(&items[chosen]).to_owned());
-        Some(chosen)
-    }
-}
-
-fn filter_by_min_players<T>(
-    items: Vec<T>,
-    min_players_of: impl Fn(&T) -> Option<i16>,
-    player_count: usize,
-) -> Vec<T> {
-    let meets_min = |item: &T| {
-        min_players_of(item)
-            .and_then(|min| usize::try_from(min).ok())
-            .is_none_or(|min| player_count >= min)
-    };
-    if items.iter().any(&meets_min) {
-        return items.into_iter().filter(meets_min).collect();
-    }
-    let min_required = items.iter().filter_map(&min_players_of).min();
-    items
-        .into_iter()
-        .filter(|item| min_players_of(item) == min_required)
-        .collect()
-}
-
-fn lock_unpoisoned<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
+fn track_site(track: Track) -> &'static str {
+    let code = track.code();
+    code.get(..2).unwrap_or(code)
 }
 
 #[derive(Debug, Clone)]
@@ -227,12 +133,11 @@ impl LoadedCombo {
     }
 }
 
-/// Picks combos from `zinc_combo` with bag-shuffled randomness.
+/// Picks combos from `zinc_combo` using `zinc_round` recency and combo weights.
 #[derive(Debug, Clone)]
 pub(crate) struct DbRotation {
     database: DatabaseConnection,
     practice_duration: Duration,
-    bag: Arc<Mutex<ShuffleBag>>,
 }
 
 impl DbRotation {
@@ -240,12 +145,10 @@ impl DbRotation {
         Self {
             database,
             practice_duration,
-            bag: Arc::new(Mutex::new(ShuffleBag::default())),
         }
     }
 
-    /// Load a specific combo by id/slug for an admin `!rotate <id>` and record
-    /// it in the shuffle bag so the next automatic pick won't repeat it.
+    /// Load a specific combo by id/slug for an admin `!rotate <id>`.
     pub(crate) async fn load_combo(&self, id: &str) -> anyhow::Result<(String, Combo)> {
         let slug = id.trim().to_ascii_lowercase();
         ensure!(!slug.is_empty(), "specify a combo id, e.g. !rotate bl1");
@@ -255,9 +158,6 @@ impl DbRotation {
             .ok_or_else(|| anyhow!("unknown combo '{slug}'"))?;
         let combo_id = loaded.combo.id.clone();
         let combo = loaded.to_director_combo(self.practice_duration)?;
-        let mut guard = lock_unpoisoned(&self.bag);
-        let _ = guard.seen.insert(combo_id.clone());
-        guard.last_id = Some(combo_id.clone());
         Ok((combo_id, combo))
     }
 
@@ -279,38 +179,95 @@ impl DbRotation {
 impl Rotation for DbRotation {
     fn next(
         &mut self,
-        _current: Option<&Combo>,
+        current: Option<&Combo>,
         world: &World,
     ) -> BoxFuture<'static, Result<Combo, RotationError>> {
         let database = self.database.clone();
         let practice_duration = self.practice_duration;
-        let bag = Arc::clone(&self.bag);
-        let player_count = world.connection_count();
+        let player_count = i32::try_from(world.connection_count()).unwrap_or(i32::MAX);
+        let current_combo_id = current
+            .and_then(|combo| combo.extension::<ZincComboMeta>())
+            .map(|meta| meta.combo_id.clone());
+        let current_site = current.map(|combo| track_site(combo.track).to_owned());
         async move {
-            let loaded = load_rotatable(&database)
+            let chosen_id =
+                pick_next_combo_id(&database, current_combo_id, current_site, player_count)
+                    .await
+                    .context("failed to pick next zinc combo from database")?
+                    .ok_or_else(|| anyhow!("no rotatable zinc combos in database"))?;
+            let loaded = load_by_id(&database, &chosen_id)
                 .await
-                .context("failed to load zinc combos from database")?;
-            let mut combos =
-                filter_by_min_players(loaded, |loaded| loaded.combo.min_players, player_count);
-            let chosen_idx = {
-                let mut guard = lock_unpoisoned(&bag);
-                let mut rng = rand::rng();
-                guard
-                    .pick(
-                        &combos,
-                        |loaded| loaded.combo.id.as_str(),
-                        |loaded| loaded.combo.weight,
-                        &mut rng,
-                    )
-                    .ok_or_else(|| anyhow!("no rotatable zinc combos in database"))?
-            };
-            let combo = combos
-                .swap_remove(chosen_idx)
-                .to_director_combo(practice_duration)?;
+                .context("failed to load selected zinc combo from database")?
+                .ok_or_else(|| anyhow!("selected combo '{chosen_id}' no longer exists"))?;
+            let combo = loaded.to_director_combo(practice_duration)?;
             Ok::<_, RotationError>(combo)
         }
         .boxed()
     }
+}
+
+#[derive(Debug, FromQueryResult)]
+struct PickedCombo {
+    id: String,
+}
+
+async fn pick_next_combo_id(
+    database: &DatabaseConnection,
+    current_combo_id: Option<String>,
+    current_site: Option<String>,
+    player_count: i32,
+) -> anyhow::Result<Option<String>> {
+    let row = PickedCombo::find_by_statement(Statement::from_sql_and_values(
+        DbBackend::Postgres,
+        "WITH candidates AS ( \
+             SELECT c.id, LEFT(t.track_id, 2) AS site, c.weight, c.min_players, \
+                    MAX(r.ended_at) AS last_played \
+             FROM zinc_combo c \
+             JOIN zinc_track t ON t.id = c.zinc_track_id \
+             LEFT JOIN zinc_round r ON r.combo_id = c.id \
+             WHERE c.enabled = TRUE AND c.weight > 0 \
+             GROUP BY c.id, t.track_id, c.weight, c.min_players \
+         ), \
+         recent AS ( \
+             SELECT id, site FROM candidates \
+             WHERE last_played IS NOT NULL \
+             ORDER BY last_played DESC LIMIT 1 \
+         ), \
+         eligible AS ( \
+             SELECT c.id, c.weight, c.last_played, \
+                    CASE WHEN COALESCE(c.min_players::integer, 0) <= $3 \
+                         THEN 0 ELSE c.min_players::integer END AS player_tier, \
+                    COALESCE(c.id = COALESCE($1::text, r.id), FALSE) AS same_combo, \
+                    COALESCE(c.site = COALESCE($2::text, r.site), FALSE) AS same_site \
+             FROM candidates c \
+             LEFT JOIN recent r ON TRUE \
+         ), \
+         ranked AS ( \
+             SELECT id, weight, last_played, \
+                    ROW_NUMBER() OVER (ORDER BY last_played ASC NULLS FIRST, random()) AS rn, \
+                    COUNT(*) OVER () AS total \
+             FROM eligible \
+             WHERE (player_tier, same_combo, same_site) = ( \
+                 SELECT player_tier, same_combo, same_site \
+                 FROM eligible \
+                 ORDER BY player_tier, same_combo, same_site \
+                 LIMIT 1 \
+             ) \
+         ) \
+         SELECT id \
+         FROM ranked \
+         WHERE rn <= (total + 1) / 2 OR last_played IS NULL \
+         ORDER BY -LN(GREATEST(random(), 1e-12)) / weight \
+         LIMIT 1",
+        [
+            current_combo_id.into(),
+            current_site.into(),
+            player_count.into(),
+        ],
+    ))
+    .one(database)
+    .await?;
+    Ok(row.map(|picked| picked.id))
 }
 
 async fn load_rotatable(database: &DatabaseConnection) -> anyhow::Result<Vec<LoadedCombo>> {
@@ -440,7 +397,6 @@ async fn hydrate_combos(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rand::{SeedableRng, rngs::SmallRng};
 
     fn combo_entry(
         id: &str,
@@ -510,64 +466,6 @@ mod tests {
     }
 
     #[test]
-    fn shuffle_bag_plays_each_once_per_pass_and_never_back_to_back() {
-        let items: Vec<(String, f64, u32)> = vec![
-            ("a".into(), 1.0, 1),
-            ("b".into(), 1.0, 2),
-            ("c".into(), 1.0, 3),
-        ];
-        for seed in 0..50u64 {
-            let mut rng = SmallRng::seed_from_u64(seed);
-            let mut bag = ShuffleBag::default();
-            let drawn: Vec<String> = (0..items.len() * 10)
-                .map(|_| {
-                    let idx = bag
-                        .pick(&items, |x| x.0.as_str(), |x| x.1, &mut rng)
-                        .unwrap();
-                    items[idx].0.clone()
-                })
-                .collect();
-            for pass in drawn.chunks(items.len()) {
-                let mut sorted = pass.to_vec();
-                sorted.sort();
-                assert_eq!(sorted, ["a", "b", "c"], "seed {seed}");
-            }
-            assert!(
-                drawn.windows(2).all(|pair| pair[0] != pair[1]),
-                "seed {seed}: {drawn:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn weighted_rotation_skips_zero_and_favours_higher_weights() {
-        let items: Vec<(String, f64, u32)> = vec![
-            ("zero".into(), 0.0, 0),
-            ("rare".into(), 1.0, 1),
-            ("common".into(), 5.0, 2),
-            ("mid".into(), 2.0, 3),
-        ];
-        let mut rng = SmallRng::seed_from_u64(42);
-        let mut bag = ShuffleBag::default();
-        let mut counts: HashMap<String, usize> = HashMap::new();
-        let mut prev: Option<String> = None;
-        for _ in 0..2000 {
-            let idx = bag
-                .pick(&items, |x| x.0.as_str(), |x| x.1, &mut rng)
-                .unwrap();
-            let picked = items[idx].0.clone();
-            assert_ne!(picked, "zero");
-            if let Some(last) = &prev {
-                assert_ne!(last, &picked);
-            }
-            *counts.entry(picked.clone()).or_default() += 1;
-            prev = Some(picked);
-        }
-        assert!(counts["common"] > counts["mid"]);
-        assert!(counts["mid"] > counts["rare"]);
-    }
-
-    #[test]
     fn resolve_entry_matches_single_and_multi_variant_vehicles() {
         let meta = ZincComboMeta {
             min_safety_rating: None,
@@ -600,33 +498,6 @@ mod tests {
         );
         // Unknown handicap on a multi-variant vehicle refuses to guess.
         assert!(meta.resolve_entry(Vehicle::Fxo, None).is_none());
-    }
-
-    #[test]
-    fn filter_by_min_players_respects_threshold_and_falls_back_to_lowest() {
-        fn pick_ids<'a>(items: &[(&'a str, Option<i16>)], players: usize) -> Vec<&'a str> {
-            filter_by_min_players(items.to_vec(), |x| x.1, players)
-                .into_iter()
-                .map(|x| x.0)
-                .collect()
-        }
-
-        let combos = vec![("open", None), ("small", Some(2)), ("grid", Some(6))];
-        assert_eq!(pick_ids(&combos, 0), ["open"]);
-        assert_eq!(pick_ids(&combos, 1), ["open"]);
-        assert_eq!(pick_ids(&combos, 2), ["open", "small"]);
-        assert_eq!(pick_ids(&combos, 5), ["open", "small"]);
-        assert_eq!(pick_ids(&combos, 6), ["open", "small", "grid"]);
-
-        // When every combo has a minimum higher than the current count (e.g.
-        // startup with 0 drivers), fall back to the lowest-requirement tier.
-        let all_gated = vec![
-            ("small-a", Some(2)),
-            ("small-b", Some(2)),
-            ("grid", Some(6)),
-        ];
-        assert_eq!(pick_ids(&all_gated, 0), ["small-a", "small-b"]);
-        assert_eq!(pick_ids(&all_gated, 6), ["small-a", "small-b", "grid"]);
     }
 }
 
@@ -687,6 +558,88 @@ mod database_tests {
                 .as_deref(),
             Some("UF 1000")
         );
+        Ok(())
+    }
+
+    #[sqlx::test(migrator = "lfsplanet_core::db::MIGRATOR")]
+    #[cfg_attr(not(feature = "test-database"), ignore = "requires PostgreSQL")]
+    async fn pick_next_combo_respects_min_players_recency_site_and_zero_weight(
+        pool: sqlx::PgPool,
+    ) -> anyhow::Result<()> {
+        let database = SqlxPostgresConnector::from_sqlx_postgres_pool(pool);
+        lfsplanet_core::catalogue::fixtures::tracks(&database).await?;
+        lfsplanet_core::catalogue::fixtures::vehicles(&database).await?;
+        let vehicles = catalogue::SourceVehicles {
+            source: "vehicles.yaml".into(),
+            definition: serde_saphyr::from_str(
+                "classes:\n  - name: Starter\n    vehicles:\n      - vehicle: UF1\n",
+            )?,
+        };
+        let tracks = [
+            ("as1.yaml", "track: AS1\n"),
+            ("as3.yaml", "track: AS3\n"),
+            ("bl1.yaml", "track: BL1\n"),
+            ("fe1.yaml", "track: FE1\n"),
+            ("so1.yaml", "track: SO1\n"),
+        ]
+        .into_iter()
+        .map(|(source, yaml)| -> anyhow::Result<_> {
+            Ok(catalogue::SourceTrack {
+                source: source.into(),
+                definition: serde_saphyr::from_str(yaml)?,
+            })
+        })
+        .collect::<anyhow::Result<Vec<_>>>()?;
+        let combos = [
+            (
+                "as1.yaml",
+                "track: as1\nlength: { laps: 3 }\nvehicles: [uf1]\n",
+            ),
+            (
+                "as3.yaml",
+                "track: as3\nlength: { laps: 3 }\nvehicles: [uf1]\n",
+            ),
+            (
+                "bl1.yaml",
+                "track: bl1\nlength: { laps: 3 }\nvehicles: [uf1]\n",
+            ),
+            (
+                "fe1.yaml",
+                "track: fe1\nlength: { laps: 3 }\nvehicles: [uf1]\nmin_players: 4\n",
+            ),
+            (
+                "so1.yaml",
+                "track: so1\nlength: { laps: 3 }\nvehicles: [uf1]\nweight: 0\n",
+            ),
+        ]
+        .into_iter()
+        .map(|(source, yaml)| -> anyhow::Result<_> {
+            Ok(catalogue::SourceCombo {
+                source: source.into(),
+                definition: serde_saphyr::from_str(yaml)?,
+            })
+        })
+        .collect::<anyhow::Result<Vec<_>>>()?;
+        let tx = database.begin().await?;
+        catalogue::apply(&tx, &[vehicles], &tracks, &combos).await?;
+        tx.commit().await?;
+
+        // At 1 player, fe1 (min_players: 4) and so1 (weight: 0) are excluded.
+        // Avoiding as1 (site AS) also avoids as3 (same site), leaving only bl1.
+        for _ in 0..10 {
+            let picked =
+                pick_next_combo_id(&database, Some("as1".into()), Some("AS".into()), 1).await?;
+            assert_eq!(picked.as_deref(), Some("bl1"));
+        }
+
+        // At 4 players avoiding bl1 (site BL), only as1, as3, fe1 are eligible;
+        // none of them is so1 (weight: 0) or bl1.
+        for _ in 0..20 {
+            let picked =
+                pick_next_combo_id(&database, Some("bl1".into()), Some("BL".into()), 4).await?;
+            assert!(matches!(picked.as_deref(), Some("as1" | "as3" | "fe1")));
+        }
+
         Ok(())
     }
 }

@@ -26,7 +26,7 @@
 	class="flex flex-wrap items-center justify-between gap-4 text-sm text-muted-foreground"
 >
 	<span>{pagination.total_items.toLocaleString()} {label}</span>
-	{#if pagination.total_pages > 0 || pagination.page > 1}
+	{#if pagination.total_pages > 1 || pagination.page > 1}
 		<Pagination.Root
 			count={pagination.total_items}
 			perPage={pagination.per_page}

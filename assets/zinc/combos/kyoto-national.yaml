@@ -2,4 +2,5 @@ kind: ZincCombo
 track: ky2
 length: { laps: 3 }
 races: 2
+min_players: 3
 classes: [Beginner, Entry]

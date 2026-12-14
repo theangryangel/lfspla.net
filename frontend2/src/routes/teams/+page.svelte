@@ -68,8 +68,12 @@
 			label="Team filters"
 			onApply={(values) => setQuery({ ...values, page: '' })}
 		/>
-		<section aria-label="Team matches" aria-busy={loading} class="space-y-3">
-			{#if loading}<p role="status" class="text-sm text-muted-foreground">
+		<section
+			aria-label="Team matches"
+			aria-busy={loading}
+			class={['space-y-3 transition-opacity', loading && 'opacity-60']}
+		>
+			{#if loading}<p role="status" class="sr-only">
 					Loading teams...
 				</p>{/if}
 			{#if data.teams.items.length}

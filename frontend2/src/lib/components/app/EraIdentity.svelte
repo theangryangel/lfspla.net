@@ -3,8 +3,13 @@
 	import RecordHighlight from './RecordHighlight.svelte';
 	let {
 		stats = null,
+		tiles = false,
 		class: className = '',
-	}: { stats?: EraStatsResponse | null; class?: string } = $props();
+	}: {
+		stats?: EraStatsResponse | null;
+		tiles?: boolean;
+		class?: string;
+	} = $props();
 	const highlights = $derived([
 		{
 			label: 'Hotlaps',
@@ -16,7 +21,10 @@
 	]);
 </script>
 
-<div class="era-highlights min-w-0 items-stretch {className}">
+<div
+	class="era-highlights min-w-0 items-stretch {className}"
+	data-tiles={tiles || undefined}
+>
 	{#each highlights as stat, index (stat.label)}
 		<RecordHighlight
 			title={stat.label}
@@ -24,9 +32,15 @@
 			showTitle={false}
 			compact
 			flushEnd={index === highlights.length - 1}
-			class="content-center px-3 py-2 lg:w-auto lg:px-8 lg:py-0"
+			class={tiles
+				? 'content-center px-3 py-2 lg:w-auto'
+				: 'content-center px-3 py-2 lg:w-auto lg:px-8 lg:py-0'}
 		>
-			<p class="flex flex-wrap items-baseline gap-x-1.5">
+			<p
+				class="flex flex-wrap items-baseline gap-x-1.5 {tiles
+					? 'justify-center'
+					: ''}"
+			>
 				<span class="era-figure tabular-nums">
 					{stat.value == null ? '-' : stat.value.toLocaleString()}
 				</span>
@@ -42,11 +56,15 @@
 			max(0px, (100cqw - 96rem) / 2) + var(--section-bar-gutter, 1rem)
 		);
 	}
-	.era-highlights :global(.record-highlight:last-child)::before {
+	.era-highlights:not([data-tiles]) :global(.record-highlight:last-child)::before {
 		right: calc(-1 * var(--header-bleed));
 	}
+	.era-highlights[data-tiles] :global(.record-highlight)::before {
+		clip-path: none;
+	}
 	@media (min-width: 64rem) {
-		.era-highlights :global(.record-highlight + .record-highlight) {
+		.era-highlights:not([data-tiles])
+			:global(.record-highlight + .record-highlight) {
 			margin-left: calc(-1 * var(--highlight-slant));
 		}
 	}

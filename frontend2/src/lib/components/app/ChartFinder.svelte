@@ -90,10 +90,12 @@
 			per_page: 5,
 		};
 		void retry;
-		response = null;
 		failed = false;
-		loading = false;
-		if (!visible) return;
+		if (!visible) {
+			response = null;
+			loading = false;
+			return;
+		}
 		loading = true;
 		api.eras
 			.listEraCombinations(request, { abortSignal: controller.signal })
@@ -101,7 +103,10 @@
 				if (!controller.signal.aborted) response = result;
 			})
 			.catch(() => {
-				if (!controller.signal.aborted) failed = true;
+				if (!controller.signal.aborted) {
+					response = null;
+					failed = true;
+				}
 			})
 			.finally(() => {
 				if (!controller.signal.aborted) loading = false;
@@ -151,8 +156,8 @@
 				currentPage = 1;
 			}}
 		/>
-		<div aria-live="polite" class="min-h-40">
-			{#if loading}<p
+		<div aria-live="polite" aria-busy={loading} class="min-h-40">
+			{#if loading && !response}<p
 					class="py-10 text-center text-muted-foreground"
 					role="status"
 				>
@@ -162,7 +167,13 @@
 					<Button variant="outline" onclick={() => retry++}>Try again</Button>
 				</Empty>
 			{:else if response?.items.length}
-				<ul class="divide-y rounded-lg border">
+				{#if loading}<p class="sr-only" role="status">Finding charts...</p>{/if}
+				<ul
+					class={[
+						'divide-y rounded-lg border transition-opacity',
+						loading && 'opacity-60',
+					]}
+				>
 					{#each response.items as chart (`${chart.track.code}/${chart.vehicle.code}`)}
 						<li>
 							<a
