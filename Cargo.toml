@@ -6,13 +6,23 @@ publish = false
 default-run = "lfsplanet"
 homepage = "https://github.com/theangryangel/lfspla.net/"
 
+[lib]
+bench = false
+doctest = false
+
 [[bin]]
 name = "lfsplanet"
 path = "src/bin/planet.rs"
+# XXX: re-enable if we add tests to the bin
+test = false
+bench = false
 
 [[bin]]
 name = "lfsplanet-zinc"
 path = "src/bin/zinc.rs"
+# XXX: re-enable if we add tests to the bin
+test = false
+bench = false
 
 [features]
 default = ["aws"]
@@ -158,3 +168,6 @@ tower = { version = "0.5", features = ["util"] }
 
 [lints]
 workspace = true
+
+[profile.dev]
+debug = "line-tables-only"

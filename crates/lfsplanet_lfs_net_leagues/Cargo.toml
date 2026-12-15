@@ -5,6 +5,10 @@ edition = "2024"
 publish = false
 description = "Fetch and parse public Live for Speed league schedules"
 
+[lib]
+bench = false
+doctest = false
+
 [dependencies]
 anyhow = { workspace = true }
 reqwest = { workspace = true, features = ["rustls", "stream"] }
