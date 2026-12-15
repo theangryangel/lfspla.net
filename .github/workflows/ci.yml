@@ -53,7 +53,7 @@ jobs:
       - name: Generate OpenAPI document
         run: |
           mkdir -p target
-          ./target/debug/lfsplanet openapi > target/openapi.json
+          cargo run --locked --all-features --bin lfsplanet -- openapi > target/openapi.json
       - name: Upload OpenAPI document
         uses: actions/upload-artifact@v4
         with:
