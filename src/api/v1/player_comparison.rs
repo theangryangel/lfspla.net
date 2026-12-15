@@ -51,7 +51,7 @@ pub(crate) struct PlayerComparisonQuery {
 #[derive(Debug, Serialize, ToSchema)]
 pub(crate) struct ComparedPlayerResponse {
     player: PlayerSummary,
-    results: Vec<crate::api::v1::hotlaps::response::Hotlap>,
+    results: Vec<lfsplanet_api_hotlaps::Hotlap>,
 }
 
 /// Current chart results for two LFS accounts.

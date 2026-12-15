@@ -1,26 +1,16 @@
 //! axum router assembly and HTTP boundary models.
 
-mod pubstat;
 pub mod v1;
 
 mod auth;
-mod error;
-mod pagination;
 pub(crate) mod patch;
 mod state;
 
 pub(crate) mod extractors;
 
-pub use error::ApiError;
-pub use error::ErrorResponse;
-pub(crate) use lfsplanet_core::ordering::Ordering;
-pub(crate) use pagination::ListResponse;
-pub(crate) use pagination::PaginatedResponse;
-pub(crate) use pagination::PaginationQuery;
+pub use lfsplanet_api_core::{ApiError, ErrorResponse};
+pub(crate) use lfsplanet_api_core::{ListResponse, PaginatedResponse, PaginationQuery};
 pub use state::ApiState;
-
-/// Default number of results returned by paginated API endpoints.
-pub(crate) const PER_PAGE: u32 = 50;
 
 use crate::{cli::Args, settings::Settings};
 use anyhow::Context;
@@ -79,10 +69,10 @@ async fn shutdown_signal() {
 
 /// Builds the public routes and their OpenAPI document.
 fn parts(max_spr_upload_bytes: usize) -> (Router<ApiState>, utoipa::openapi::OpenApi) {
-    let (v1_router, mut openapi) = v1::router(max_spr_upload_bytes)
-        .merge(auth::router())
-        .split_for_parts();
-    let router = Router::new().merge(v1_router).merge(pubstat::router());
+    let (v1_router, mut openapi) = v1::router().merge(auth::router()).split_for_parts();
+    openapi.merge(lfsplanet_api_hotlaps::openapi(max_spr_upload_bytes));
+    openapi.merge(lfsplanet_api_zinc::openapi());
+    let router = Router::new().merge(v1_router);
 
     openapi.info.title = "lfspla.net API".into();
     openapi.info.version = env!("CARGO_PKG_VERSION").into();
@@ -163,9 +153,36 @@ pub fn application(database: &DatabaseConnection, settings: &Settings) -> anyhow
         // days after the last write that actually changed session data.
         .with_always_save(true)
         .with_private(Key::from(settings.web.session_key.as_slice()));
+    let hotlaps_router = lfsplanet_api_hotlaps::router(lfsplanet_api_hotlaps::HotlapsApiState {
+        database: database.clone(),
+        object_store: state.object_store.clone(),
+        hotlaps: settings.hotlaps.clone(),
+    })
+    .layer(SetResponseHeaderLayer::if_not_present(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("no-store"),
+    ));
+    let pubstat_router = lfsplanet_api_pubstat::router(lfsplanet_api_pubstat::PubstatApiState {
+        database: database.clone(),
+    })
+    .layer(SetResponseHeaderLayer::if_not_present(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("no-store"),
+    ));
+    let zinc_router = lfsplanet_api_zinc::router(lfsplanet_api_zinc::ZincApiState {
+        database: database.clone(),
+    })
+    .layer(SetResponseHeaderLayer::if_not_present(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("no-store"),
+    ));
     let app = router(settings.hotlaps.max_spr_upload_bytes())
         .route("/health/live", get(live))
         .route("/health/ready", get(ready))
+        .with_state(state)
+        .merge(hotlaps_router)
+        .merge(pubstat_router)
+        .merge(zinc_router)
         .layer(
             TraceLayer::new_for_http().make_span_with(|request: &axum::http::Request<Body>| {
                 // Omit OAuth query secrets and redact shareable invitation secrets.
@@ -190,8 +207,7 @@ pub fn application(database: &DatabaseConnection, settings: &Settings) -> anyhow
         .layer(TimeoutLayer::with_status_code(
             StatusCode::REQUEST_TIMEOUT,
             settings.web.http_request_timeout.duration(),
-        ))
-        .with_state(state);
+        ));
 
     Ok(app)
 }

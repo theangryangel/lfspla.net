@@ -1,0 +1,46 @@
+[package]
+name = "lfsplanet_api_hotlaps"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Version 1 HTTP endpoints for hotlaps, eras, charts, rankings, and world records"
+
+[lib]
+bench = false
+doctest = false
+
+[features]
+test-database = ["lfsplanet_core/test-database", "lfsplanet_hotlaps/test-database"]
+
+[dependencies]
+axum = { workspace = true }
+axum-response-cache = { workspace = true }
+celes = { workspace = true }
+insim_core = { workspace = true }
+lfsplanet_api_core = { workspace = true }
+lfsplanet_core = { workspace = true }
+lfsplanet_hotlaps = { workspace = true }
+object_store = { workspace = true }
+sea-orm = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+time = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+utoipa = { workspace = true }
+utoipa-axum = { workspace = true }
+validator = { workspace = true }
+
+[dev-dependencies]
+anyhow = { workspace = true }
+http-body-util = "0.1"
+lfsplanet_core = { workspace = true, features = ["test-support"] }
+lfsplanet_hotlaps = { workspace = true, features = ["test-support"] }
+lfsplanet_spr = { workspace = true }
+serde_urlencoded = { workspace = true }
+sqlx = { workspace = true }
+tower = { version = "0.5", features = ["util"] }
+tower-sessions = { workspace = true }
+
+[lints]
+workspace = true

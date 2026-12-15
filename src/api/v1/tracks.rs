@@ -11,7 +11,8 @@ use serde::Deserialize;
 use utoipa::IntoParams;
 use utoipa_axum::{router::OpenApiRouter, routes};
 
-use super::{eras::tracks::TrackSummary, track_locations::TrackLocationSummary};
+use super::track_locations::TrackLocationSummary;
+use lfsplanet_api_core::TrackSummary;
 
 #[derive(Debug, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]

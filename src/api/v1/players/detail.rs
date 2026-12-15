@@ -4,9 +4,9 @@ use lfsplanet_hotlaps::era_slug::EraSlug;
 use lfsplanet_hotlaps::models::player::PlayerHotlapProfile;
 
 use super::response::chart_result_responses;
-use crate::api::v1::hotlaps::response::Hotlap;
 use crate::api::{ApiError, ApiState, ErrorResponse, extractors as extract, v1::PlayerSummary};
 use axum::{Json, extract::State};
+use lfsplanet_api_hotlaps::Hotlap;
 use lfsplanet_core::models::{
     badge::PlayerBadge,
     team::{self, TeamFilter, TeamOrder},

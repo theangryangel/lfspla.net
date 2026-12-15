@@ -1,13 +1,9 @@
 //! Public homepage totals and activity spotlights.
-use crate::api::{
-    ApiError, ApiState, ErrorResponse,
-    v1::{
-        PlayerSummary,
-        eras::{response::Chart, tracks::TrackSummary, vehicles::VehicleSummary},
-    },
-};
+use crate::api::{ApiError, ApiState, ErrorResponse, v1::PlayerSummary};
 use axum::{Json, extract::State};
 use axum_response_cache::CacheLayer;
+use lfsplanet_api_core::{TrackSummary, VehicleSummary};
+use lfsplanet_api_hotlaps::eras::response::Chart;
 use lfsplanet_core::models::team;
 use lfsplanet_hotlaps::models::site_stats::SiteStats;
 use lfsplanet_zinc::models::round;

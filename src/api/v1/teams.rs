@@ -49,62 +49,7 @@ pub(crate) struct TeamQuery {
     mine: bool,
 }
 
-#[derive(Debug, Serialize, ToSchema)]
-pub(crate) struct TeamSummary {
-    id: i64,
-    name: String,
-    #[schema(required)]
-    tag: Option<String>,
-    #[schema(required)]
-    description: Option<String>,
-    #[schema(required)]
-    website_url: Option<String>,
-    tags: Vec<team::Tag>,
-    accepts_applications: bool,
-    status: team::Status,
-    member_count: i64,
-}
-
-impl TeamSummary {
-    fn new(team: team::Model, member_count: i64) -> Self {
-        Self {
-            id: team.id,
-            name: team.name,
-            tag: team.tag,
-            description: team.description,
-            website_url: team.website_url,
-            tags: team.tags.0,
-            accepts_applications: team.accepts_applications,
-            status: team.status,
-            member_count,
-        }
-    }
-
-    pub(crate) async fn load_by_ids(
-        database: &impl sea_orm::ConnectionTrait,
-        ids: impl IntoIterator<Item = i64>,
-    ) -> Result<std::collections::HashMap<i64, Self>, ApiError> {
-        use sea_orm::{ColumnTrait, QueryFilter};
-
-        let ids: Vec<i64> = ids.into_iter().collect();
-        if ids.is_empty() {
-            return Ok(std::collections::HashMap::new());
-        }
-        let teams = team::Entity::find()
-            .filter(team::Column::Id.is_in(ids))
-            .all(database)
-            .await?;
-        let counts = team::Model::member_counts(database, teams.iter().map(|t| t.id)).await?;
-        Ok(teams
-            .into_iter()
-            .map(|team| {
-                let id = team.id;
-                let count = counts.get(&id).copied().unwrap_or(0);
-                (id, Self::new(team, count))
-            })
-            .collect())
-    }
-}
+pub(crate) use lfsplanet_api_core::TeamSummary;
 
 #[derive(Debug, Serialize, ToSchema)]
 pub(crate) struct TeamMemberResponse {
@@ -216,43 +161,6 @@ pub(crate) async fn get_team(
         team: TeamSummary::new(team, member_count),
         members,
     }))
-}
-
-impl From<TeamError> for ApiError {
-    fn from(error: TeamError) -> Self {
-        match error {
-            TeamError::NotFound => ApiError::not_found("team_not_found", "Team"),
-            TeamError::MemberNotFound => {
-                ApiError::not_found("team_member_not_found", "Team member")
-            }
-            TeamError::InviteNotFound => ApiError::not_found("team_invite_not_found", "Invitation"),
-            TeamError::InviteUnavailable => {
-                ApiError::not_found("team_invite_unavailable", "Active invitation")
-            }
-            TeamError::OwnerRequired => ApiError::new(
-                StatusCode::FORBIDDEN,
-                "team_owner_required",
-                "Only team owners can do this",
-            ),
-            TeamError::LastOwner => ApiError::new(
-                StatusCode::CONFLICT,
-                "team_conflict",
-                "A team must keep at least one owner. Make another member an owner first",
-            ),
-            TeamError::TransferToSelf => ApiError::new(
-                StatusCode::BAD_REQUEST,
-                "invalid_team",
-                "Choose another team member",
-            ),
-            TeamError::Disbanded => ApiError::new(
-                StatusCode::CONFLICT,
-                "team_conflict",
-                "Reactivate the team first",
-            ),
-            TeamError::Validation(errors) => errors.into(),
-            TeamError::Database(error) => ApiError::database(error),
-        }
-    }
 }
 
 #[cfg(test)]

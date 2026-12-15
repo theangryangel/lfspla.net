@@ -30,7 +30,7 @@ aws = ["object_store/aws"]
 azure = ["object_store/azure"]
 gcp = ["object_store/gcp"]
 http = ["object_store/http"]
-test-database = ["lfsplanet_core/test-database", "lfsplanet_hotlaps/test-database", "lfsplanet_race_calendar/test-database", "lfsplanet_zinc/test-database"]
+test-database = ["lfsplanet_api_hotlaps/test-database", "lfsplanet_api_pubstat/test-database", "lfsplanet_api_zinc/test-database", "lfsplanet_core/test-database", "lfsplanet_hotlaps/test-database", "lfsplanet_race_calendar/test-database", "lfsplanet_zinc/test-database"]
 
 [workspace]
 members = ["crates/*"]
@@ -65,6 +65,10 @@ insim_core = { git = "https://github.com/theangryangel/insim.rs.git", rev = "d03
 insim_extra = { git = "https://github.com/theangryangel/insim.rs.git", rev = "d03fde724581c31147b7dc824eee4d73f0aa2087" }
 insim_pth = { git = "https://github.com/theangryangel/insim.rs.git", rev = "d03fde724581c31147b7dc824eee4d73f0aa2087" }
 itertools = "0.15"
+lfsplanet_api_core = { path = "crates/lfsplanet_api_core" }
+lfsplanet_api_hotlaps = { path = "crates/lfsplanet_api_hotlaps" }
+lfsplanet_api_pubstat = { path = "crates/lfsplanet_api_pubstat" }
+lfsplanet_api_zinc = { path = "crates/lfsplanet_api_zinc" }
 lfsplanet_core = { path = "crates/lfsplanet_core" }
 lfsplanet_country_ext = { path = "crates/lfsplanet_country_ext", features = ["sea-orm"] }
 lfsplanet_game_version_req = { path = "crates/lfsplanet_game_version_req", features = ["sea-orm"] }
@@ -115,16 +119,18 @@ axum-response-cache = { workspace = true }
 celes = { workspace = true }
 clap = { workspace = true, features = ["derive"] }
 fake = { workspace = true }
-flate2 = { workspace = true }
 hex = { workspace = true }
 insim_core = { workspace = true }
+lfsplanet_api_core = { workspace = true }
+lfsplanet_api_hotlaps = { workspace = true }
+lfsplanet_api_pubstat = { workspace = true }
+lfsplanet_api_zinc = { workspace = true }
 lfsplanet_core = { workspace = true }
 lfsplanet_country_ext = { workspace = true }
 lfsplanet_hotlaps = { workspace = true }
 lfsplanet_jobs = { workspace = true }
 lfsplanet_lfs_installations = { workspace = true }
 lfsplanet_lfs_net_api = { workspace = true }
-lfsplanet_pubstat_types = { workspace = true }
 lfsplanet_race_calendar = { workspace = true }
 lfsplanet_spr = { workspace = true }
 lfsplanet_zinc = { workspace = true }

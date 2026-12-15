@@ -5,21 +5,8 @@ use axum::{
     Json,
     extract::{Path, State},
 };
-use serde::Serialize;
-use utoipa::ToSchema;
+pub(crate) use lfsplanet_api_core::TrackLocationSummary;
 use utoipa_axum::{router::OpenApiRouter, routes};
-
-/// Stable code and display name for an LFS location.
-#[derive(Debug, Clone, Serialize, ToSchema)]
-pub(crate) struct TrackLocationSummary {
-    pub(crate) code: String,
-    pub(crate) name: String,
-    #[schema(required)]
-    pub(crate) description: Option<String>,
-    pub(crate) sequence: i32,
-    #[schema(required)]
-    pub(crate) image: Option<crate::api::v1::attachments::Attachment>,
-}
 
 pub(crate) fn router() -> OpenApiRouter<ApiState> {
     OpenApiRouter::new()
@@ -80,57 +67,4 @@ pub(crate) async fn get_track_location(
         location,
         &attachments,
     )))
-}
-
-impl TrackLocationSummary {
-    pub(crate) fn find(
-        locations: &std::collections::HashMap<String, Self>,
-        code: &str,
-    ) -> Result<Self, ApiError> {
-        locations.get(code).cloned().ok_or_else(|| {
-            ApiError::database(sea_orm::DbErr::RecordNotFound(format!(
-                "track location {code} missing"
-            )))
-        })
-    }
-
-    pub(crate) async fn load(
-        database: &impl sea_orm::ConnectionTrait,
-    ) -> Result<std::collections::HashMap<String, Self>, ApiError> {
-        use sea_orm::EntityTrait;
-        let locations: Vec<lfsplanet_core::models::TrackLocation> =
-            lfsplanet_core::models::track::location::Entity::find()
-                .all(database)
-                .await?;
-        let attachments = crate::api::v1::attachments::load(
-            database,
-            locations
-                .iter()
-                .filter_map(|location| location.image_attachment_id),
-        )
-        .await?;
-        Ok(locations
-            .into_iter()
-            .map(|location| {
-                (
-                    location.id.clone(),
-                    Self::from_record(location, &attachments),
-                )
-            })
-            .collect())
-    }
-    fn from_record(
-        location: lfsplanet_core::models::TrackLocation,
-        attachments: &std::collections::HashMap<i64, super::attachments::Attachment>,
-    ) -> Self {
-        Self {
-            code: location.id,
-            name: location.name,
-            description: location.description,
-            sequence: location.sequence,
-            image: location
-                .image_attachment_id
-                .and_then(|id| attachments.get(&id).cloned()),
-        }
-    }
 }

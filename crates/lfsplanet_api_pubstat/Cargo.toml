@@ -1,0 +1,39 @@
+[package]
+name = "lfsplanet_api_pubstat"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Era-scoped LFSWorld Pubstat compatibility HTTP endpoints"
+
+[lib]
+bench = false
+doctest = false
+
+[features]
+test-database = ["lfsplanet_core/test-database", "lfsplanet_hotlaps/test-database"]
+
+[dependencies]
+axum = { workspace = true }
+celes = { workspace = true }
+flate2 = { workspace = true }
+insim_core = { workspace = true }
+lfsplanet_api_core = { workspace = true }
+lfsplanet_core = { workspace = true }
+lfsplanet_hotlaps = { workspace = true }
+lfsplanet_pubstat_types = { workspace = true }
+sea-orm = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+time = { workspace = true }
+
+[dev-dependencies]
+anyhow = { workspace = true }
+lfsplanet_core = { workspace = true, features = ["test-support"] }
+lfsplanet_hotlaps = { workspace = true, features = ["test-support"] }
+sqlx = { workspace = true }
+tokio = { workspace = true }
+tower = { version = "0.5", features = ["util"] }
+tower-http = { workspace = true }
+
+[lints]
+workspace = true

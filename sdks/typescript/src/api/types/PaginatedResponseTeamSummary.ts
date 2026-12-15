@@ -14,6 +14,9 @@ export namespace PaginatedResponseTeamSummary {
   export type Items = Items.Item[];
 
   export namespace Items {
+    /**
+     * Public team summary shared across directory and standings endpoints.
+     */
     export interface Item {
       accepts_applications: boolean;
       description: string | null;

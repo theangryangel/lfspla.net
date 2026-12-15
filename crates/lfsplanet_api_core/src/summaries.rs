@@ -1,0 +1,275 @@
+//! Shared summary DTOs used across API v1 domain crates.
+
+use std::borrow::Cow;
+use std::collections::HashMap;
+
+use celes::Country;
+use lfsplanet_core::models::{
+    Track as TrackRecord, TrackLocation, Vehicle as VehicleRecord, team, track,
+};
+use sea_orm::{ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter};
+use serde::Serialize;
+use utoipa::ToSchema;
+
+use crate::{ApiError, attachments, attachments::Attachment};
+
+/// Public player details shared by API responses.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct PlayerSummary {
+    pub id: i64,
+    pub lfs_username: String,
+    pub display_name: String,
+    #[schema(example = "GB", required)]
+    pub country_code: Option<String>,
+    #[schema(example = "gb-sct", required)]
+    pub flag_code: Option<String>,
+}
+
+impl From<lfsplanet_core::models::Player> for PlayerSummary {
+    fn from(player: lfsplanet_core::models::Player) -> Self {
+        Self {
+            id: player.id,
+            flag_code: player.flag_code.map(|code| code.as_str().to_owned()),
+            lfs_username: player.lfs_username,
+            display_name: player.display_name,
+            country_code: player
+                .country_code
+                .map(|country_code| country_code.as_str().to_owned()),
+        }
+    }
+}
+
+/// A catalogue code and display name. Country codes are ISO alpha-2; flag codes identify display flags.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct CodeNameSummary {
+    pub code: Cow<'static, str>,
+    pub name: Cow<'static, str>,
+}
+
+impl CodeNameSummary {
+    pub fn new(code: impl Into<Cow<'static, str>>, name: impl Into<Cow<'static, str>>) -> Self {
+        Self {
+            code: code.into(),
+            name: name.into(),
+        }
+    }
+
+    pub fn from_country_code(code: String) -> Self {
+        match Country::from_alpha2(&code) {
+            Ok(country) => Self::new(country.alpha2, country.long_name),
+            Err(_) => Self::new(code.clone(), code),
+        }
+    }
+
+    /// Matches the country code or name literally.
+    pub fn matches(&self, search: &str) -> bool {
+        search.is_empty()
+            || self.code.to_lowercase().contains(search)
+            || self.name.to_lowercase().contains(search)
+    }
+}
+
+/// Public team summary shared across directory and standings endpoints.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct TeamSummary {
+    pub id: i64,
+    pub name: String,
+    #[schema(required)]
+    pub tag: Option<String>,
+    #[schema(required)]
+    pub description: Option<String>,
+    #[schema(required)]
+    pub website_url: Option<String>,
+    pub tags: Vec<team::Tag>,
+    pub accepts_applications: bool,
+    pub status: team::Status,
+    pub member_count: i64,
+}
+
+impl TeamSummary {
+    pub fn new(team: team::Model, member_count: i64) -> Self {
+        Self {
+            id: team.id,
+            name: team.name,
+            tag: team.tag,
+            description: team.description,
+            website_url: team.website_url,
+            tags: team.tags.0,
+            accepts_applications: team.accepts_applications,
+            status: team.status,
+            member_count,
+        }
+    }
+
+    pub async fn load_by_ids(
+        database: &impl ConnectionTrait,
+        ids: impl IntoIterator<Item = i64>,
+    ) -> Result<HashMap<i64, Self>, ApiError> {
+        let ids: Vec<i64> = ids.into_iter().collect();
+        if ids.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let teams = team::Entity::find()
+            .filter(team::Column::Id.is_in(ids))
+            .all(database)
+            .await?;
+        let counts = team::Model::member_counts(database, teams.iter().map(|t| t.id)).await?;
+        Ok(teams
+            .into_iter()
+            .map(|team| {
+                let id = team.id;
+                let member_count = counts.get(&id).copied().unwrap_or(0);
+                (id, Self::new(team, member_count))
+            })
+            .collect())
+    }
+}
+
+/// Stable code and display name for an LFS location.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct TrackLocationSummary {
+    pub code: String,
+    pub name: String,
+    #[schema(required)]
+    pub description: Option<String>,
+    pub sequence: i32,
+    #[schema(required)]
+    pub image: Option<Attachment>,
+}
+
+impl TrackLocationSummary {
+    pub fn find(locations: &HashMap<String, Self>, code: &str) -> Result<Self, ApiError> {
+        locations.get(code).cloned().ok_or_else(|| {
+            ApiError::database(sea_orm::DbErr::RecordNotFound(format!(
+                "track location {code} missing"
+            )))
+        })
+    }
+
+    pub async fn load(database: &impl ConnectionTrait) -> Result<HashMap<String, Self>, ApiError> {
+        let locations: Vec<TrackLocation> = track::location::Entity::find().all(database).await?;
+        let attachments = attachments::load(
+            database,
+            locations
+                .iter()
+                .filter_map(|location| location.image_attachment_id),
+        )
+        .await?;
+        Ok(locations
+            .into_iter()
+            .map(|location| {
+                (
+                    location.id.clone(),
+                    Self::from_record(location, &attachments),
+                )
+            })
+            .collect())
+    }
+
+    pub fn from_record(location: TrackLocation, attachments: &HashMap<i64, Attachment>) -> Self {
+        Self {
+            code: location.id,
+            name: location.name,
+            description: location.description,
+            sequence: location.sequence,
+            image: location
+                .image_attachment_id
+                .and_then(|id| attachments.get(&id).cloned()),
+        }
+    }
+}
+
+/// Canonical LFS track configuration metadata.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct TrackSummary {
+    pub code: String,
+    pub name: String,
+    pub location: TrackLocationSummary,
+    pub reverse: bool,
+    pub open_configuration: bool,
+    #[schema(required)]
+    pub image: Option<Attachment>,
+    #[schema(required)]
+    pub outline: Option<Attachment>,
+}
+
+impl TrackSummary {
+    pub fn new(
+        code: lfsplanet_core::track_id::TrackId,
+        name: String,
+        location: TrackLocationSummary,
+        reverse: bool,
+        open_configuration: bool,
+        image: Option<Attachment>,
+        outline: Option<Attachment>,
+    ) -> Self {
+        Self {
+            code: code.to_string(),
+            name,
+            location,
+            reverse,
+            open_configuration,
+            image,
+            outline,
+        }
+    }
+
+    pub fn from_record(
+        track: TrackRecord,
+        attachments: &HashMap<i64, Attachment>,
+        locations: &HashMap<String, TrackLocationSummary>,
+    ) -> Result<Self, ApiError> {
+        Ok(Self::new(
+            track.id,
+            track.name,
+            TrackLocationSummary::find(locations, &track.location)?,
+            track.reverse,
+            track.open_configuration,
+            track
+                .image_attachment_id
+                .and_then(|id| attachments.get(&id).cloned()),
+            track
+                .outline_attachment_id
+                .and_then(|id| attachments.get(&id).cloned()),
+        ))
+    }
+}
+
+/// Metadata for one canonical Live for Speed vehicle.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct VehicleSummary {
+    pub code: String,
+    pub name: String,
+    pub license: String,
+    /// Stored vehicle image, when available.
+    #[schema(required)]
+    pub image: Option<Attachment>,
+}
+
+impl VehicleSummary {
+    pub fn new(
+        code: lfsplanet_core::vehicle_id::VehicleId,
+        name: String,
+        license: String,
+        image: Option<Attachment>,
+    ) -> Self {
+        Self {
+            image,
+            code: code.to_string(),
+            name,
+            license,
+        }
+    }
+
+    pub fn from_record(vehicle: VehicleRecord, attachments: &HashMap<i64, Attachment>) -> Self {
+        let image = vehicle
+            .available
+            .then(|| {
+                vehicle
+                    .image_attachment_id
+                    .and_then(|id| attachments.get(&id).cloned())
+            })
+            .flatten();
+        Self::new(vehicle.id, vehicle.name, vehicle.license, image)
+    }
+}

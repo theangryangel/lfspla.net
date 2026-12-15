@@ -22,6 +22,12 @@ pub struct ApiState {
     pub(crate) zinc_join_url: Option<String>,
 }
 
+impl axum::extract::FromRef<ApiState> for DatabaseConnection {
+    fn from_ref(state: &ApiState) -> Self {
+        state.database.clone()
+    }
+}
+
 impl ApiState {
     /// Starts a read-only `REPEATABLE READ` transaction so paginated queries and
     /// their totals observe the same snapshot.
