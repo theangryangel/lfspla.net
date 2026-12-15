@@ -56,8 +56,6 @@ axum-response-cache = "0.5"
 bytes = "1"
 celes = "3.0.0"
 clap = "4"
-csv = "1"
-encoding_rs = "0.8"
 fake = { version = "5", features = ["derive"] }
 flate2 = "1"
 futures = "0.3"
@@ -116,8 +114,6 @@ axum = { workspace = true }
 axum-response-cache = { workspace = true }
 celes = { workspace = true }
 clap = { workspace = true, features = ["derive"] }
-csv = { workspace = true }
-encoding_rs = { workspace = true }
 fake = { workspace = true }
 flate2 = { workspace = true }
 hex = { workspace = true }

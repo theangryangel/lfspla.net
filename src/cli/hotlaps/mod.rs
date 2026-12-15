@@ -24,15 +24,6 @@ pub(crate) enum HotlapsCommand {
         #[arg(value_name = "SPR")]
         replay: PathBuf,
     },
-    /// Import hotlaps from LFSWorld v1 CSV exports.
-    ImportLfsworld {
-        /// Paths to LFSWorld v1 hotlap CSV exports; shell globs may be used.
-        #[arg(value_name = "HOTLAPS_CSV", required = true)]
-        hotlaps_csv: Vec<PathBuf>,
-        /// Recursively search this directory for matching SPR attachments.
-        #[arg(long, value_name = "DIRECTORY")]
-        spr_dir: Option<PathBuf>,
-    },
     /// Check stored SPRs in an explicitly selected scope.
     VerifySprs {
         /// Delete hotlaps whose SPRs fail parsing; storage read failures are retained.
@@ -88,7 +79,6 @@ pub(crate) struct RebadgeScope {
 mod delete;
 mod era;
 mod fix_eras;
-mod import_lfsworld;
 mod inspect;
 mod installation;
 mod rebadge;
@@ -106,10 +96,6 @@ pub(crate) async fn run(args: &Args, action: &HotlapsCommand) -> anyhow::Result<
         } => verify_sprs::run(args, scope, *delete_invalid).await,
         HotlapsCommand::Delete { id } => delete::run(args, *id).await,
         HotlapsCommand::Inspect { replay } => inspect::run(replay),
-        HotlapsCommand::ImportLfsworld {
-            hotlaps_csv,
-            spr_dir,
-        } => import_lfsworld::run(args, hotlaps_csv, spr_dir.as_deref()).await,
         HotlapsCommand::FixEras => fix_eras::run(args).await,
         HotlapsCommand::Rebadge { scope } => rebadge::run(args, scope).await,
         HotlapsCommand::Validate {

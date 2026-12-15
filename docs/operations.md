@@ -35,14 +35,6 @@ lfsplanet -c /etc/lfsplanet/config.yaml vehicles sync-mods
 lfsplanet -c /etc/lfsplanet/config.yaml seed /etc/lfsplanet/tracks/*.yaml /etc/lfsplanet/vehicles/*.yaml /etc/lfsplanet/eras/*.yaml
 ```
 
-## Importing LFSWorld hotlaps
-
-```sh
-lfsplanet hotlaps import-lfsworld tmp/s2hotlaps.csv --spr-dir tmp/sprs
-```
-
-`--spr-dir` is optional; it recursively matches SPR filenames case-insensitively (including legacy Windows-1252/Latin-1 filenames on Unix) and verifies each SPR header matches the CSV row's username, track, car, and lap time before attaching. Rerunning is safe and resumes attaching missing files.
-
 ## Routine maintenance
 
 The daily `lfsplanet-maintenance.timer` runs:
