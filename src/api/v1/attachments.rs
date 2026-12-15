@@ -8,71 +8,10 @@ use axum::{
 };
 use lfsplanet_core::models::attachment;
 use object_store::{ObjectStoreExt, path::Path as ObjectPath};
-use sea_orm::{ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, prelude::Uuid};
-use serde::Serialize;
-use std::collections::HashMap;
-use utoipa::ToSchema;
+use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, prelude::Uuid};
 use utoipa_axum::{router::OpenApiRouter, routes};
 
-/// A stored file. Anyone with its UUID can download it.
-#[derive(Debug, Clone, Serialize, ToSchema)]
-pub(crate) struct Attachment {
-    /// Opaque public UUID, independent of the storage key.
-    #[schema(value_type = String, format = "uuid")]
-    pub(crate) id: Uuid,
-    /// Download address; may be relative to the API origin.
-    pub(crate) url: String,
-    #[schema(required)]
-    pub(crate) original_filename: Option<String>,
-}
-impl Attachment {
-    pub(crate) fn new(id: Uuid, original_filename: Option<String>) -> Self {
-        Self {
-            id,
-            original_filename,
-            url: format!("/api/v1/attachments/{id}"),
-        }
-    }
-}
-
-/// Loads file identities in one query for a response collection.
-pub(crate) fn load(
-    database: &impl ConnectionTrait,
-    ids: impl IntoIterator<Item = i64>,
-) -> impl std::future::Future<Output = Result<HashMap<i64, Attachment>, ApiError>> + Send + '_ {
-    let ids: Vec<_> = ids.into_iter().collect();
-    async move {
-        if ids.is_empty() {
-            return Ok(HashMap::new());
-        }
-        Ok(attachment::Entity::find()
-            .filter(attachment::Column::Id.is_in(ids))
-            .all(database)
-            .await?
-            .into_iter()
-            .map(|row| {
-                (
-                    row.id,
-                    Attachment::new(row.public_id, row.original_filename),
-                )
-            })
-            .collect())
-    }
-}
-
-/// Loads all SPR and RAF attachments referenced by `hotlaps` in one query.
-pub(crate) fn load_for_hotlaps<'a, C: ConnectionTrait>(
-    database: &'a C,
-    hotlaps: impl IntoIterator<Item = &'a lfsplanet_hotlaps::models::Hotlap>,
-) -> impl std::future::Future<Output = Result<HashMap<i64, Attachment>, ApiError>> + Send + 'a {
-    load(
-        database,
-        hotlaps
-            .into_iter()
-            .flat_map(|hotlap| [hotlap.spr_attachment_id, hotlap.raf_attachment_id])
-            .flatten(),
-    )
-}
+pub(crate) use lfsplanet_api_core::attachments::{Attachment, load};
 
 pub(crate) fn router() -> OpenApiRouter<ApiState> {
     OpenApiRouter::new().routes(routes!(download))

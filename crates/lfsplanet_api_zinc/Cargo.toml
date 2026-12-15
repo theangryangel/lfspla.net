@@ -1,0 +1,36 @@
+[package]
+name = "lfsplanet_api_zinc"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Version 1 HTTP endpoints for ZINC standings, races, drivers, and catalogue"
+
+[lib]
+bench = false
+doctest = false
+
+[features]
+test-database = ["lfsplanet_core/test-database", "lfsplanet_zinc/test-database"]
+
+[dependencies]
+axum = { workspace = true }
+insim_core = { workspace = true }
+lfsplanet_api_core = { workspace = true }
+lfsplanet_core = { workspace = true }
+lfsplanet_zinc = { workspace = true }
+sea-orm = { workspace = true }
+serde = { workspace = true }
+time = { workspace = true }
+tokio = { workspace = true }
+utoipa = { workspace = true }
+utoipa-axum = { workspace = true }
+
+[dev-dependencies]
+anyhow = { workspace = true }
+lfsplanet_core = { workspace = true, features = ["test-support"] }
+serde_json = { workspace = true }
+sqlx = { workspace = true }
+tower = { version = "0.5", features = ["util"] }
+
+[lints]
+workspace = true

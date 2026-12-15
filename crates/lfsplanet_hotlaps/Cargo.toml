@@ -4,6 +4,10 @@ version = "0.1.0"
 edition = "2024"
 publish = false
 
+[lib]
+bench = false
+doctest = false
+
 [features]
 test-support = ["lfsplanet_core/test-support"]
 test-database = ["lfsplanet_core/test-database"]

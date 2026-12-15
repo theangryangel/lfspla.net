@@ -5,6 +5,10 @@ edition = "2024"
 publish = false
 description = "ZINC Is Not CTRA: rotation, points, and cars unlocked by points"
 
+[lib]
+bench = false
+doctest = false
+
 [features]
 test-database = ["lfsplanet_core/test-database"]
 

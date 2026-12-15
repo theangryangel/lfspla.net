@@ -2,6 +2,9 @@
 
 import * as LfsplanetApi from "../index.js";
 
+/**
+ * Public team summary shared across directory and standings endpoints.
+ */
 export interface TeamSummary {
   accepts_applications: boolean;
   description: string | null;

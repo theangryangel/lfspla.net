@@ -4,7 +4,7 @@ pub mod api;
 mod catalogue;
 mod cli;
 mod community_card;
-mod personal_access_token;
+pub(crate) use lfsplanet_api_core::personal_access_token;
 pub mod settings;
 
 use clap::Parser;

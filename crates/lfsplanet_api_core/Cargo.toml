@@ -1,0 +1,38 @@
+[package]
+name = "lfsplanet_api_core"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Shared HTTP boundary types, errors, pagination, and extractors for lfspla.net APIs"
+
+[lib]
+bench = false
+doctest = false
+
+[dependencies]
+axum = { workspace = true }
+celes = { workspace = true }
+hex = { workspace = true }
+insim_core = { workspace = true }
+lfsplanet_core = { workspace = true }
+oauth2 = { workspace = true }
+object_store = { workspace = true }
+rand = { workspace = true }
+sea-orm = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+subtle = { workspace = true }
+thiserror = { workspace = true }
+time = { workspace = true }
+tower-sessions = { workspace = true }
+tracing = { workspace = true }
+utoipa = { workspace = true }
+validator = { workspace = true }
+
+[dev-dependencies]
+serde_urlencoded = { workspace = true }
+tokio = { workspace = true }
+
+[lints]
+workspace = true

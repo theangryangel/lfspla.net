@@ -5,6 +5,10 @@ edition = "2024"
 publish = false
 description = "Concurrent workers for application-owned record processors"
 
+[lib]
+bench = false
+doctest = false
+
 [dependencies]
 anyhow = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "time"] }
