@@ -15,6 +15,16 @@ const MIN_CLASS_STARTERS: usize = 2;
 /// on top of the +1 participation point awarded on `Res`.
 const CLASS_BONUS_POINTS: [u32; 3] = [3, 2, 1];
 
+/// Total points earned by a driver at the end of a race, combining finish
+/// points and any class/podium bonus.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct PointsAward {
+    pub(crate) uname: String,
+    pub(crate) total: u32,
+    pub(crate) finish: u32,
+    pub(crate) bonus: Option<BonusAward>,
+}
+
 /// Class/podium bonus points earned by a driver at the end of a race.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct BonusAward {

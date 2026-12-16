@@ -284,21 +284,19 @@ impl Driver {
     }
 
     /// Lowest SR requirement among points-earned variants that fit the selected
-    /// handicap. `None` handicap is used for garage hints before a setup is known.
+    /// handicap (used when no combo metadata is active).
     pub(crate) fn safety_required_for(
         &self,
         ladder: &Ladder,
         vehicle: Vehicle,
-        handicap: Option<Handicap>,
+        handicap: Handicap,
     ) -> Option<i16> {
         ladder
             .0
             .iter()
             .take_while(|rung| rung.points_required <= self.points)
             .flat_map(|rung| &rung.vehicles)
-            .filter(|entry| {
-                entry.vehicle == vehicle && handicap.is_none_or(|h| entry.satisfied_by(h))
-            })
+            .filter(|entry| entry.vehicle == vehicle && entry.satisfied_by(handicap))
             .map(|entry| entry.min_safety_rating.unwrap_or(0))
             .min()
             .filter(|&min| self.safety_rating < min)

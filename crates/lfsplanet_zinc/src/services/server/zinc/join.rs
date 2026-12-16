@@ -134,7 +134,7 @@ impl Zinc {
         &self,
         driver: Driver,
         car: Vehicle,
-        handicap: Option<Handicap>,
+        handicap: Handicap,
         meta: Option<&ZincComboMeta>,
     ) -> Option<String> {
         if let Some(min) = meta.and_then(|m| m.min_safety_rating)
@@ -146,17 +146,48 @@ impl Zinc {
                 format_rating(driver.safety_rating)
             ));
         }
-        let variant_min = meta
-            .and_then(|m| m.resolve_entry(car, handicap))
-            .and_then(|entry| entry.entry.min_safety_rating)
-            .filter(|&min| driver.safety_rating < min);
-        let min =
-            variant_min.or_else(|| driver.safety_required_for(&self.ladder, car, handicap))?;
+        let min = if let Some(entry) = meta.and_then(|m| m.resolve_entry(car, Some(handicap))) {
+            let required =
+                self.entry_min_safety_rating(&entry.entry, meta.and_then(|m| m.min_safety_rating));
+            (driver.safety_rating < required).then_some(required)?
+        } else {
+            driver.safety_required_for(&self.ladder, car, handicap)?
+        };
         Some(format!(
             "^1{car} requires SR ^3{}^1 - your SR is ^3{}",
             format_rating(min),
             format_rating(driver.safety_rating)
         ))
+    }
+
+    fn car_unlocked(&self, driver: Driver, entry: &LadderEntry, sr: i16) -> bool {
+        driver.safety_rating >= sr && driver.can_drive(&self.ladder, entry.vehicle, entry.handicap)
+    }
+
+    /// Effective access state for a single vehicle variant (shared by join
+    /// enforcement, the garage topbar, and `!cars`).
+    pub(super) fn entry_access(
+        &self,
+        driver: Driver,
+        entry: &LadderEntry,
+        venue_sr: Option<i16>,
+        is_loaner: bool,
+    ) -> EntryAccess {
+        let sr = self.entry_min_safety_rating(entry, venue_sr);
+        if self.car_unlocked(driver, entry, sr) {
+            EntryAccess::Available
+        } else if is_loaner {
+            EntryAccess::Loaner
+        } else if let Some(points) = self
+            .entry_min_points(entry)
+            .filter(|&points| driver.points < points)
+        {
+            EntryAccess::LockedPoints(points)
+        } else if sr > 0 && driver.safety_rating < sr {
+            EntryAccess::LockedSafety(sr)
+        } else {
+            EntryAccess::Locked
+        }
     }
 
     pub(super) fn check_licence(
@@ -179,7 +210,7 @@ impl Zinc {
         {
             return refuse(why);
         }
-        if let Some(why) = self.safety_hint(driver, car, Some(actual_handicap), combo_meta) {
+        if let Some(why) = self.safety_hint(driver, car, actual_handicap, combo_meta) {
             return refuse(why);
         }
 
@@ -189,33 +220,68 @@ impl Zinc {
             return refuse(why);
         }
 
-        if driver.can_drive(&self.ladder, car, actual_handicap) {
-            return Effects::new().packet(jrr_reply(ucid, JrrAction::Spawn));
+        if let Some(meta) = combo_meta.filter(|meta| !meta.entries.is_empty())
+            && let Some(resolved) = meta.resolve_entry(car, Some(actual_handicap))
+        {
+            let loaners = self.loaner_entries(driver, meta);
+            let is_loaner = is_loaner_id(&loaners, &resolved.zinc_vehicle_id);
+            match self.entry_access(driver, &resolved.entry, meta.min_safety_rating, is_loaner) {
+                EntryAccess::Available => {
+                    return Effects::new().packet(jrr_reply(ucid, JrrAction::Spawn));
+                }
+                EntryAccess::Loaner => {
+                    tracing::info!(uname, %car, "join allowed via loaner");
+                    return Effects::new()
+                        .packet(jrr_reply(ucid, JrrAction::Spawn))
+                        .message(
+                            format!(
+                                "^3Loaner granted for {car} (no unlocked vehicles at this venue)"
+                            ),
+                            ucid,
+                        );
+                }
+                EntryAccess::LockedPoints(_)
+                | EntryAccess::LockedSafety(_)
+                | EntryAccess::Locked => {}
+            }
+
+            let variants: Vec<_> = meta
+                .entries
+                .iter()
+                .filter(|entry| entry.entry.vehicle == car)
+                .filter(|entry| {
+                    self.entry_access(
+                        driver,
+                        &entry.entry,
+                        meta.min_safety_rating,
+                        is_loaner_id(&loaners, &entry.zinc_vehicle_id),
+                    )
+                    .is_allowed()
+                })
+                .map(|entry| entry.entry.handicap)
+                .collect();
+            let why = if variants.is_empty() {
+                let points = self.entry_min_points(&resolved.entry).or_else(|| {
+                    meta.entries
+                        .iter()
+                        .filter(|entry| entry.entry.vehicle == car)
+                        .filter_map(|entry| self.entry_min_points(&entry.entry))
+                        .min()
+                });
+                Self::locked_car_message(car, driver.points, points)
+            } else {
+                Self::setup_rejection(car, actual_handicap, &variants, "your licence")
+            };
+            return refuse(why);
         }
 
-        if combo_meta.is_some_and(|meta| {
-            self.loaner_entries(driver, meta)
-                .into_iter()
-                .any(|e| e.entry.vehicle == car && e.entry.satisfied_by(actual_handicap))
-        }) {
-            tracing::info!(uname, %car, "join allowed via loaner");
-            return Effects::new()
-                .packet(jrr_reply(ucid, JrrAction::Spawn))
-                .message(
-                    format!("^3Loaner granted for {car} (no unlocked vehicles at this venue)"),
-                    ucid,
-                );
+        if driver.can_drive(&self.ladder, car, actual_handicap) {
+            return Effects::new().packet(jrr_reply(ucid, JrrAction::Spawn));
         }
 
         let variants: Vec<_> = driver
             .unlocked_entries(&self.ladder)
             .filter(|entry| entry.vehicle == car)
-            .filter(|entry| {
-                combo_meta.is_none_or(|meta| {
-                    meta.entries.is_empty()
-                        || meta.resolve_entry(car, Some(entry.handicap)).is_some()
-                })
-            })
             .map(|entry| entry.handicap)
             .collect();
         let why = if variants.is_empty() {
@@ -226,21 +292,24 @@ impl Zinc {
                 .map(|(points, _)| points)
                 .min()
                 .or_else(|| self.ladder.min_points_for(car));
-            match points {
-                Some(points) => format!(
-                    "^1You haven't unlocked the {car} yet: requires {points} pts\n\
-                     ^7You have {} pts - {} more needed. Type ^3!cars ^7for alternatives.",
-                    driver.points,
-                    points.saturating_sub(driver.points)
-                ),
-                None => format!(
-                    "^1{car} is not on the ZINC licence ladder. Type ^3!cars ^1for allowed cars."
-                ),
-            }
+            Self::locked_car_message(car, driver.points, points)
         } else {
             Self::setup_rejection(car, actual_handicap, &variants, "your licence")
         };
         refuse(why)
+    }
+
+    fn locked_car_message(car: Vehicle, driver_points: u32, required: Option<u32>) -> String {
+        match required {
+            Some(points) => format!(
+                "^1You haven't unlocked the {car} yet: requires {points} pts\n\
+                 ^7You have {driver_points} pts - {} more needed. Type ^3!cars ^7for alternatives.",
+                points.saturating_sub(driver_points)
+            ),
+            None => format!(
+                "^1{car} is not on the ZINC licence ladder. Type ^3!cars ^1for allowed cars."
+            ),
+        }
     }
 
     fn venue_setup_hint(car: Vehicle, handicap: Handicap, meta: &ZincComboMeta) -> Option<String> {
@@ -346,22 +415,10 @@ impl Zinc {
         venue_sr: Option<i16>,
         is_loaner: bool,
     ) -> GarageVariant<'a> {
-        let sr = self.entry_min_safety_rating(entry, venue_sr);
-        let access = if self.car_unlocked(driver, entry, sr) {
-            VariantAccess::Available
-        } else if is_loaner {
-            VariantAccess::Loaner
-        } else if let Some(points) = self
-            .entry_min_points(entry)
-            .filter(|&points| driver.points < points)
-        {
-            VariantAccess::LockedPoints(points)
-        } else if sr > 0 && driver.safety_rating < sr {
-            VariantAccess::LockedSafety(sr)
-        } else {
-            VariantAccess::Locked
-        };
-        GarageVariant { entry, access }
+        GarageVariant {
+            entry,
+            access: self.entry_access(driver, entry, venue_sr, is_loaner),
+        }
     }
 
     fn format_garage_variant(
@@ -379,11 +436,11 @@ impl Zinc {
             format!(" ^8| ^7Tyres: ^3{}", tyres.names().join(", "))
         };
         let access = match variant.access {
-            VariantAccess::Available => "^2Available".into(),
-            VariantAccess::Loaner => "^3Loaner".into(),
-            VariantAccess::LockedPoints(points) => format!("^1Locked ({points} pts)"),
-            VariantAccess::LockedSafety(sr) => format!("^1Req SR {}", format_rating(sr)),
-            VariantAccess::Locked => "^1Locked".into(),
+            EntryAccess::Available => "^2Available".into(),
+            EntryAccess::Loaner => "^3Loaner".into(),
+            EntryAccess::LockedPoints(points) => format!("^1Locked ({points} pts)"),
+            EntryAccess::LockedSafety(sr) => format!("^1Req SR {}", format_rating(sr)),
+            EntryAccess::Locked => "^1Locked".into(),
         };
         let counter = if total > 1 {
             format!(" ^8({}/{total})", index + 1)
@@ -467,7 +524,7 @@ fn selected_vehicle(cx: &Context<'_>, ucid: ConnectionId) -> Option<Vehicle> {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum VariantAccess {
+pub(super) enum EntryAccess {
     Available,
     Loaner,
     LockedPoints(u32),
@@ -475,7 +532,11 @@ enum VariantAccess {
     Locked,
 }
 
-impl VariantAccess {
+impl EntryAccess {
+    pub(super) fn is_allowed(self) -> bool {
+        matches!(self, Self::Available | Self::Loaner)
+    }
+
     fn sort_rank(self) -> u8 {
         match self {
             Self::Available => 0,
@@ -487,7 +548,7 @@ impl VariantAccess {
 
 struct GarageVariant<'a> {
     entry: &'a LadderEntry,
-    access: VariantAccess,
+    access: EntryAccess,
 }
 
 /// Track when a connection enters or leaves the garage / car-select screens.
@@ -540,7 +601,9 @@ pub(super) fn join_request(zinc: &mut Zinc, npl: &Npl, cx: &Context<'_>) -> Effe
         return refuse("^3Setting up, please wait...".into());
     }
 
-    if let Some(combo) = active_combo(cx).filter(|combo| !combo.vehicles.is_empty())
+    let combo_meta = active_combo_meta(cx);
+    if combo_meta.is_none_or(|meta| meta.entries.is_empty())
+        && let Some(combo) = active_combo(cx).filter(|combo| !combo.vehicles.is_empty())
         && !combo
             .vehicles
             .iter()
@@ -557,8 +620,6 @@ pub(super) fn join_request(zinc: &mut Zinc, npl: &Npl, cx: &Context<'_>) -> Effe
             cars.join(" ")
         ));
     }
-
-    let combo_meta = active_combo_meta(cx);
     let setup = PendingJoin {
         vehicle: npl.cname,
         handicap,

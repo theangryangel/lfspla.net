@@ -37,8 +37,7 @@ impl Zinc {
                     format_actual_tyres(tyres)
                 ));
             }
-        }
-        if let Some(driver) = driver {
+        } else if let Some(driver) = driver {
             let entries: Vec<_> = driver
                 .unlocked_entries(&self.ladder)
                 .filter(|e| e.vehicle == car && e.satisfied_by(handicap))
