@@ -508,6 +508,7 @@ pub(crate) fn router(zinc: Zinc) -> Router<Zinc, Msg> {
         .on(events::track_changed)
         .on(events::session_started)
         .on(events::session_ended)
+        .on(events::message_out)
         .on(events::race_event)
         .on_msg(message)
         .commands(command)

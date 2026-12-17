@@ -46,6 +46,9 @@ zinc:
 {% if zinc_join_url %}
   join_url: {{ zinc_join_url | tojson }}
 {% endif %}
+{% if zinc_replay_base_url %}
+  replay_base_url: {{ zinc_replay_base_url | tojson }}
+{% endif %}
 {% if zinc_motd %}
   motd:
     title: {{ zinc_motd.title | tojson }}

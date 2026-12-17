@@ -8,14 +8,15 @@ on your workstation. Provisioning installs rsync on the host.
 
 Set these on your workstation. Keep secrets outside Git.
 
-| Variable                        | Value                                                                  |
-| ------------------------------- | ---------------------------------------------------------------------- |
-| `LFSPLANET_HOST`                | SSH host                                                               |
-| `LFSPLANET_SESSION_KEY`         | Saved 128-character hex key; generate once with `openssl rand -hex 64` |
-| `LFSPLANET_OAUTH_CLIENT_ID`     | LFS OAuth client ID                                                    |
-| `LFSPLANET_OAUTH_CLIENT_SECRET` | LFS OAuth secret                                                       |
-| `LFSPLANET_ZINC_INSIM_ADDRESS`  | Optional ZINC InSim address (`host:port`)                              |
-| `LFSPLANET_ZINC_ADMIN_PASSWORD` | Optional ZINC InSim admin password                                     |
+| Variable                         | Value                                                                          |
+| -------------------------------- | ------------------------------------------------------------------------------ |
+| `LFSPLANET_HOST`                 | SSH host                                                                       |
+| `LFSPLANET_SESSION_KEY`          | Saved 128-character hex key; generate once with `openssl rand -hex 64`         |
+| `LFSPLANET_OAUTH_CLIENT_ID`      | LFS OAuth client ID                                                            |
+| `LFSPLANET_OAUTH_CLIENT_SECRET`  | LFS OAuth secret                                                               |
+| `LFSPLANET_ZINC_INSIM_ADDRESS`   | Optional ZINC InSim address (`host:port`)                                      |
+| `LFSPLANET_ZINC_ADMIN_PASSWORD`  | Optional ZINC InSim admin password                                             |
+| `LFSPLANET_ZINC_REPLAY_BASE_URL` | Optional LFS host replay base URL to mirror `.mpr` files into attachment store |
 
 Set the public domain and redirects in `inventory.py`; defaults are in
 `group_data/all.py`. Point DNS at the host and allow ports 80 and 443.

@@ -8,12 +8,13 @@
 
 mod announcer;
 mod motd;
+mod replays;
 mod rotation;
 pub(crate) mod store;
 mod ui;
 pub(crate) mod zinc;
 
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
 
 use anyhow::Context;
 use insim::{
@@ -22,6 +23,7 @@ use insim::{
     insim::{Isi, IsiFlags, VtnAction},
 };
 use insim_extra::kitcar::{Host, director::RaceDirector, services::no_vote::NoVote};
+use object_store::ObjectStore;
 use sea_orm::DatabaseConnection;
 
 use crate::ZincSettings;
@@ -34,7 +36,11 @@ const WRITER_DRAIN_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Load the seeded ladder and combos, connect to LFS, and run ZINC until the
 /// connection closes.
-pub async fn run(settings: &ZincSettings, database: &DatabaseConnection) -> anyhow::Result<()> {
+pub async fn run(
+    settings: &ZincSettings,
+    database: &DatabaseConnection,
+    object_store: Arc<dyn ObjectStore>,
+) -> anyhow::Result<()> {
     let announcer = settings
         .announcer
         .as_ref()
@@ -43,7 +49,12 @@ pub async fn run(settings: &ZincSettings, database: &DatabaseConnection) -> anyh
     let ladder = zinc::licence::Ladder::load(database).await?;
     let rotation = rotation::DbRotation::new(database.clone(), settings.practice_duration());
     rotation.ensure_ready().await?;
-    let (store, writer) = store::Store::spawn(database.clone());
+    let replay_fetcher = settings
+        .replay_base_url
+        .as_deref()
+        .map(|base_url| replays::ReplayFetcher::new(database.clone(), object_store, base_url))
+        .transpose()?;
+    let (store, writer) = store::Store::spawn(database.clone(), replay_fetcher);
 
     let address = settings.insim_address.as_str();
     let stream = tokio::time::timeout(CONNECT_TIMEOUT, tokio::net::TcpStream::connect(address))

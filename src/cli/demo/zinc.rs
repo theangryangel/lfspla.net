@@ -422,6 +422,7 @@ fn race(
         layout: combo.layout.clone(),
         length: RaceLength::Laps(combo.laps),
         safety_mode,
+        replay_key: None,
         started_at,
         ended_at,
         entries,

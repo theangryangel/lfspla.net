@@ -34,9 +34,17 @@ use crate::{
     safety::{CONTACT_MERGE_WINDOW, DISQUALIFIED, SafetyMode, incident_label, incident_points},
     services::{
         record::{DriverName, EntryRecord, IncidentRecord, RaceRecord},
-        server::rotation::ZincComboMeta,
+        server::{replays::SavedReplay, rotation::ZincComboMeta},
     },
 };
+
+/// The finished race record, optional pre-captured replay, and awards to deliver.
+pub(crate) struct FinishedRace {
+    pub(crate) record: RaceRecord,
+    pub(crate) replay: Option<SavedReplay>,
+    pub(crate) point_awards: Vec<PointsAward>,
+    pub(crate) safety_awards: Vec<SafetyAward>,
+}
 
 /// Live feedback returned when an incident adds `x`-points to a driver's race total.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -94,6 +102,8 @@ pub(crate) struct Race {
     /// One vote per account; only aggregate counts are persisted.
     votes: HashMap<String, bool>,
     vote_deadlines: HashMap<String, Instant>,
+    /// Replay saved by LFS before `session_ended` fired, if observed.
+    replay: Option<SavedReplay>,
 }
 
 /// An incident's details, for [`Race::incident`].
@@ -144,7 +154,19 @@ impl Race {
             incident_x: HashMap::new(),
             votes: HashMap::new(),
             vote_deadlines: HashMap::new(),
+            replay: None,
         })
+    }
+
+    /// Attach a replay observed while this race is still active if it matches
+    /// the track and none has been recorded yet.
+    pub(crate) fn try_attach_replay(&mut self, replay: &SavedReplay) -> bool {
+        if self.replay.is_none() && replay.track == self.track {
+            self.replay = Some(replay.clone());
+            true
+        } else {
+            false
+        }
     }
 
     #[cfg(test)]
@@ -538,10 +560,7 @@ impl Race {
     /// The race as it ended, read from `world` while it still holds the
     /// results. One entry per driver: their best, if they rejoined. `None` if
     /// nobody was classified.
-    pub(crate) fn finish(
-        self,
-        world: &World,
-    ) -> Option<(RaceRecord, Vec<PointsAward>, Vec<SafetyAward>)> {
+    pub(crate) fn finish(self, world: &World) -> Option<FinishedRace> {
         let safety_mode = self.safety_mode();
         let (upvotes, downvotes) = self.vote_counts();
         let mut best: HashMap<String, EntryRecord> = HashMap::new();
@@ -619,8 +638,9 @@ impl Race {
         }
         let point_awards = award_points(&mut entries, &self.awarded, self.xp_rate);
         let safety_awards = score_safety(safety_mode, &mut entries, &self.incidents);
-        Some((
-            RaceRecord {
+        let replay = self.replay;
+        Some(FinishedRace {
+            record: RaceRecord {
                 upvotes,
                 downvotes,
                 combo_id: self.meta.map(|meta| meta.combo_id),
@@ -628,14 +648,16 @@ impl Race {
                 layout: self.layout,
                 length: self.length,
                 safety_mode,
+                replay_key: replay.as_ref().map(|saved| saved.key.clone()),
                 started_at: self.started_at,
                 ended_at: OffsetDateTime::now_utc(),
                 entries,
                 incidents: self.incidents,
             },
+            replay,
             point_awards,
             safety_awards,
-        ))
+        })
     }
 }
 

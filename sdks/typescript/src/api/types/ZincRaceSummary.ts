@@ -14,6 +14,7 @@ export interface ZincRaceSummary {
   ended_at: string;
   id: number;
   length: LfsplanetApi.ZincRaceLength | null;
+  replay: LfsplanetApi.Attachment | null;
   safety_mode: LfsplanetApi.SafetyMode;
   started_at: string;
   upvotes: number;

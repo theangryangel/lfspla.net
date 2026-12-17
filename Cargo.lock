@@ -2678,10 +2678,13 @@ name = "lfsplanet_zinc"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "axum",
  "futures",
  "insim",
  "insim_extra",
  "lfsplanet_core",
+ "object_store",
+ "reqwest 0.13.5",
  "sea-orm",
  "serde",
  "serde-saphyr",

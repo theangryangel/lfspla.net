@@ -43,6 +43,7 @@ pub struct RaceSummary {
     pub race_length_kind: String,
     pub race_length: Option<i32>,
     pub safety_mode: SafetyMode,
+    pub replay_attachment_id: Option<i64>,
     pub started_at: TimeDateTimeWithTimeZone,
     pub ended_at: TimeDateTimeWithTimeZone,
     pub drivers: i64,
@@ -63,7 +64,7 @@ const RACES: &str = "
 SELECT r.id, r.upvotes, r.downvotes, r.combo_id, zt.id AS circuit_id, COALESCE(zt.name, t.name) AS circuit_name,
        zt.author AS circuit_author,
        r.track_id, t.name AS track_name, r.layout, r.race_length_kind,
-       r.race_length, r.safety_mode, r.started_at, r.ended_at,
+       r.race_length, r.safety_mode, r.replay_attachment_id, r.started_at, r.ended_at,
        (SELECT COUNT(*) FROM zinc_round_entry e WHERE e.round_id = r.id) AS drivers,
        w.player_id AS winner_id, w.vehicle_id AS winner_vehicle_id,
        COALESCE(wzv.name, wv.name) AS winner_vehicle_name

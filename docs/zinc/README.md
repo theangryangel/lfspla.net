@@ -15,6 +15,7 @@ zinc:
   restart_after_seconds: 120
   practice_seconds: 30 # before the first race per combo; 0 disables
   join_url: "lfs://join=..." # optional website join link
+  replay_base_url: "https://www.lfs.net/static/replays/457954" # optional; mirrors saved race .mpr files into attachment storage
   announcer: # set null or messages: [] to disable
     interval_seconds: 300
     messages:

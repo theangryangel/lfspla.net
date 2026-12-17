@@ -80,12 +80,14 @@ async fn write_race(
             layout: layout.map(str::to_owned),
             length: RaceLength::Laps(laps),
             safety_mode: SafetyMode::Standard,
+            replay_key: None,
             started_at: OffsetDateTime::now_utc(),
             ended_at: OffsetDateTime::now_utc(),
             entries,
             incidents: Vec::new(),
         })
-        .await
+        .await?;
+    Ok(())
 }
 
 async fn seeded(pool: sqlx::PgPool) -> anyhow::Result<ZincApiState> {

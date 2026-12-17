@@ -118,6 +118,7 @@ files.template(
     zinc_restart_after_seconds=host.data.zinc_restart_after_seconds,
     zinc_practice_seconds=host.data.zinc_practice_seconds,
     zinc_join_url=host.data.get("zinc_join_url"),
+    zinc_replay_base_url=host.data.get("zinc_replay_base_url"),
     zinc_motd=host.data.get("zinc_motd"),
 )
 

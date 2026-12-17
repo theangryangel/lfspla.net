@@ -45,6 +45,7 @@ pub struct RaceRecord {
     pub layout: Option<String>,
     pub length: RaceLength,
     pub safety_mode: SafetyMode,
+    pub replay_key: Option<String>,
     pub started_at: OffsetDateTime,
     pub ended_at: OffsetDateTime,
     pub entries: Vec<EntryRecord>,
@@ -111,7 +112,7 @@ impl Writer {
     /// Write the race, its entries and incidents, all or nothing. Players are
     /// upserted first, outside the transaction, so the ids cached for them
     /// always exist.
-    pub async fn write_race(&mut self, race: RaceRecord) -> anyhow::Result<()> {
+    pub async fn write_race(&mut self, race: RaceRecord) -> anyhow::Result<i64> {
         for entry in &race.entries {
             let _ = self.player(&entry.driver).await?;
         }
@@ -130,22 +131,7 @@ impl Writer {
             .collect();
         let prev_safety = latest_safety_ratings(&transaction, &entry_player_ids).await?;
 
-        let (kind, count) = race.length.to_columns();
-        let round = round::Entity::insert(round::ActiveModel {
-            id: NotSet,
-            upvotes: Set(race.upvotes),
-            downvotes: Set(race.downvotes),
-            combo_id: Set(race.combo_id),
-            track_id: Set(TrackId(race.track)),
-            layout: Set(race.layout),
-            race_length_kind: Set(kind.to_owned()),
-            race_length: Set(Some(count)),
-            safety_mode: Set(race.safety_mode),
-            started_at: Set(race.started_at),
-            ended_at: Set(race.ended_at),
-        })
-        .exec_with_returning(&transaction)
-        .await?;
+        let round = insert_round(&transaction, &race).await?;
 
         let entries: Vec<_> = race
             .entries
@@ -212,7 +198,23 @@ impl Writer {
         }
         transaction.commit().await?;
         tracing::info!(round = round.id, track = %race.track, "race recorded");
-        Ok(())
+        Ok(round.id)
+    }
+
+    /// Persist the observed replay key for an already-recorded round if it does
+    /// not already have one. Returns `true` if a row was updated.
+    pub async fn set_replay_key(&self, round_id: i64, replay_key: &str) -> anyhow::Result<bool> {
+        let result = self
+            .database
+            .execute_raw(Statement::from_sql_and_values(
+                DbBackend::Postgres,
+                "UPDATE zinc_round
+                 SET replay_key = $1
+                 WHERE id = $2 AND replay_key IS NULL",
+                [replay_key.into(), round_id.into()],
+            ))
+            .await?;
+        Ok(result.rows_affected() > 0)
     }
 
     fn cached_player_id(&self, uname: &str) -> i64 {
@@ -230,6 +232,30 @@ impl Writer {
         let _ = self.players.insert(key, player.id);
         Ok(player.id)
     }
+}
+
+async fn insert_round(
+    transaction: &impl ConnectionTrait,
+    race: &RaceRecord,
+) -> Result<round::Model, sea_orm::DbErr> {
+    let (kind, count) = race.length.to_columns();
+    round::Entity::insert(round::ActiveModel {
+        id: NotSet,
+        upvotes: Set(race.upvotes),
+        downvotes: Set(race.downvotes),
+        combo_id: Set(race.combo_id.clone()),
+        track_id: Set(TrackId(race.track)),
+        layout: Set(race.layout.clone()),
+        race_length_kind: Set(kind.to_owned()),
+        race_length: Set(Some(count)),
+        safety_mode: Set(race.safety_mode),
+        replay_key: Set(race.replay_key.clone()),
+        replay_attachment_id: Set(None),
+        started_at: Set(race.started_at),
+        ended_at: Set(race.ended_at),
+    })
+    .exec_with_returning(transaction)
+    .await
 }
 
 /// The in-game name as the website shows it: colours stripped (while escaped
@@ -327,6 +353,7 @@ impl RaceRecord {
             layout: layout.map(str::to_owned),
             length: RaceLength::Laps(3),
             safety_mode: SafetyMode::Standard,
+            replay_key: None,
             started_at: OffsetDateTime::now_utc(),
             ended_at: OffsetDateTime::now_utc(),
             entries,
