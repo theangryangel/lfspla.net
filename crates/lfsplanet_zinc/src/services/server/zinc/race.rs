@@ -25,7 +25,9 @@ use insim_extra::{
 };
 use time::OffsetDateTime;
 
-use super::scoring::{BonusAward, SafetyAward, assign_and_award_classes, score_safety};
+use super::scoring::{
+    BonusAward, PointsAward, SafetyAward, assign_and_award_classes, score_safety,
+};
 use crate::{
     models::{entry::EntryStatus, incident::IncidentKind},
     race_length::RaceLength,
@@ -539,7 +541,7 @@ impl Race {
     pub(crate) fn finish(
         self,
         world: &World,
-    ) -> Option<(RaceRecord, Vec<BonusAward>, Vec<SafetyAward>)> {
+    ) -> Option<(RaceRecord, Vec<PointsAward>, Vec<SafetyAward>)> {
         let safety_mode = self.safety_mode();
         let (upvotes, downvotes) = self.vote_counts();
         let mut best: HashMap<String, EntryRecord> = HashMap::new();
@@ -615,13 +617,7 @@ impl Race {
             tracing::info!(track = %self.track, "race ended without results; not recorded");
             return None;
         }
-        let mut bonuses = assign_and_award_classes(&mut entries, &self.awarded);
-        for entry in &mut entries {
-            entry.points *= u32::from(self.xp_rate);
-        }
-        for award in &mut bonuses {
-            award.bonus *= u32::from(self.xp_rate);
-        }
+        let point_awards = award_points(&mut entries, &self.awarded, self.xp_rate);
         let safety_awards = score_safety(safety_mode, &mut entries, &self.incidents);
         Some((
             RaceRecord {
@@ -637,8 +633,40 @@ impl Race {
                 entries,
                 incidents: self.incidents,
             },
-            bonuses,
+            point_awards,
             safety_awards,
         ))
     }
+}
+
+fn award_points(
+    entries: &mut [EntryRecord],
+    awarded: &HashSet<String>,
+    xp_rate: u8,
+) -> Vec<PointsAward> {
+    let mut bonuses = assign_and_award_classes(entries, awarded);
+    let rate = u32::from(xp_rate);
+    for entry in entries.iter_mut() {
+        entry.points *= rate;
+    }
+    for award in &mut bonuses {
+        award.bonus *= rate;
+    }
+    let mut bonuses_by_driver: HashMap<String, BonusAward> = bonuses
+        .into_iter()
+        .map(|award| (award.uname.to_lowercase(), award))
+        .collect();
+    entries
+        .iter()
+        .filter(|entry| entry.points > 0)
+        .map(|entry| {
+            let key = entry.driver.uname.to_lowercase();
+            PointsAward {
+                uname: entry.driver.uname.clone(),
+                total: entry.points,
+                finish: rate,
+                bonus: bonuses_by_driver.remove(&key),
+            }
+        })
+        .collect()
 }

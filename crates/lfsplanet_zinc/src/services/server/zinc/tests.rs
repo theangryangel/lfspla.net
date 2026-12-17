@@ -101,11 +101,15 @@ impl Harness {
     }
 
     fn end_to_practice(&mut self, track: &str) {
-        let _ = self.feed(Rst {
+        let _ = self.end_to_practice_effects(track);
+    }
+
+    fn end_to_practice_effects(&mut self, track: &str) -> Effects<Msg> {
+        self.feed(Rst {
             track: track.parse().unwrap(),
             racelaps: RaceLaps::Practice,
             ..Default::default()
-        });
+        })
     }
 
     fn driver(&self) -> Driver {
@@ -285,6 +289,7 @@ fn clean_results_award_points_and_unlock_rungs() {
     );
 
     h.start_race("BL1", None);
+    h.spawn_bob(Vehicle::Uf1);
     for invalid in [
         Res {
             confirm: RaceConfirmFlags::MENTIONED,
@@ -306,13 +311,21 @@ fn clean_results_award_points_and_unlock_rungs() {
     }
     assert_eq!(h.driver().points, 0);
 
-    // Duplicate Res in the same race awards only once.
-    let first = h.update(Input::Packet(res(RaceConfirmFlags::empty()).into()), None);
-    assert!(
-        h.update(Input::Packet(res(RaceConfirmFlags::empty()).into()), None)
-            .is_empty()
-    );
+    // Duplicate Res in the same race awards only once, when the race ends.
+    let _ = h.feed(Fin {
+        plid: BOB_PLID,
+        ..Default::default()
+    });
+    assert!(h.feed(res(RaceConfirmFlags::empty())).is_empty());
+    assert!(h.feed(res(RaceConfirmFlags::empty())).is_empty());
+    assert_eq!(h.driver().points, 0);
+    let first = h.end_to_practice_effects("BL1");
     assert_eq!(h.driver().points, 1);
+    assert!(
+        chat(&first)
+            .iter()
+            .any(|msg| msg == "^2+1 point^7 - you have ^21")
+    );
     assert!(first.packets_sent().any(|p| matches!(
         p,
         Packet::Mtc(mtc)
@@ -324,7 +337,13 @@ fn clean_results_award_points_and_unlock_rungs() {
     // Climb the rest of the ladder, then verify points past the top don't broadcast an unlock.
     for _ in 0..4 {
         h.start_race("BL1", None);
-        let _ = h.update(Input::Packet(res(RaceConfirmFlags::empty()).into()), None);
+        h.spawn_bob(Vehicle::Uf1);
+        let _ = h.feed(Fin {
+            plid: BOB_PLID,
+            ..Default::default()
+        });
+        let _ = h.feed(res(RaceConfirmFlags::empty()));
+        h.end_to_practice("BL1");
     }
     assert!(
         h.driver()
@@ -332,7 +351,13 @@ fn clean_results_award_points_and_unlock_rungs() {
     );
 
     h.start_race("BL1", None);
-    let top = h.update(Input::Packet(res(RaceConfirmFlags::empty()).into()), None);
+    h.spawn_bob(Vehicle::Uf1);
+    let _ = h.feed(Fin {
+        plid: BOB_PLID,
+        ..Default::default()
+    });
+    let _ = h.feed(res(RaceConfirmFlags::empty()));
+    let top = h.end_to_practice_effects("BL1");
     assert_eq!(h.driver().points, 6);
     assert!(chat(&top).iter().all(|c| !c.contains("Licence up")));
 }
@@ -932,17 +957,25 @@ fn lower_left_prompts_only_render_when_needed() {
     );
     assert_eq!(deadline, Some(h.now + Duration::from_secs(20)));
 
+    let long_restart = RaceDirectorStatus {
+        restart_at: Some(h.now + Duration::from_secs(137)),
+        ..director
+    };
+    let (packets, _) = draw(&h, 17, long_restart);
+    assert!(packets.iter().any(|p| matches!(p, Packet::Btn(b)
+        if b.text == "Restart in up to 120s" && b.t == 139 && b.l == 41)));
+
     let restart = RaceDirectorStatus {
         restart_at: Some(h.now + Duration::from_secs(26)),
         ..director
     };
     let (packets, deadline) = draw(&h, 17, restart);
     assert!(packets.iter().any(|p| matches!(p, Packet::Btn(b)
-        if b.text == "Restart in 9s" && b.t == 139 && b.l == 41)));
+        if b.text == "^1Restart in up to 9s!" && b.t == 139 && b.l == 41)));
     assert_eq!(deadline, Some(h.now + Duration::from_secs(18)));
     let (packets, _) = draw(&h, 21, restart);
     assert!(packets.iter().any(|p| matches!(p, Packet::Btn(b)
-        if b.text == "Restart in 5s")));
+        if b.text == "^1Restart in up to 5s!")));
 
     let _ = h.feed(Pit {
         plid: BOB_PLID,
@@ -981,7 +1014,7 @@ fn lower_left_prompts_only_render_when_needed() {
             _ => None,
         })
         .collect();
-    assert!(texts.contains(&"^3Track changes in 3s"));
+    assert!(texts.contains(&"^1Track changes in up to 3s!"));
     assert!(texts.contains(&"^3Next: South City Classic"));
     assert_eq!(deadline, Some(h.now + Duration::from_secs(24)));
 
@@ -1514,7 +1547,26 @@ fn xp_rate_command_and_podium_scaling() {
             ..Default::default()
         });
     }
-    h.end_to_practice("BL1");
+    let finished = h.end_to_practice_effects("BL1");
+    let finished_chat = chat(&finished);
+    assert!(
+        finished_chat
+            .iter()
+            .any(|msg| msg == "^2+8 points^7 (+2 finish, +6 P1) - you have ^28"),
+        "{finished_chat:?}"
+    );
+    assert!(
+        finished_chat
+            .iter()
+            .any(|msg| msg == "^2+6 points^7 (+2 finish, +4 P2) - you have ^26"),
+        "{finished_chat:?}"
+    );
+    assert!(
+        finished_chat
+            .iter()
+            .any(|msg| msg == "^2+4 points^7 (+2 finish, +2 P3) - you have ^24"),
+        "{finished_chat:?}"
+    );
 
     let mut record = h.records.try_recv().expect("race recorded");
     record.entries.sort_by_key(|e| e.finish_position);
@@ -1524,6 +1576,179 @@ fn xp_rate_command_and_podium_scaling() {
     );
     assert_eq!(h.driver().points, 8);
     assert_eq!(h.zinc.state().driver(ConnectionId(3)).points, 6);
+}
+
+#[test]
+fn combo_entry_access_rejects_unconfigured_ladder_variants() {
+    let uf1 = LadderEntry {
+        class: Some("Entry".into()),
+        ..LadderEntry::unrestricted(Vehicle::Uf1)
+    };
+    let fxo3 = LadderEntry {
+        class: Some("TB3".into()),
+        handicap: Handicap::new(0, 31),
+        ..LadderEntry::unrestricted(Vehicle::Fxo)
+    };
+    let ronys_fxo = LadderEntry {
+        class: Some("Ronys".into()),
+        handicap: Handicap::new(0, 5),
+        ..LadderEntry::unrestricted(Vehicle::Fxo)
+    };
+    let fxo = LadderEntry {
+        class: Some("TBO".into()),
+        ..LadderEntry::unrestricted(Vehicle::Fxo)
+    };
+    let ladder = Ladder::from_entries([
+        (0, uf1.clone()),
+        (50, fxo3),
+        (100, ronys_fxo.clone()),
+        (120, fxo.clone()),
+    ]);
+    let mut h = Harness::new(ladder);
+    let _ = h.feed(Sta {
+        track: "BL1".parse().unwrap(),
+        ..Default::default()
+    });
+    let _ = h.feed(Ncn {
+        ucid: BOB_UCID,
+        uname: "bob".into(),
+        pname: "Bob".into(),
+        ..Default::default()
+    });
+    // Driver owns uf1 and fxo3 (60 pts), but NOT ronys-fxo (100) or fxo (120).
+    h.zinc.state_mut().set_connected(BOB_UCID, 60);
+
+    let combo = Combo::untimed("BL1".parse().unwrap())
+        .vehicles([Vehicle::Uf1, Vehicle::Fxo])
+        .with_extension(ZincComboMeta {
+            combo_id: "scawens-rt".into(),
+            author: None,
+            safety_mode: SafetyMode::Standard,
+            min_safety_rating: None,
+            entries: vec![
+                ZincComboEntry {
+                    zinc_vehicle_id: "uf1".into(),
+                    entry: uf1,
+                },
+                ZincComboEntry {
+                    zinc_vehicle_id: "ronys-fxo".into(),
+                    entry: ronys_fxo,
+                },
+                ZincComboEntry {
+                    zinc_vehicle_id: "fxo".into(),
+                    entry: fxo,
+                },
+            ],
+        });
+
+    let _ = h.feed(insim::insim::Cim {
+        ucid: BOB_UCID,
+        mode: insim::insim::CimMode::Garage(insim::insim::CimSubModeGarage::Info),
+        ..Default::default()
+    });
+    let _ = h.feed(Slc {
+        ucid: BOB_UCID,
+        cname: Vehicle::Fxo,
+        ..Default::default()
+    });
+    let bar = h
+        .zinc
+        .state()
+        .garage_bar(BOB_UCID, &make_cx(&h.world, h.now, Some(&combo)))
+        .expect("garage bar");
+    assert!(bar.text.contains("Locked"), "{}", bar.text);
+    assert!(!bar.text.contains("31%"), "{}", bar.text);
+
+    // Joining with unrestricted FXO must NOT suggest fxo3's 31% intake.
+    let unrestricted_join = h.join_req(BOB_UCID.0, Vehicle::Fxo, Some(&combo));
+    assert!(matches!(
+        answer(&unrestricted_join),
+        Some(JrrAction::Reject)
+    ));
+    let msg = chat(&unrestricted_join).join("\n");
+    assert!(msg.contains("haven't unlocked"), "{msg}");
+    assert!(!msg.contains("31%"), "{msg}");
+
+    // Trying to sneak fxo3 (31% intake) onto this combo is also rejected.
+    let restricted_join = h.update(
+        Input::Packet(
+            Npl {
+                ucid: BOB_UCID,
+                nump: 0,
+                cname: Vehicle::Fxo,
+                h_tres: 31,
+                ..Default::default()
+            }
+            .into(),
+        ),
+        Some(&combo),
+    );
+    assert!(matches!(answer(&restricted_join), Some(JrrAction::Reject)));
+}
+
+#[test]
+fn combo_entry_access_allows_extra_restriction_for_unlocked_variant() {
+    let uf1b = LadderEntry {
+        class: Some("Beginner".into()),
+        handicap: Handicap::new(0, 20),
+        ..LadderEntry::unrestricted(Vehicle::Uf1)
+    };
+    let uf1 = LadderEntry {
+        class: Some("Entry".into()),
+        ..LadderEntry::unrestricted(Vehicle::Uf1)
+    };
+    let mut h = Harness::new(Ladder::from_entries([(0, uf1b.clone()), (3, uf1.clone())]));
+    let _ = h.feed(Sta {
+        track: "BL1".parse().unwrap(),
+        ..Default::default()
+    });
+    let _ = h.feed(Ncn {
+        ucid: BOB_UCID,
+        uname: "bob".into(),
+        pname: "Bob".into(),
+        ..Default::default()
+    });
+
+    let mixed = Combo::untimed("BL1".parse().unwrap())
+        .vehicles([Vehicle::Uf1])
+        .with_extension(ZincComboMeta {
+            combo_id: "kyoto-mini-oval".into(),
+            author: None,
+            safety_mode: SafetyMode::Standard,
+            min_safety_rating: None,
+            entries: vec![
+                ZincComboEntry {
+                    zinc_vehicle_id: "uf1b".into(),
+                    entry: uf1b,
+                },
+                ZincComboEntry {
+                    zinc_vehicle_id: "uf1".into(),
+                    entry: uf1,
+                },
+            ],
+        });
+    let extra_restricted = h.update(
+        Input::Packet(
+            Npl {
+                ucid: BOB_UCID,
+                nump: 0,
+                cname: Vehicle::Uf1,
+                h_tres: 25,
+                ..Default::default()
+            }
+            .into(),
+        ),
+        Some(&mixed),
+    );
+    assert!(matches!(answer(&extra_restricted), Some(JrrAction::Spawn)));
+
+    let unrestricted_uf1 = h.join_req(BOB_UCID.0, Vehicle::Uf1, Some(&mixed));
+    assert!(matches!(answer(&unrestricted_uf1), Some(JrrAction::Reject)));
+    assert!(
+        chat(&unrestricted_uf1)
+            .iter()
+            .any(|line| line.contains("at least 20% intake"))
+    );
 }
 
 #[test]
@@ -1971,7 +2196,7 @@ fn round_votes_require_a_finish_and_close_the_row_on_first_vote() {
     assert!(stacked.iter().any(|p| matches!(p, Packet::Btn(b)
         if b.text == "Enjoyed this round?" && b.t == 134 && b.l == 41)));
     assert!(stacked.iter().any(|p| matches!(p, Packet::Btn(b)
-        if b.text == "Restart in 10s" && b.t == 139 && b.l == 41)));
+        if b.text == "^1Restart in 10s!" && b.t == 139 && b.l == 41)));
 
     for msg in screen.handle(
         &Btc {
@@ -2243,7 +2468,12 @@ fn practice_countdown_ticks_until_the_first_race() {
         let packets = screen.render(&mut pool, now, |ui| {
             Service::view(&h.zinc, BOB_UCID, ui, &cx)
         });
-        let expected = format!("Practice - race starts in {}s", 30 - elapsed);
+        let remaining = 30 - elapsed;
+        let expected = if remaining <= 15 {
+            format!("^1Practice - race starts in {remaining}s!")
+        } else {
+            format!("Practice - race starts in {remaining}s")
+        };
         assert!(packets.iter().any(|p| matches!(p, Packet::Btn(b)
             if b.text == expected && (b.l, b.t, b.w, b.h) == (41, 139, 48, 5))));
         assert_eq!(screen.redraw_at(), Some(now + Duration::from_secs(1)));
@@ -2762,4 +2992,158 @@ fn garage_topbar_shows_always_on_variants_and_navigates() {
             .values()
             .all(|btn| !btn.inst.contains(BtnInst::ALWAYSON))
     );
+}
+
+#[test]
+#[allow(
+    clippy::too_many_lines,
+    reason = "exercise warmup, grace, settle and rotation countdowns in one garage view"
+)]
+fn garage_topbar_shows_always_on_countdown_next_to_vehicle_bar() {
+    use insim::{
+        Packet,
+        insim::{Btn, BtnInst, Cim, CimMode, CimSubModeGarage, Fin, Slc},
+    };
+    use insim_extra::ui::{Screen, id_pool::ClickIdPool};
+
+    use crate::services::server::ui::topbar::{GARAGE_COUNTDOWN_WIDTH, GARAGE_WIDTH};
+
+    let mut h = Harness::with_bob("BL1");
+    let track = "BL1".parse().unwrap();
+    let combo = Combo::untimed(track)
+        .name("Blackwood GP")
+        .with_extension(combo_meta(
+            "bl1-gp",
+            vec![combo_entry(
+                "xfg",
+                LadderEntry::unrestricted(Vehicle::Xfg),
+                None,
+            )],
+        ));
+    let _ = h.feed_with(
+        Cim {
+            ucid: BOB_UCID,
+            mode: CimMode::Garage(CimSubModeGarage::Info),
+            ..Default::default()
+        },
+        Some(&combo),
+    );
+    let _ = h.feed_with(
+        Slc {
+            ucid: BOB_UCID,
+            cname: Vehicle::Xfg,
+            ..Default::default()
+        },
+        Some(&combo),
+    );
+
+    let mut screen = Screen::new(BOB_UCID);
+    let mut pool = ClickIdPool::new();
+    let mut buttons: HashMap<insim::identifiers::ClickId, Btn> = HashMap::new();
+    let render = |h: &Harness,
+                  now: Instant,
+                  director: RaceDirectorStatus<'_>,
+                  screen: &mut Screen<Msg>,
+                  pool: &mut ClickIdPool,
+                  buttons: &mut HashMap<insim::identifiers::ClickId, Btn>| {
+        let cx = Context::new(&h.world, now).with_director(director);
+        let packets = screen.render(pool, now, |ui| Service::view(&h.zinc, BOB_UCID, ui, &cx));
+        for packet in packets {
+            match packet {
+                Packet::Btn(btn) => {
+                    let _ = buttons.insert(btn.clickid, btn);
+                }
+                Packet::Bfn(bfn) => {
+                    let _ = buttons.remove(&bfn.clickid);
+                }
+                _ => {}
+            }
+        }
+    };
+    let find_countdown = |buttons: &HashMap<insim::identifiers::ClickId, Btn>| {
+        buttons
+            .values()
+            .find(|btn| btn.t == 0 && u16::from(btn.w) == GARAGE_COUNTDOWN_WIDTH)
+            .cloned()
+    };
+    let find_vehicle_bar = |buttons: &HashMap<insim::identifiers::ClickId, Btn>| {
+        buttons
+            .values()
+            .find(|btn| btn.t == 0 && u16::from(btn.w) == GARAGE_WIDTH)
+            .cloned()
+    };
+
+    // Warmup > 15s: non-urgent ALWAYSON badge next to the vehicle bar.
+    let _ = h.feed(Rst {
+        track,
+        racelaps: RaceLaps::Practice,
+        ..Default::default()
+    });
+    let ends_at = h.now + Duration::from_secs(40);
+    let warmup = RaceDirectorStatus {
+        ready: true,
+        combo: Some(&combo),
+        warmup_ends_at: Some(ends_at),
+        races: Some((0, 3)),
+        ..Default::default()
+    };
+    render(&h, h.now, warmup, &mut screen, &mut pool, &mut buttons);
+    let badge = find_countdown(&buttons).expect("garage warmup badge");
+    let vehicle_bar = find_vehicle_bar(&buttons).expect("garage vehicle bar");
+    assert!(badge.inst.contains(BtnInst::ALWAYSON));
+    assert_eq!(badge.l + badge.w + 1, vehicle_bar.l);
+    assert_eq!(badge.text, "^3Race starts in 40s");
+
+    // Warmup <= 15s: switches to urgent red.
+    render(
+        &h,
+        h.now + Duration::from_secs(30),
+        warmup,
+        &mut screen,
+        &mut pool,
+        &mut buttons,
+    );
+    assert_eq!(
+        find_countdown(&buttons).unwrap().text,
+        "^1Race starts in 10s!"
+    );
+
+    // Post-race grace while someone is still racing: "up to Xs".
+    let _ = h.feed(Rst {
+        track,
+        racelaps: RaceLaps::Laps(3),
+        ..Default::default()
+    });
+    h.spawn_bob(Vehicle::Xfg);
+    let grace = RaceDirectorStatus {
+        ready: true,
+        combo: Some(&combo),
+        restart_at: Some(h.now + Duration::from_secs(120)),
+        races: Some((0, 3)),
+        ..Default::default()
+    };
+    render(&h, h.now, grace, &mut screen, &mut pool, &mut buttons);
+    let badge = find_countdown(&buttons).expect("garage grace badge");
+    assert!(badge.inst.contains(BtnInst::ALWAYSON));
+    assert_eq!(badge.text, "^3Restart in up to 120s");
+
+    // Once everyone finishes and timer drops to 10s: urgent red without "up to".
+    let _ = h.feed(Fin {
+        plid: BOB_PLID,
+        ..Default::default()
+    });
+    let settled = RaceDirectorStatus {
+        restart_at: Some(h.now + Duration::from_secs(10)),
+        ..grace
+    };
+    render(&h, h.now, settled, &mut screen, &mut pool, &mut buttons);
+    assert_eq!(find_countdown(&buttons).unwrap().text, "^1Restart in 10s!");
+
+    // On the last race, wording reflects track change.
+    let last_race = RaceDirectorStatus {
+        races: Some((2, 3)),
+        ..settled
+    };
+    render(&h, h.now, last_race, &mut screen, &mut pool, &mut buttons);
+    assert_eq!(find_countdown(&buttons).unwrap().text, "^1Track in 10s!");
 }

@@ -64,7 +64,7 @@ impl ZincComboMeta {
     ///
     /// With an observed setup, `handicap` must satisfy the variant even when
     /// it is the only variant of this vehicle. Match the exact variant or the
-    /// least-restricted variant the driver's handicap satisfies.
+    /// most-restricted variant the driver's handicap satisfies.
     pub(crate) fn resolve_entry(
         &self,
         vehicle: Vehicle,
@@ -80,11 +80,11 @@ impl ZincComboMeta {
         if let Some(exact) = all().find(|e| e.entry.handicap == actual) {
             return Some(exact);
         }
-        // Pick the least-restricted entry that the driver's actual handicap
-        // satisfies (highest power / lowest ballast within what they ran).
+        // Pick the most-restricted entry that the driver's actual handicap
+        // satisfies (tightest fit to what they actually ran).
         all()
             .filter(|e| e.entry.satisfied_by(actual))
-            .min_by_key(|e| (e.entry.handicap.intake_restriction, e.entry.handicap.mass))
+            .max_by_key(|e| (e.entry.handicap.intake_restriction, e.entry.handicap.mass))
     }
 }
 
@@ -493,6 +493,17 @@ mod tests {
         );
         assert_eq!(
             meta.resolve_entry(Vehicle::Fxo, Some(Handicap::default()))
+                .map(|e| (e.zinc_vehicle_id.as_str(), e.class())),
+            Some(("fxo", Some("Class A")))
+        );
+        // Stricter-than-configured handicap resolves to the tightest matching variant.
+        assert_eq!(
+            meta.resolve_entry(Vehicle::Fxo, Some(Handicap::new(0, 30)))
+                .map(|e| (e.zinc_vehicle_id.as_str(), e.class())),
+            Some(("fxo3", Some("Class B")))
+        );
+        assert_eq!(
+            meta.resolve_entry(Vehicle::Fxo, Some(Handicap::new(0, 10)))
                 .map(|e| (e.zinc_vehicle_id.as_str(), e.class())),
             Some(("fxo", Some("Class A")))
         );

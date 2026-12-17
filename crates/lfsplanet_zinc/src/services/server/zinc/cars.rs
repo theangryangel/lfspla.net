@@ -7,7 +7,7 @@ use insim_extra::kitcar::Context;
 
 use super::{
     OpenDialog, Zinc, active_combo, active_combo_meta,
-    join::is_loaner_id,
+    join::{EntryAccess, is_loaner_id},
     licence::{Driver, LadderEntry, OTHER_VEHICLES_CLASS, format_handicap},
 };
 use crate::{
@@ -159,12 +159,11 @@ impl Zinc {
         let loaners = meta.map_or_else(Vec::new, |meta| self.loaner_entries(driver, meta));
         let mut classes = BTreeMap::<_, Vec<_>>::new();
         for &(entry, id) in &entries {
-            let sr = self.entry_min_safety_rating(entry, venue_sr);
             let is_loaner = id.is_some_and(|id| is_loaner_id(&loaners, id));
             classes
                 .entry(class_name(entry))
                 .or_default()
-                .push(self.car_row(driver, entry, sr, is_loaner));
+                .push(self.car_row(driver, entry, venue_sr, is_loaner));
         }
         let (content, page, pages) = navigation.content(classes, || {
             self.other_drivers_by_class(ucid, cx, meta, &entries)
@@ -197,10 +196,6 @@ impl Zinc {
         entries: &[(&'a LadderEntry, Option<&str>)],
     ) -> HashMap<&'a str, usize> {
         let venue_sr = meta.and_then(|meta| meta.min_safety_rating);
-        let entries: Vec<_> = entries
-            .iter()
-            .map(|&(entry, id)| (entry, id, self.entry_min_safety_rating(entry, venue_sr)))
-            .collect();
         let mut counts = HashMap::new();
         let mut eligible_classes = HashSet::new();
         for conn in cx
@@ -212,11 +207,13 @@ impl Zinc {
                 continue;
             };
             let loaners = meta.map_or_else(Vec::new, |meta| self.loaner_entries(driver, meta));
-            for &(entry, id, sr) in &entries {
+            for &(entry, id) in entries {
                 let class = class_name(entry);
+                let is_loaner = id.is_some_and(|id| is_loaner_id(&loaners, id));
                 if !eligible_classes.contains(class)
-                    && (self.car_unlocked(driver, entry, sr)
-                        || id.is_some_and(|id| is_loaner_id(&loaners, id)))
+                    && self
+                        .entry_access(driver, entry, venue_sr, is_loaner)
+                        .is_allowed()
                 {
                     let _ = eligible_classes.insert(class);
                 }
@@ -228,14 +225,17 @@ impl Zinc {
         counts
     }
 
-    pub(super) fn car_unlocked(&self, driver: Driver, entry: &LadderEntry, sr: i16) -> bool {
-        driver.safety_rating >= sr && driver.can_drive(&self.ladder, entry.vehicle, entry.handicap)
-    }
-
-    fn car_row(&self, driver: Driver, entry: &LadderEntry, sr: i16, is_loaner: bool) -> CarRow {
+    fn car_row(
+        &self,
+        driver: Driver,
+        entry: &LadderEntry,
+        venue_sr: Option<i16>,
+        is_loaner: bool,
+    ) -> CarRow {
+        let sr = self.entry_min_safety_rating(entry, venue_sr);
         let points = self.entry_min_points(entry);
-        let unlocked = self.car_unlocked(driver, entry, sr);
-        let available = unlocked || is_loaner;
+        let access = self.entry_access(driver, entry, venue_sr, is_loaner);
+        let available = access.is_allowed();
         let mut requirements = Vec::new();
         if let Some(points) = points {
             let remaining = points.saturating_sub(driver.points);
@@ -248,12 +248,12 @@ impl Zinc {
         if sr > 0 {
             requirements.push(format!("SR {}", format_rating(sr)));
         }
-        let status = if unlocked {
-            "Available"
-        } else if is_loaner {
-            "Loaner"
-        } else {
-            "Locked"
+        let status = match access {
+            EntryAccess::Available => "Available",
+            EntryAccess::Loaner => "Loaner",
+            EntryAccess::LockedPoints(_) | EntryAccess::LockedSafety(_) | EntryAccess::Locked => {
+                "Locked"
+            }
         };
         let name = vehicle_label(entry.vehicle, entry.name.as_deref());
         let tyres = self.ladder.effective_tyres(entry);

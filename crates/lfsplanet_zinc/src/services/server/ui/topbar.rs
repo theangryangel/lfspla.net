@@ -21,21 +21,18 @@ use super::super::zinc::{
     GarageStep, Msg, Zinc,
     licence::{Driver, Ladder},
 };
-use super::{BUTTON_HEIGHT, dialog::text_capacity};
+use super::{BUTTON_HEIGHT, dialog::text_capacity, prompts};
 use crate::{models::vehicle::vehicle_label, safety::format_rating};
 
 /// Space reserved on the far top-right for LFS's native lap/position counter.
 pub(crate) const RIGHT_INSET: u16 = 25;
 pub(crate) const WIDTH: u16 = 38;
-pub(crate) const LEFT_INSET: u16 = 200 - RIGHT_INSET - WIDTH;
 /// Right margin when no native lap/position counter is shown (lobby & garage).
 pub(crate) const GARAGE_RIGHT_INSET: u16 = 2;
 pub(crate) const LOBBY_CARS_WIDTH: u16 = 30;
 pub(crate) const LOBBY_GAP: u16 = 1;
-pub(crate) const LOBBY_WIDTH: u16 = LOBBY_CARS_WIDTH + LOBBY_GAP + WIDTH;
-pub(crate) const LOBBY_LEFT_INSET: u16 = 200 - GARAGE_RIGHT_INSET - LOBBY_WIDTH;
 pub(crate) const GARAGE_WIDTH: u16 = 90;
-pub(crate) const GARAGE_LEFT_INSET: u16 = 200 - GARAGE_RIGHT_INSET - GARAGE_WIDTH;
+pub(crate) const GARAGE_COUNTDOWN_WIDTH: u16 = 34;
 const NAV_BUTTON_WIDTH: u16 = 6;
 /// Seconds between rotating slides.
 pub(crate) const ROTATE_SECS: u64 = 10;
@@ -54,16 +51,17 @@ pub(crate) fn render(
     ui: &mut Ui<'_, Msg>,
 ) -> Node<Msg> {
     if let Some(bar) = zinc.garage_bar(ucid, cx) {
-        return garage_button(ucid, bar);
+        let countdown = prompts::garage_countdown(cx, ui);
+        return garage_bar_view(ucid, bar, countdown);
     }
     let in_lobby = cx.world().session().is_none();
+    let right = if in_lobby {
+        GARAGE_RIGHT_INSET
+    } else {
+        RIGHT_INSET
+    };
     if zinc.ui_preview(ucid) {
-        let left = if in_lobby {
-            200 - GARAGE_RIGHT_INSET - WIDTH
-        } else {
-            LEFT_INSET
-        };
-        return button("^7Race 1/3 ^8| ^21234 pts ^8| ^7SR 2.50".to_owned(), left);
+        return button("^7Race 1/3 ^8| ^21234 pts ^8| ^7SR 2.50".to_owned(), right);
     }
 
     let driver = zinc.driver(ucid);
@@ -78,20 +76,18 @@ pub(crate) fn render(
     let text = pick_slide(&primary, &secondary, zinc, cx, ui);
     if in_lobby && cx.director().is_some_and(|d| d.ready) {
         lobby_bar(ucid, text)
-    } else if in_lobby {
-        button(text, 200 - GARAGE_RIGHT_INSET - WIDTH)
     } else {
-        button(text, LEFT_INSET)
+        button(text, right)
     }
 }
 
-fn button(text: String, left: u16) -> Node<Msg> {
+fn button(text: String, right: u16) -> Node<Msg> {
     let style = BtnStyle::default().light().white();
     // Passive text leaves mouse steering unobstructed.
     ui::text(text, style)
         .position_fixed()
         .top(0)
-        .left(left)
+        .right(right)
         .w(WIDTH)
         .h(BUTTON_HEIGHT)
 }
@@ -113,9 +109,30 @@ fn lobby_bar(ucid: ConnectionId, status: String) -> Node<Msg> {
     .gap(LOBBY_GAP)
     .position_fixed()
     .top(0)
-    .left(LOBBY_LEFT_INSET)
-    .w(LOBBY_WIDTH)
+    .right(GARAGE_RIGHT_INSET)
     .h(BUTTON_HEIGHT)
+}
+
+fn garage_bar_view(ucid: ConnectionId, bar: GarageBar, countdown: Option<String>) -> Node<Msg> {
+    let style = BtnStyle::default().light().white();
+    let mut items = Vec::new();
+    if let Some(text) = countdown {
+        items.push(
+            ui::text(text, style)
+                .key("garage-countdown")
+                .w(GARAGE_COUNTDOWN_WIDTH)
+                .h(BUTTON_HEIGHT)
+                .flex_shrink(0),
+        );
+    }
+    items.push(garage_button(ucid, bar));
+    ui::row(items)
+        .always_on()
+        .gap(1)
+        .position_fixed()
+        .top(0)
+        .right(GARAGE_RIGHT_INSET)
+        .h(BUTTON_HEIGHT)
 }
 
 fn garage_button(ucid: ConnectionId, bar: GarageBar) -> Node<Msg> {
@@ -137,22 +154,16 @@ fn garage_button(ucid: ConnectionId, bar: GarageBar) -> Node<Msg> {
                 .h(BUTTON_HEIGHT)
                 .flex_shrink(0),
         ])
-        .always_on()
         .gap(1)
-        .position_fixed()
-        .top(0)
-        .left(GARAGE_LEFT_INSET)
         .w(GARAGE_WIDTH)
         .h(BUTTON_HEIGHT)
+        .flex_shrink(0)
     } else {
         ui::text(bar.text, style)
             .key("garage-text")
-            .always_on()
-            .position_fixed()
-            .top(0)
-            .left(GARAGE_LEFT_INSET)
             .w(GARAGE_WIDTH)
             .h(BUTTON_HEIGHT)
+            .flex_shrink(0)
     }
 }
 

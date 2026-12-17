@@ -87,7 +87,7 @@ impl Zinc {
     }
 
     pub(super) fn finish_race(&mut self, world: &World) -> Effects<Msg> {
-        let Some((record, bonuses, safety_awards)) =
+        let Some((record, point_awards, safety_awards)) =
             self.race.take().and_then(|race| race.finish(world))
         else {
             return Effects::none();
@@ -124,42 +124,49 @@ impl Zinc {
                 );
             }
         }
-        for award in bonuses {
+        for award in point_awards {
             let Some((ucid, uname, pname)) = connection_by_uname(world, &award.uname) else {
                 tracing::info!(
                     uname = %award.uname,
-                    bonus = award.bonus,
-                    "class bonus awarded to departed driver"
+                    points = award.total,
+                    "points awarded to departed driver"
                 );
                 continue;
             };
-            let bonus_effects = self.grant_points(ucid, uname, pname, award.bonus, |points| {
+            let point_effects = self.grant_points(ucid, uname, pname, award.total, |points| {
                 tracing::info!(
                     uname = %award.uname,
-                    bonus = award.bonus,
-                    position = award.position,
-                    class = ?award.class,
+                    total = award.total,
+                    finish = award.finish,
+                    bonus = award.bonus.as_ref().map(|b| b.bonus),
+                    position = award.bonus.as_ref().map(|b| b.position),
+                    class = ?award.bonus.as_ref().and_then(|b| b.class.as_deref()),
                     points,
-                    "class bonus awarded"
+                    "race points awarded"
                 );
-                match &award.class {
-                    Some(class) => format!(
-                        "^2+{} class bonus^7 (P{} in {class}) - you have ^2{points}",
-                        award.bonus, award.position
-                    ),
-                    None => format!(
-                        "^2+{} podium bonus^7 (P{}) - you have ^2{points}",
-                        award.bonus, award.position
-                    ),
+                let plural = if award.total == 1 { "" } else { "s" };
+                match &award.bonus {
+                    Some(bonus) => match &bonus.class {
+                        Some(class) => format!(
+                            "^2+{} point{plural}^7 (+{} finish, +{} P{} in {class}) - you have ^2{points}",
+                            award.total, award.finish, bonus.bonus, bonus.position
+                        ),
+                        None => format!(
+                            "^2+{} point{plural}^7 (+{} finish, +{} P{}) - you have ^2{points}",
+                            award.total, award.finish, bonus.bonus, bonus.position
+                        ),
+                    },
+                    None => format!("^2+{} point{plural}^7 - you have ^2{points}", award.total),
                 }
             });
-            effects = effects.and(bonus_effects);
+            effects = effects.and(point_effects);
         }
         effects
     }
 }
 
-/// A confirmed, clean result earns finish points at the race's XP rate.
+/// Record a confirmed, clean result; total points (finish + any class/podium
+/// bonus) are granted and reported together when the race finishes.
 pub(super) fn result(zinc: &mut Zinc, res: &Res, cx: &Context<'_>) -> Effects<Msg> {
     // Keep final flags even for disqualified results that earn no points.
     if res.reqi.0 == 0
@@ -200,19 +207,8 @@ pub(super) fn result(zinc: &mut Zinc, res: &Res, cx: &Context<'_>) -> Effects<Ms
         );
         return effects;
     }
-    if !race.award(&res.uname) {
-        return Effects::none();
-    }
-    let award = u32::from(race.xp_rate);
-
-    let Some((ucid, uname, pname)) = connection_by_uname(cx.world(), &res.uname) else {
-        tracing::info!(uname = %res.uname, "point awarded to departed driver");
-        return Effects::none();
-    };
-    zinc.grant_points(ucid, uname, pname, award, |points| {
-        tracing::info!(uname = %res.uname, award, points, "finish points awarded");
-        format!("^2+{award} point(s)^7 - you have ^2{points}")
-    })
+    let _ = race.award(&res.uname);
+    Effects::none()
 }
 
 fn incident_feedback_effects(ucid: ConnectionId, fb: IncidentFeedback) -> Effects<Msg> {
