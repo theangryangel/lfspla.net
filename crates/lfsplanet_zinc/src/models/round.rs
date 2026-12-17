@@ -22,6 +22,10 @@ pub struct Model {
     pub race_length: Option<i32>,
     /// Safety rating policy applied to this race.
     pub safety_mode: SafetyMode,
+    /// LFS replay key logged in `Saved MP replay - <key>`, if observed.
+    pub replay_key: Option<String>,
+    /// Mirrored `.mpr` replay attachment, if fetched and stored.
+    pub replay_attachment_id: Option<i64>,
     pub started_at: TimeDateTimeWithTimeZone,
     pub ended_at: TimeDateTimeWithTimeZone,
 }

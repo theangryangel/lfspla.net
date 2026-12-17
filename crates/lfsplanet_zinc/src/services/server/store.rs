@@ -5,11 +5,14 @@
 //! Finished races are handed to a single background [`Writer`] task in order; a
 //! failed write is logged and skipped so racing never waits on the database.
 
+use insim::core::track::Track;
 use lfsplanet_core::models::player::Model as Player;
 use sea_orm::DatabaseConnection;
+use time::OffsetDateTime;
 use tokio::{sync::mpsc, task::JoinHandle};
 
 use super::{
+    replays::{ReplayFetcher, SavedReplay},
     ui::{
         dialog::paginate,
         rank::{Standing, next_unlock},
@@ -23,22 +26,116 @@ use crate::{
     services::record::{DriverName, RaceRecord, Writer, display_name},
 };
 
+/// Maximum gap between a race ending and LFS logging its saved replay.
+const REPLAY_MATCH_WINDOW: time::Duration = time::Duration::minutes(5);
+
+#[derive(Debug)]
+enum StoreCommand {
+    RecordRace {
+        race: RaceRecord,
+        replay: Option<SavedReplay>,
+    },
+    AttachReplay(SavedReplay),
+}
+
+#[derive(Debug, Clone, Copy)]
+struct LastRound {
+    id: i64,
+    track: Track,
+    ended_at: OffsetDateTime,
+    has_replay: bool,
+}
+
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Store {
     database: Option<DatabaseConnection>,
-    writer: Option<mpsc::UnboundedSender<RaceRecord>>,
+    writer: Option<mpsc::UnboundedSender<StoreCommand>>,
+    #[cfg(test)]
+    recorded_races: Option<mpsc::UnboundedSender<RaceRecord>>,
 }
 
 impl Store {
     /// Connect reads to `database` and spawn the ordered background writer.
     /// The writer task runs until every [`Store`] clone is dropped.
-    pub(crate) fn spawn(database: DatabaseConnection) -> (Self, JoinHandle<()>) {
+    pub(crate) fn spawn(
+        database: DatabaseConnection,
+        replay_fetcher: Option<ReplayFetcher>,
+    ) -> (Self, JoinHandle<()>) {
         let (sender, mut receiver) = mpsc::unbounded_channel();
         let mut writer = Writer::new(database.clone());
         let task = tokio::spawn(async move {
-            while let Some(race) = receiver.recv().await {
-                if let Err(error) = writer.write_race(race).await {
-                    tracing::error!(error = format!("{error:#}"), "failed to record race");
+            let mut last_round: Option<LastRound> = None;
+            while let Some(command) = receiver.recv().await {
+                match command {
+                    StoreCommand::RecordRace { race, replay } => {
+                        let track = race.track;
+                        let ended_at = race.ended_at;
+                        match writer.write_race(race).await {
+                            Ok(round_id) => {
+                                last_round = Some(LastRound {
+                                    id: round_id,
+                                    track,
+                                    ended_at,
+                                    has_replay: replay.is_some(),
+                                });
+                                if let Some(replay) = replay
+                                    && let Some(fetcher) = &replay_fetcher
+                                {
+                                    fetcher.spawn(round_id, replay);
+                                }
+                            }
+                            Err(error) => {
+                                tracing::error!(
+                                    error = format!("{error:#}"),
+                                    "failed to record race"
+                                );
+                            }
+                        }
+                    }
+                    StoreCommand::AttachReplay(replay) => {
+                        let Some(round) = &mut last_round else {
+                            tracing::debug!(
+                                key = %replay.key,
+                                "ignoring saved replay with no preceding recorded race"
+                            );
+                            continue;
+                        };
+                        let within_window =
+                            (replay.observed_at - round.ended_at).abs() <= REPLAY_MATCH_WINDOW;
+                        if round.has_replay || round.track != replay.track || !within_window {
+                            tracing::debug!(
+                                key = %replay.key,
+                                track = %replay.track,
+                                last_round = round.id,
+                                last_track = %round.track,
+                                "ignoring saved replay that does not match last recorded race"
+                            );
+                            continue;
+                        }
+                        match writer.set_replay_key(round.id, &replay.key).await {
+                            Ok(updated) => {
+                                round.has_replay = true;
+                                if updated {
+                                    tracing::info!(
+                                        round = round.id,
+                                        key = %replay.key,
+                                        "attached replay key to recorded race"
+                                    );
+                                    if let Some(fetcher) = &replay_fetcher {
+                                        fetcher.spawn(round.id, replay);
+                                    }
+                                }
+                            }
+                            Err(error) => {
+                                tracing::error!(
+                                    round = round.id,
+                                    key = %replay.key,
+                                    error = format!("{error:#}"),
+                                    "failed to attach replay key"
+                                );
+                            }
+                        }
+                    }
                 }
             }
         });
@@ -46,6 +143,8 @@ impl Store {
             Self {
                 database: Some(database),
                 writer: Some(sender),
+                #[cfg(test)]
+                recorded_races: None,
             },
             task,
         )
@@ -57,6 +156,7 @@ impl Store {
         Self {
             database: Some(database),
             writer: None,
+            recorded_races: None,
         }
     }
 
@@ -67,7 +167,8 @@ impl Store {
         (
             Self {
                 database: None,
-                writer: Some(sender),
+                writer: None,
+                recorded_races: Some(sender),
             },
             receiver,
         )
@@ -84,11 +185,27 @@ impl Store {
     }
 
     /// Queue a finished race for the background writer. Drops it if disabled.
-    pub(crate) fn record_race(&self, race: RaceRecord) {
+    pub(crate) fn record_race(&self, race: RaceRecord, replay: Option<SavedReplay>) {
+        #[cfg(test)]
+        if let Some(sender) = &self.recorded_races {
+            let _ = sender.send(race);
+            return;
+        }
         if let Some(sender) = &self.writer
-            && sender.send(race).is_err()
+            && sender
+                .send(StoreCommand::RecordRace { race, replay })
+                .is_err()
         {
             tracing::error!("the zinc writer has stopped; a race was lost");
+        }
+    }
+
+    /// Queue an observed replay key to attach to the last recorded race.
+    pub(crate) fn attach_replay(&self, replay: SavedReplay) {
+        if let Some(sender) = &self.writer
+            && sender.send(StoreCommand::AttachReplay(replay)).is_err()
+        {
+            tracing::error!("the zinc writer has stopped; a replay key was lost");
         }
     }
 

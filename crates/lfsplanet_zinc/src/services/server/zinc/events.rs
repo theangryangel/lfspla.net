@@ -2,7 +2,7 @@
 
 use insim::{
     identifiers::ConnectionId,
-    insim::{Con, Flg, FlgType, Obh, PenaltyInfo, PlayerType, RaceConfirmFlags, Res},
+    insim::{Con, Flg, FlgType, Mso, Obh, PenaltyInfo, PlayerType, RaceConfirmFlags, Res},
 };
 use insim_extra::{
     kitcar::{
@@ -17,6 +17,8 @@ use insim_extra::{
     },
 };
 
+use time::OffsetDateTime;
+
 use super::{
     Msg, Zinc, active_combo,
     licence::{MTC_MAX_BYTES, fit_chat},
@@ -26,7 +28,7 @@ use crate::{
     models::incident::IncidentKind,
     race_length::RaceLength,
     safety::{DISQUALIFIED, SafetyMode, apply_delta, format_delta, format_rating},
-    services::server::rotation::ZincComboMeta,
+    services::server::{replays::parse_saved_replay, rotation::ZincComboMeta},
 };
 
 fn connection_by_uname<'a>(
@@ -87,15 +89,13 @@ impl Zinc {
     }
 
     pub(super) fn finish_race(&mut self, world: &World) -> Effects<Msg> {
-        let Some((record, point_awards, safety_awards)) =
-            self.race.take().and_then(|race| race.finish(world))
-        else {
+        let Some(finished) = self.race.take().and_then(|race| race.finish(world)) else {
             return Effects::none();
         };
-        self.store.record_race(record);
+        self.store.record_race(finished.record, finished.replay);
 
         let mut effects = Effects::none();
-        for award in safety_awards {
+        for award in finished.safety_awards {
             let Some((ucid, _, _)) = connection_by_uname(world, &award.uname) else {
                 continue;
             };
@@ -124,7 +124,7 @@ impl Zinc {
                 );
             }
         }
-        for award in point_awards {
+        for award in finished.point_awards {
             let Some((ucid, uname, pname)) = connection_by_uname(world, &award.uname) else {
                 tracing::info!(
                     uname = %award.uname,
@@ -375,6 +375,19 @@ pub(super) fn session_started(
 
 pub(super) fn session_ended(zinc: &mut Zinc, _: &SessionEnded, cx: &Context<'_>) -> Effects<Msg> {
     zinc.finish_race(cx.world())
+}
+
+pub(super) fn message_out(zinc: &mut Zinc, mso: &Mso, _: &Context<'_>) -> Effects<Msg> {
+    let Some(saved) = parse_saved_replay(mso, OffsetDateTime::now_utc()) else {
+        return Effects::none();
+    };
+    if let Some(race) = &mut zinc.race
+        && race.try_attach_replay(&saved)
+    {
+        return Effects::none();
+    }
+    zinc.store.attach_replay(saved);
+    Effects::none()
 }
 
 pub(super) fn race_event(zinc: &mut Zinc, event: &RaceEvent, cx: &Context<'_>) -> Effects<Msg> {

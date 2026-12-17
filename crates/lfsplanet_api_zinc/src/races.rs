@@ -23,6 +23,7 @@ use utoipa_axum::{router::OpenApiRouter, routes};
 use super::{ZincApiState, ZincCircuit, ZincRaceLength, ZincVehicle};
 use lfsplanet_api_core::{
     ApiError, ErrorResponse, PaginatedResponse, PaginationQuery, PlayerSummary,
+    attachments::{self, Attachment},
 };
 
 pub(super) fn router() -> OpenApiRouter<ZincApiState> {
@@ -52,6 +53,9 @@ pub(crate) struct ZincRaceSummary {
     #[schema(required)]
     length: Option<ZincRaceLength>,
     safety_mode: SafetyMode,
+    /// Multiplayer replay (`.mpr`) recorded for this race, if available.
+    #[schema(required)]
+    replay: Option<Attachment>,
     #[serde(with = "time::serde::rfc3339")]
     #[schema(value_type = String, format = DateTime)]
     started_at: OffsetDateTime,
@@ -224,18 +228,21 @@ async fn race_summaries(
         return Ok(Vec::new());
     }
     let loaded_players;
-    let (players, track_summaries) = if let Some(players) = existing_players {
-        (
-            players,
-            super::load_track_summaries(state, rows.iter().map(|row| row.track_id)).await?,
-        )
+    let replay_ids = rows.iter().filter_map(|row| row.replay_attachment_id);
+    let (players, track_summaries, replays) = if let Some(players) = existing_players {
+        let (tracks, replays) = tokio::try_join!(
+            super::load_track_summaries(state, rows.iter().map(|row| row.track_id)),
+            attachments::load(&state.database, replay_ids),
+        )?;
+        (players, tracks, replays)
     } else {
-        let (players, tracks) = tokio::try_join!(
+        let (players, tracks, replays) = tokio::try_join!(
             super::players(state, rows.iter().filter_map(|row| row.winner_id)),
             super::load_track_summaries(state, rows.iter().map(|row| row.track_id)),
+            attachments::load(&state.database, replay_ids),
         )?;
         loaded_players = players;
-        (&loaded_players, tracks)
+        (&loaded_players, tracks, replays)
     };
 
     Ok(rows
@@ -270,6 +277,9 @@ async fn race_summaries(
                 },
                 length,
                 safety_mode: row.safety_mode,
+                replay: row
+                    .replay_attachment_id
+                    .and_then(|id| replays.get(&id).cloned()),
                 started_at: row.started_at,
                 ended_at: row.ended_at,
                 drivers: row.drivers,

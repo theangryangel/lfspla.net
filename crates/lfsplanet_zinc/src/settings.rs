@@ -26,6 +26,11 @@ pub struct ZincSettings {
     /// "Join server" button on the website.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub join_url: Option<String>,
+    /// Optional base URL where the LFS host publishes saved `.mpr` replays
+    /// (e.g. `https://www.lfs.net/static/replays/457954`). When set, ZINC
+    /// probes and mirrors saved race replays into attachment storage.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub replay_base_url: Option<String>,
     /// Shown to each player as they connect, until they close it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub motd: Option<MotdSettings>,
@@ -42,6 +47,7 @@ impl Default for ZincSettings {
             restart_after_seconds: 120,
             practice_seconds: 30,
             join_url: None,
+            replay_base_url: None,
             motd: None,
             announcer: Some(AnnouncerSettings::default()),
         }
@@ -59,6 +65,7 @@ impl std::fmt::Debug for ZincSettings {
             .field("restart_after_seconds", &self.restart_after_seconds)
             .field("practice_seconds", &self.practice_seconds)
             .field("join_url", &self.join_url)
+            .field("replay_base_url", &self.replay_base_url)
             .field("motd", &self.motd)
             .field("announcer", &self.announcer)
             .finish()

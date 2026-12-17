@@ -24,6 +24,7 @@ lfsplanet = [
             # Set to connect lfsplanet-zinc to an LFS InSim server.
             "zinc_insim_address": os.environ.get("LFSPLANET_ZINC_INSIM_ADDRESS"),
             "zinc_admin_password": os.environ.get("LFSPLANET_ZINC_ADMIN_PASSWORD"),
+            "zinc_replay_base_url": os.environ.get("LFSPLANET_ZINC_REPLAY_BASE_URL"),
             # Set all four to use S3-compatible storage; leave all unset for local files.
             "bucket_name": os.environ.get("LFSPLANET_BUCKET_NAME"),
             "bucket_host": os.environ.get("LFSPLANET_BUCKET_HOST"),

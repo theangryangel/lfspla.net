@@ -2,6 +2,7 @@
 	import AlertTriangleIcon from '@lucide/svelte/icons/alert-triangle';
 	import ChevronDown from '@lucide/svelte/icons/chevron-down';
 	import ChevronUp from '@lucide/svelte/icons/chevron-up';
+	import DownloadIcon from '@lucide/svelte/icons/download';
 	import FlagIcon from '@lucide/svelte/icons/flag';
 	import GavelIcon from '@lucide/svelte/icons/gavel';
 	import HeartHandshakeIcon from '@lucide/svelte/icons/heart-handshake';
@@ -22,6 +23,7 @@
 	import DriverCell from '#lib/components/app/zinc/DriverCell.svelte';
 	import ZincHeader from '#lib/components/app/zinc/ZincHeader.svelte';
 	import { Badge } from '#lib/components/ui/badge/index.js';
+	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Table from '#lib/components/ui/table/index.js';
 	import * as ToggleGroup from '#lib/components/ui/toggle-group/index.js';
 	import type { RaceMomentKind, ZincRaceResult } from '#lib/api.js';
@@ -470,6 +472,20 @@
 							</p>
 						{/if}
 					</div>
+
+					{#if data.race.replay?.url}
+						<div>
+							<Button
+								variant="outline"
+								size="sm"
+								href={data.race.replay.url}
+								download={data.race.replay.original_filename ?? undefined}
+							>
+								<DownloadIcon class="size-4" aria-hidden="true" />
+								Download replay
+							</Button>
+						</div>
+					{/if}
 
 					{#if data.report.moments.length}
 						<div class="space-y-2 border-t border-border pt-4">
