@@ -16,12 +16,8 @@ use std::{
 };
 
 use anyhow::{Context, anyhow, ensure};
-use futures::{FutureExt, future::BoxFuture};
 use insim::core::{track::Track, vehicle::Vehicle};
-use insim_extra::{
-    kitcar::director::{Combo, ComboVehicle, Handicap, Rotation, RotationError},
-    world::World,
-};
+use insim_extra::director::{AllowedVehicle, DirectorConfig, Handicap};
 use lfsplanet_core::{models as core_models, track_id::TrackId};
 use sea_orm::{
     ColumnTrait, DatabaseConnection, DbBackend, EntityTrait, FromQueryResult, QueryFilter,
@@ -34,8 +30,10 @@ use crate::{
     safety::SafetyMode,
 };
 
-/// One allowed ZINC vehicle variant on the active combo, attached via
-/// [`Combo::with_extension`].
+/// Shortened post-finish grace window once every live entrant has finished.
+pub(crate) const AUTO_END_SETTLE: Duration = Duration::from_secs(10);
+
+/// One allowed ZINC vehicle variant on the active combo.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ZincComboEntry {
     pub(crate) zinc_vehicle_id: String,
@@ -48,15 +46,30 @@ impl ZincComboEntry {
     }
 }
 
-/// ZINC-specific metadata attached to every director [`Combo`] produced by
+/// ZINC-specific metadata paired with every [`DirectorConfig`] produced by
 /// [`DbRotation`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ZincComboMeta {
     pub(crate) combo_id: String,
+    pub(crate) display_name: String,
     pub(crate) author: Option<String>,
     pub(crate) safety_mode: SafetyMode,
     pub(crate) min_safety_rating: Option<i16>,
     pub(crate) entries: Vec<ZincComboEntry>,
+}
+
+/// A loaded ZINC combo: the [`DirectorConfig`] sent to `insim_extra::director`
+/// alongside ZINC's own metadata.
+#[derive(Debug, Clone)]
+pub(crate) struct ZincCombo {
+    pub(crate) config: DirectorConfig,
+    pub(crate) meta: ZincComboMeta,
+}
+
+impl ZincCombo {
+    pub(crate) fn display_name(&self) -> &str {
+        &self.meta.display_name
+    }
 }
 
 impl ZincComboMeta {
@@ -88,7 +101,7 @@ impl ZincComboMeta {
     }
 }
 
-fn track_site(track: Track) -> &'static str {
+pub(crate) fn track_site(track: Track) -> &'static str {
     let code = track.code();
     code.get(..2).unwrap_or(code)
 }
@@ -102,34 +115,42 @@ struct LoadedCombo {
 }
 
 impl LoadedCombo {
-    fn to_director_combo(&self, practice_duration: Duration) -> anyhow::Result<Combo> {
+    fn to_zinc_combo(
+        &self,
+        practice_duration: Duration,
+        restart_after: Duration,
+    ) -> anyhow::Result<ZincCombo> {
         // Drivers choose their restrictions in the garage. Keep the director's
         // handicaps clear (including stale HCP from earlier combos), and enforce
         // each actual setup through ZINC's join requests.
         let mut seen = HashSet::new();
-        let combo_vehicles: Vec<ComboVehicle> = self
+        let combo_vehicles: Vec<AllowedVehicle> = self
             .entries
             .iter()
             .filter(|entry| seen.insert(entry.entry.vehicle))
-            .map(|entry| ComboVehicle::new(entry.entry.vehicle))
+            .map(|entry| AllowedVehicle::new(entry.entry.vehicle))
             .collect();
 
+        let config = self
+            .combo
+            .to_director_config(&self.track, combo_vehicles)?
+            .practice(practice_duration)
+            .auto_end(restart_after, Some(AUTO_END_SETTLE));
+        let display_name = self
+            .track
+            .name
+            .clone()
+            .or_else(|| self.fallback_track_name.clone())
+            .unwrap_or_else(|| config.track.to_string());
         let meta = ZincComboMeta {
             combo_id: self.combo.id.clone(),
+            display_name,
             author: self.track.author.clone(),
             safety_mode: self.combo.effective_safety_mode(&self.track),
             min_safety_rating: self.combo.min_safety_rating,
             entries: self.entries.clone(),
         };
-        Ok(self
-            .combo
-            .to_director_combo(
-                &self.track,
-                self.fallback_track_name.as_deref(),
-                combo_vehicles,
-            )?
-            .warmup(practice_duration)
-            .with_extension(meta))
+        Ok(ZincCombo { config, meta })
     }
 }
 
@@ -138,27 +159,50 @@ impl LoadedCombo {
 pub(crate) struct DbRotation {
     database: DatabaseConnection,
     practice_duration: Duration,
+    restart_after: Duration,
 }
 
 impl DbRotation {
-    pub(crate) fn new(database: DatabaseConnection, practice_duration: Duration) -> Self {
+    pub(crate) fn new(
+        database: DatabaseConnection,
+        practice_duration: Duration,
+        restart_after: Duration,
+    ) -> Self {
         Self {
             database,
             practice_duration,
+            restart_after,
         }
     }
 
+    /// Pick and load the next combo in rotation.
+    pub(crate) async fn next_combo(
+        &self,
+        current_combo_id: Option<String>,
+        current_site: Option<String>,
+        player_count: i32,
+    ) -> anyhow::Result<ZincCombo> {
+        let chosen_id =
+            pick_next_combo_id(&self.database, current_combo_id, current_site, player_count)
+                .await
+                .context("failed to pick next zinc combo from database")?
+                .ok_or_else(|| anyhow!("no rotatable zinc combos in database"))?;
+        let loaded = load_by_id(&self.database, &chosen_id)
+            .await
+            .context("failed to load selected zinc combo from database")?
+            .ok_or_else(|| anyhow!("selected combo '{chosen_id}' no longer exists"))?;
+        loaded.to_zinc_combo(self.practice_duration, self.restart_after)
+    }
+
     /// Load a specific combo by id/slug for an admin `!rotate <id>`.
-    pub(crate) async fn load_combo(&self, id: &str) -> anyhow::Result<(String, Combo)> {
+    pub(crate) async fn load_combo(&self, id: &str) -> anyhow::Result<ZincCombo> {
         let slug = id.trim().to_ascii_lowercase();
         ensure!(!slug.is_empty(), "specify a combo id, e.g. !rotate bl1");
         let loaded = load_by_id(&self.database, &slug)
             .await
             .context("failed to load zinc combo from database")?
             .ok_or_else(|| anyhow!("unknown combo '{slug}'"))?;
-        let combo_id = loaded.combo.id.clone();
-        let combo = loaded.to_director_combo(self.practice_duration)?;
-        Ok((combo_id, combo))
+        loaded.to_zinc_combo(self.practice_duration, self.restart_after)
     }
 
     /// Verify at startup that at least one rotatable combo exists and converts
@@ -170,39 +214,9 @@ impl DbRotation {
             "zinc_combo has no combos with weight > 0; seed assets/zinc/combos/*.yaml first"
         );
         for loaded in combos {
-            let _ = loaded.to_director_combo(self.practice_duration)?;
+            let _ = loaded.to_zinc_combo(self.practice_duration, self.restart_after)?;
         }
         Ok(())
-    }
-}
-
-impl Rotation for DbRotation {
-    fn next(
-        &mut self,
-        current: Option<&Combo>,
-        world: &World,
-    ) -> BoxFuture<'static, Result<Combo, RotationError>> {
-        let database = self.database.clone();
-        let practice_duration = self.practice_duration;
-        let player_count = i32::try_from(world.connection_count()).unwrap_or(i32::MAX);
-        let current_combo_id = current
-            .and_then(|combo| combo.extension::<ZincComboMeta>())
-            .map(|meta| meta.combo_id.clone());
-        let current_site = current.map(|combo| track_site(combo.track).to_owned());
-        async move {
-            let chosen_id =
-                pick_next_combo_id(&database, current_combo_id, current_site, player_count)
-                    .await
-                    .context("failed to pick next zinc combo from database")?
-                    .ok_or_else(|| anyhow!("no rotatable zinc combos in database"))?;
-            let loaded = load_by_id(&database, &chosen_id)
-                .await
-                .context("failed to load selected zinc combo from database")?
-                .ok_or_else(|| anyhow!("selected combo '{chosen_id}' no longer exists"))?;
-            let combo = loaded.to_director_combo(practice_duration)?;
-            Ok::<_, RotationError>(combo)
-        }
-        .boxed()
     }
 }
 
@@ -455,13 +469,18 @@ mod tests {
                     .entries
                     .push(combo_entry("fxo", Vehicle::Fxo, Handicap::NONE, None));
             }
-            let combo = loaded.to_director_combo(Duration::from_secs(30)).unwrap();
-            assert_eq!(combo.vehicles.len(), 2);
-            assert!(combo.vehicles.iter().all(|entry| entry.handicap.is_none()));
-            assert_eq!(
-                combo.extension::<ZincComboMeta>().unwrap().entries,
-                loaded.entries
+            let combo = loaded
+                .to_zinc_combo(Duration::from_secs(30), Duration::from_secs(120))
+                .unwrap();
+            assert_eq!(combo.config.vehicles.len(), 2);
+            assert!(
+                combo
+                    .config
+                    .vehicles
+                    .iter()
+                    .all(|entry| entry.handicap.is_none())
             );
+            assert_eq!(combo.meta.entries, loaded.entries);
         }
     }
 
@@ -470,6 +489,7 @@ mod tests {
         let meta = ZincComboMeta {
             min_safety_rating: None,
             combo_id: "aston-cadet".into(),
+            display_name: "Aston Cadet".into(),
             author: None,
             safety_mode: SafetyMode::Standard,
             entries: vec![
@@ -543,14 +563,12 @@ mod database_tests {
         let tx = database.begin().await?;
         catalogue::apply(&tx, &[vehicles], &[track], &[combo]).await?;
         tx.commit().await?;
-        let mut rotation = DbRotation::new(database, Duration::from_secs(30));
+        let rotation = DbRotation::new(database, Duration::from_secs(30), Duration::from_secs(120));
         let rotated = rotation
-            .next(None, &World::new())
+            .next_combo(None, None, 0)
             .await
             .expect("seeded combo rotates");
-        let meta = rotated
-            .extension::<ZincComboMeta>()
-            .expect("combo metadata");
+        let meta = &rotated.meta;
         assert_eq!(meta.min_safety_rating, Some(275));
         assert_eq!(meta.entries[0].entry.min_safety_rating, Some(300));
         assert_eq!(

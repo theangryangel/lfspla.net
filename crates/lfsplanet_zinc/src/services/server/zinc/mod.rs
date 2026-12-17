@@ -15,7 +15,7 @@ mod tyres;
 use std::{
     collections::{HashMap, HashSet},
     num::NonZeroU8,
-    time::Instant,
+    time::{Duration, Instant},
 };
 
 use insim::{
@@ -24,15 +24,15 @@ use insim::{
 };
 use insim_extra::{
     chat::ChatCommand,
+    director::{DirectorCommand, DirectorPhase},
     kitcar::{
         Context, Effects,
-        director::{Combo, DirectorCommand},
         input::{Started, Stopping},
         services::router::{Caller, Router},
     },
     world::{
         World,
-        event::{Connected, Disconnected},
+        event::{Connected, Disconnected, WorldReady},
         race::FinishStatus,
     },
 };
@@ -44,7 +44,7 @@ use self::{
 };
 use super::{
     motd::Motd,
-    rotation::{DbRotation, ZincComboMeta},
+    rotation::{DbRotation, ZincCombo, ZincComboMeta, track_site},
     store::Store,
     ui::{
         self,
@@ -82,12 +82,16 @@ pub(crate) enum Cmd {
     },
 }
 
+/// Delay before retrying an automatic combo rotation after a database error.
+const ROTATION_RETRY_DELAY: Duration = Duration::from_secs(5);
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum LoadTask {
     Driver(ConnectionId),
     Rank(ConnectionId),
     Top(ConnectionId),
     Rotate,
+    RetryRotate,
 }
 
 /// Live ZINC state: only currently connected players and the active race.
@@ -96,6 +100,10 @@ pub(crate) struct Zinc {
     ladder: Ladder,
     store: Store,
     rotation: Option<DbRotation>,
+    /// The combo currently applied to the director.
+    active_combo: Option<ZincCombo>,
+    /// Whether a rotation load is currently in flight.
+    loading_combo: bool,
     connected: HashMap<ConnectionId, Driver>,
     /// Connections with an in-flight `LoadTask::Driver` lookup.
     loading_drivers: HashSet<ConnectionId>,
@@ -185,9 +193,10 @@ pub(crate) enum Msg {
     },
     PlayersLoaded(Result<Vec<Npl>, String>),
     RotateLoaded {
-        ucid: ConnectionId,
-        result: Result<(String, Combo), String>,
+        ucid: Option<ConnectionId>,
+        result: Result<ZincCombo, String>,
     },
+    RetryRotate,
 }
 
 fn map_err_string<T>(result: anyhow::Result<T>) -> Result<T, String> {
@@ -311,6 +320,8 @@ impl Zinc {
             ladder,
             store: Store::default(),
             rotation: None,
+            active_combo: None,
+            loading_combo: false,
             connected: HashMap::new(),
             loading_drivers: HashSet::new(),
             pending_joins: HashMap::new(),
@@ -372,6 +383,113 @@ impl Zinc {
         self.motd.as_ref()
     }
 
+    /// Whether ZINC or the director is currently loading or setting up a combo,
+    /// so players shouldn't be allowed onto the grid yet.
+    pub(crate) fn is_setting_up(&self, cx: &Context<'_>) -> bool {
+        self.loading_combo || matches!(cx.director().phase, DirectorPhase::SettingUp)
+    }
+
+    /// The active combo, if it matches the track currently loaded.
+    pub(crate) fn active_combo(&self, cx: &Context<'_>) -> Option<&ZincCombo> {
+        self.active_combo
+            .as_ref()
+            .filter(|combo| Some(combo.config.track) == cx.world().track())
+    }
+
+    pub(super) fn active_combo_meta(&self, cx: &Context<'_>) -> Option<&ZincComboMeta> {
+        self.active_combo(cx).map(|combo| &combo.meta)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_loading_combo(&mut self, loading: bool) {
+        self.loading_combo = loading;
+    }
+
+    fn rotate_loaded(
+        &mut self,
+        ucid: Option<ConnectionId>,
+        result: Result<ZincCombo, String>,
+        cx: &Context<'_>,
+    ) -> Effects<Msg> {
+        self.loading_combo = false;
+        match result {
+            Ok(combo) => {
+                let effects = ucid.map_or_else(Effects::none, |ucid| {
+                    Effects::new().message(format!("^3Moving on to {}", combo.meta.combo_id), ucid)
+                });
+                effects.and(self.apply_combo(combo))
+            }
+            Err(error) => {
+                tracing::warn!(?ucid, %error, "failed to load combo");
+                if let Some(ucid) = ucid {
+                    Effects::new().message(format!("^1{error}"), ucid)
+                } else {
+                    Effects::new().schedule(
+                        LoadTask::RetryRotate,
+                        cx.now() + ROTATION_RETRY_DELAY,
+                        Msg::RetryRotate,
+                    )
+                }
+            }
+        }
+    }
+
+    fn apply_combo(&mut self, combo: ZincCombo) -> Effects<Msg> {
+        self.loading_combo = false;
+        let config = combo.config.clone();
+        self.active_combo = Some(combo);
+        Effects::new()
+            .cancel(LoadTask::RetryRotate)
+            .director(DirectorCommand::apply(config))
+    }
+
+    pub(super) fn rotate_now(&mut self, cx: &Context<'_>) -> Effects<Msg> {
+        self.start_rotation(None, None, cx)
+    }
+
+    fn start_rotation(
+        &mut self,
+        combo: Option<String>,
+        ucid: Option<ConnectionId>,
+        cx: &Context<'_>,
+    ) -> Effects<Msg> {
+        let Some(rotation) = self.rotation.clone() else {
+            return Effects::none();
+        };
+        self.loading_combo = true;
+        let current_combo_id = self
+            .active_combo
+            .as_ref()
+            .map(|active| active.meta.combo_id.clone());
+        let current_site = self
+            .active_combo
+            .as_ref()
+            .map(|active| track_site(active.config.track).to_owned());
+        let player_count = i32::try_from(cx.world().connection_count()).unwrap_or(i32::MAX);
+        Effects::new().cancel(LoadTask::RetryRotate).keyed_task(
+            LoadTask::Rotate,
+            move |_| async move {
+                let result = map_err_string(match combo {
+                    Some(id) => rotation.load_combo(&id).await,
+                    None => {
+                        rotation
+                            .next_combo(current_combo_id, current_site, player_count)
+                            .await
+                    }
+                });
+                Msg::RotateLoaded { ucid, result }
+            },
+        )
+    }
+
+    fn clear_connection(&mut self, ucid: ConnectionId) {
+        let _ = self.ui_previews.remove(&ucid);
+        let _ = self.connected.remove(&ucid);
+        let _ = self.loading_drivers.remove(&ucid);
+        let _ = self.pending_joins.remove(&ucid);
+        let _ = self.garage_ui.remove(&ucid);
+    }
+
     #[cfg(test)]
     pub(crate) fn set_connected(&mut self, ucid: ConnectionId, points: u32) {
         self.connected.entry(ucid).or_default().points = points;
@@ -429,7 +547,7 @@ impl Zinc {
                 let _ = self.connected.insert(ucid, driver);
                 let mut effects = self.welcome(ucid, uname, driver, existing);
                 if let Some(pending) = self.pending_joins.remove(&ucid) {
-                    if director_setting_up(cx) {
+                    if self.is_setting_up(cx) {
                         effects = effects
                             .packet(jrr_reply(ucid, JrrAction::Reject))
                             .message("^3Setting up, please wait...", ucid);
@@ -439,7 +557,7 @@ impl Zinc {
                             uname,
                             &pending,
                             driver,
-                            active_combo_meta(cx),
+                            self.active_combo_meta(cx),
                         ));
                     }
                 }
@@ -471,28 +589,10 @@ impl Zinc {
     }
 }
 
-/// Whether the race director is currently setting up or rotating a combo,
-/// so players shouldn't be allowed onto the grid yet.
-pub(super) fn director_setting_up(cx: &Context<'_>) -> bool {
-    cx.director().is_some_and(|director| {
-        director.loading || (!director.ready && cx.world().session().is_none())
-    })
-}
-
-/// The director's active combo, if it matches the track currently loaded.
-pub(crate) fn active_combo<'a>(cx: &'a Context<'_>) -> Option<&'a Combo> {
-    cx.director()
-        .and_then(|director| director.combo)
-        .filter(|combo| Some(combo.track) == cx.world().track())
-}
-
-fn active_combo_meta<'a>(cx: &'a Context<'_>) -> Option<&'a ZincComboMeta> {
-    active_combo(cx).and_then(|combo| combo.extension::<ZincComboMeta>())
-}
-
 pub(crate) fn router(zinc: Zinc) -> Router<Zinc, Msg> {
     Router::<_, Msg>::with_messages(zinc)
         .on(started)
+        .on(world_ready)
         .on(stopping)
         .on(joined)
         .on(left)
@@ -510,6 +610,7 @@ pub(crate) fn router(zinc: Zinc) -> Router<Zinc, Msg> {
         .on(events::session_ended)
         .on(events::message_out)
         .on(events::race_event)
+        .on(events::director_event)
         .on_msg(message)
         .commands(command)
         .view(ui::view)
@@ -531,12 +632,28 @@ fn started(zinc: &mut Zinc, _: &Started, cx: &Context<'_>) -> Effects<Msg> {
         effects =
             effects.and(zinc.load_connecting_driver(conn.ucid, &conn.uname, &conn.pname, true));
     }
+    if zinc.active_combo.is_none() && !zinc.loading_combo && cx.world().track().is_some() {
+        effects = effects.and(zinc.rotate_now(cx));
+    }
     effects
         .request_all(TinyType::Npl, |res: insim::Result<Vec<Npl>>| {
             Msg::PlayersLoaded(res.map_err(|err| err.to_string()))
         })
         .and(zinc.recheck_tyres(cx))
-        .and(zinc.announce_venue_if_changed(cx))
+}
+
+/// Kick off the initial combo rotation once `World` has finished syncing
+/// existing connections (so `min_players` sees the live player count).
+#[allow(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "Router::on passes inputs by reference"
+)]
+fn world_ready(zinc: &mut Zinc, _: &WorldReady, cx: &Context<'_>) -> Effects<Msg> {
+    if zinc.active_combo.is_none() && !zinc.loading_combo {
+        zinc.rotate_now(cx)
+    } else {
+        Effects::none()
+    }
 }
 
 /// Flush any in-progress race that already has results before disconnecting.
@@ -552,11 +669,7 @@ fn stopping(zinc: &mut Zinc, _: &Stopping, cx: &Context<'_>) -> Effects<Msg> {
 fn joined(zinc: &mut Zinc, event: &Connected, cx: &Context<'_>) -> Effects<Msg> {
     let _ = zinc.ui_epoch.get_or_insert(cx.now());
     let ucid = event.info.ucid;
-    let _ = zinc.ui_previews.remove(&ucid);
-    let _ = zinc.connected.remove(&ucid);
-    let _ = zinc.loading_drivers.remove(&ucid);
-    let _ = zinc.pending_joins.remove(&ucid);
-    let _ = zinc.garage_ui.remove(&ucid);
+    zinc.clear_connection(ucid);
     let effects = if zinc.motd.is_some() && !ucid.local() {
         zinc.set_dialog(ucid, Some(OpenDialog::Welcome(0)))
     } else {
@@ -575,11 +688,7 @@ fn joined(zinc: &mut Zinc, event: &Connected, cx: &Context<'_>) -> Effects<Msg> 
 
 fn left(zinc: &mut Zinc, event: &Disconnected, _: &Context<'_>) -> Effects<Msg> {
     let ucid = event.ucid;
-    let _ = zinc.ui_previews.remove(&ucid);
-    let _ = zinc.connected.remove(&ucid);
-    let _ = zinc.loading_drivers.remove(&ucid);
-    let _ = zinc.pending_joins.remove(&ucid);
-    let _ = zinc.garage_ui.remove(&ucid);
+    zinc.clear_connection(ucid);
     zinc.set_dialog(ucid, None).cancel(LoadTask::Driver(ucid))
 }
 
@@ -668,15 +777,9 @@ fn message(zinc: &mut Zinc, msg: Msg, cx: &Context<'_>) -> Effects<Msg> {
             tracing::warn!(%error, "failed to load active player setups on startup");
             Effects::none()
         }
-        Msg::RotateLoaded { ucid, result } => match result {
-            Ok((combo_id, combo)) => Effects::new()
-                .message(format!("^3Moving on to {combo_id}"), ucid)
-                .director(DirectorCommand::Next(combo)),
-            Err(error) => {
-                tracing::warn!(?ucid, %error, "failed to load requested combo");
-                Effects::new().message(format!("^1{error}"), ucid)
-            }
-        },
+        Msg::RotateLoaded { ucid, result } => zinc.rotate_loaded(ucid, result, cx),
+        Msg::RetryRotate if zinc.loading_combo => Effects::none(),
+        Msg::RetryRotate => zinc.rotate_now(cx),
     }
 }
 
@@ -757,29 +860,13 @@ fn command(zinc: &mut Zinc, caller: Caller, cmd: Cmd, cx: &Context<'_>) -> Effec
                 ConnectionId::ALL,
             )
         }
-        Cmd::Rotate { combo } => match combo {
-            None => {
-                tracing::info!(uname = %caller.uname, "admin asked to rotate");
-                caller
-                    .reply("^3Moving on to the next track")
-                    .director(DirectorCommand::Rotate)
+        Cmd::Rotate { combo } => {
+            if zinc.rotation.is_none() {
+                return caller.reply("^1Combo rotation is not connected to a database");
             }
-            Some(combo) => {
-                let Some(rotation) = zinc.rotation.clone() else {
-                    return caller.reply("^1Combo rotation is not connected to a database");
-                };
-                tracing::info!(
-                    uname = %caller.uname,
-                    combo = %combo,
-                    "admin asked to rotate to combo"
-                );
-                let ucid = caller.ucid;
-                Effects::new().keyed_task(LoadTask::Rotate, move |_| async move {
-                    let result = map_err_string(rotation.load_combo(&combo).await);
-                    Msg::RotateLoaded { ucid, result }
-                })
-            }
-        },
+            tracing::info!(uname = %caller.uname, ?combo, "admin asked to rotate");
+            zinc.start_rotation(combo, Some(caller.ucid), cx)
+        }
     }
 }
 

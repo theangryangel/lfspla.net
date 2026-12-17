@@ -8,9 +8,9 @@ use insim::{
         Pll, RaceConfirmFlags, RaceLaps, Res, Rst, Slc, SoundType, Sta, TyreCompound,
     },
 };
-use insim_extra::kitcar::{
-    Input, Service,
-    director::{Combo, Handicap, Layout, RaceDirectorStatus},
+use insim_extra::{
+    director::{DirectorConfig, DirectorPhase, DirectorStatus, Handicap, Layout, NextStage},
+    kitcar::{Input, Service},
 };
 use tokio::sync::mpsc::UnboundedReceiver;
 
@@ -23,7 +23,7 @@ use crate::{
     safety::SafetyMode,
     services::{
         record::RaceRecord,
-        server::rotation::{ZincComboEntry, ZincComboMeta},
+        server::rotation::{ZincCombo, ZincComboEntry, ZincComboMeta},
     },
     tyres::TyreChoices,
 };
@@ -68,7 +68,10 @@ impl Harness {
         self.feed_with(packet, None)
     }
 
-    fn feed_with(&mut self, packet: impl Into<Packet>, combo: Option<&Combo>) -> Effects<Msg> {
+    fn feed_with(&mut self, packet: impl Into<Packet>, combo: Option<&ZincCombo>) -> Effects<Msg> {
+        if let Some(combo) = combo {
+            self.zinc.state_mut().active_combo = Some(combo.clone());
+        }
         let packet = packet.into();
         let events = self.world.apply(&packet).events;
         let cx = make_cx(&self.world, self.now, combo);
@@ -79,7 +82,7 @@ impl Harness {
         effects
     }
 
-    fn start_race(&mut self, track: &str, combo: Option<&Combo>) {
+    fn start_race(&mut self, track: &str, combo: Option<&ZincCombo>) {
         let _ = self.feed_with(
             Rst {
                 track: track.parse().unwrap(),
@@ -125,12 +128,15 @@ impl Harness {
             .safety_rating = rating;
     }
 
-    fn update(&mut self, input: Input<Msg>, combo: Option<&Combo>) -> Effects<Msg> {
+    fn update(&mut self, input: Input<Msg>, combo: Option<&ZincCombo>) -> Effects<Msg> {
+        if let Some(combo) = combo {
+            self.zinc.state_mut().active_combo = Some(combo.clone());
+        }
         let cx = make_cx(&self.world, self.now, combo);
         self.zinc.update(input, &cx)
     }
 
-    fn join_req(&mut self, ucid: u8, car: Vehicle, combo: Option<&Combo>) -> Effects<Msg> {
+    fn join_req(&mut self, ucid: u8, car: Vehicle, combo: Option<&ZincCombo>) -> Effects<Msg> {
         let req = Npl {
             ucid: ConnectionId(ucid),
             nump: 0,
@@ -150,13 +156,19 @@ impl Harness {
     }
 }
 
-fn make_cx<'a>(world: &'a World, now: Instant, combo: Option<&'a Combo>) -> Context<'a> {
+fn make_cx<'a>(world: &'a World, now: Instant, combo: Option<&'a ZincCombo>) -> Context<'a> {
     let cx = Context::new(world, now);
     match combo {
-        Some(combo) => cx.with_director(RaceDirectorStatus {
-            ready: world.session().is_none(),
-            combo: Some(combo),
-            ..Default::default()
+        Some(combo) => cx.with_director(DirectorStatus {
+            phase: if world.session().is_none() {
+                DirectorPhase::Ready {
+                    next: NextStage::Race,
+                }
+            } else {
+                DirectorPhase::Racing { grace_until: None }
+            },
+            config: Some(&combo.config),
+            rounds: None,
         }),
         None => cx,
     }
@@ -217,6 +229,7 @@ fn combo_entry(id: &str, mut entry: LadderEntry, class: Option<&str>) -> ZincCom
 fn combo_meta(id: &str, entries: Vec<ZincComboEntry>) -> ZincComboMeta {
     ZincComboMeta {
         combo_id: id.into(),
+        display_name: id.into(),
         author: None,
         safety_mode: SafetyMode::Standard,
         min_safety_rating: None,
@@ -224,7 +237,20 @@ fn combo_meta(id: &str, entries: Vec<ZincComboEntry>) -> ZincComboMeta {
     }
 }
 
-fn fxo_variants() -> (Harness, Combo, Combo) {
+fn zinc_combo(config: DirectorConfig, meta: ZincComboMeta) -> ZincCombo {
+    ZincCombo { config, meta }
+}
+
+fn named_combo(track: Track, name: &str) -> ZincCombo {
+    let mut meta = combo_meta(&track.to_string().to_lowercase(), Vec::new());
+    meta.display_name = name.into();
+    ZincCombo {
+        config: DirectorConfig::untimed(track),
+        meta,
+    }
+}
+
+fn fxo_variants() -> (Harness, ZincCombo, ZincCombo) {
     let fxo3 = LadderEntry {
         handicap: Handicap::new(0, 25),
         ..LadderEntry::unrestricted(Vehicle::Fxo)
@@ -242,33 +268,33 @@ fn fxo_variants() -> (Harness, Combo, Combo) {
         ..Default::default()
     });
 
-    let multi = Combo::untimed(as1)
-        .vehicles([Vehicle::Fxo])
-        .with_extension(combo_meta(
+    let multi = zinc_combo(
+        DirectorConfig::untimed(as1).vehicles([Vehicle::Fxo]),
+        combo_meta(
             "aston-cadet",
             vec![
                 combo_entry("fxo3", fxo3.clone(), Some("Class B")),
                 combo_entry("fxo", fxo, Some("Class A")),
             ],
-        ));
-    let single = Combo::untimed(as1)
-        .vehicles([Vehicle::Fxo])
-        .with_extension(combo_meta(
+        ),
+    );
+    let single = zinc_combo(
+        DirectorConfig::untimed(as1).vehicles([Vehicle::Fxo]),
+        combo_meta(
             "aston-cadet",
             vec![combo_entry("fxo3", fxo3, Some("Class B"))],
-        ));
+        ),
+    );
     (h, multi, single)
 }
 
-fn tyre_combo() -> Combo {
+fn tyre_combo() -> ZincCombo {
     let mut entry = LadderEntry::unrestricted(Vehicle::Xfg);
     entry.tyres = TyreChoices(vec![TyreCompound::RoadNormal, TyreCompound::RoadSuper]);
-    Combo::untimed("BL1".parse().unwrap())
-        .vehicles([Vehicle::Xfg])
-        .with_extension(combo_meta(
-            "tyre-test",
-            vec![combo_entry("xfg", entry, None)],
-        ))
+    zinc_combo(
+        DirectorConfig::untimed("BL1".parse().unwrap()).vehicles([Vehicle::Xfg]),
+        combo_meta("tyre-test", vec![combo_entry("xfg", entry, None)]),
+    )
 }
 
 fn speced_bob(effects: &Effects<Msg>) -> bool {
@@ -477,9 +503,18 @@ fn joins_enforce_licence_venue_cars_and_pending_loads() {
     assert!(h.zinc.state().pending_joins.is_empty());
 
     // Combo car restrictions override licence (and block AI), but stale combos are ignored.
-    let bl3 = Combo::untimed("BL3".parse().unwrap()).vehicles([Vehicle::Uf1, Vehicle::Xrg]);
+    let bl3 = zinc_combo(
+        DirectorConfig::untimed("BL3".parse().unwrap()).vehicles([Vehicle::Uf1, Vehicle::Xrg]),
+        combo_meta(
+            "bl3",
+            vec![
+                combo_entry("uf1", LadderEntry::unrestricted(Vehicle::Uf1), None),
+                combo_entry("xrg", LadderEntry::unrestricted(Vehicle::Xrg), None),
+            ],
+        ),
+    );
     let _ = h.feed(Sta {
-        track: bl3.track,
+        track: bl3.config.track,
         ..Default::default()
     });
     h.zinc.state_mut().set_connected(BOB_UCID, 5);
@@ -536,12 +571,14 @@ fn handicap_variants_enforce_setup_and_garage_hints() {
         chat(&h.feed_with(select, Some(&multi))),
         Vec::<String>::new()
     );
+    h.zinc.state_mut().active_combo = Some(multi.clone());
     let multi_bar = h
         .zinc
         .state()
         .garage_bar(BOB_UCID, &make_cx(&h.world, h.now, Some(&multi)))
         .unwrap();
     assert_eq!(multi_bar.variant_count, 2);
+    h.zinc.state_mut().active_combo = Some(single.clone());
     let single_bar = h
         .zinc
         .state()
@@ -554,18 +591,21 @@ fn handicap_variants_enforce_setup_and_garage_hints() {
     );
 
     let mod_car = Vehicle::Mod(0x1D_FF72);
-    let long_combo = Combo::untimed("AS1".parse().unwrap()).with_extension(combo_meta(
-        "named-mod",
-        vec![combo_entry(
-            "example",
-            LadderEntry {
-                name: Some("é".repeat(100)),
-                handicap: Handicap::new(50, 25),
-                ..LadderEntry::unrestricted(mod_car)
-            },
-            None,
-        )],
-    ));
+    let long_combo = zinc_combo(
+        DirectorConfig::untimed("AS1".parse().unwrap()),
+        combo_meta(
+            "named-mod",
+            vec![combo_entry(
+                "example",
+                LadderEntry {
+                    name: Some("é".repeat(100)),
+                    handicap: Handicap::new(50, 25),
+                    ..LadderEntry::unrestricted(mod_car)
+                },
+                None,
+            )],
+        ),
+    );
     assert_eq!(
         chat(&h.feed_with(
             Slc {
@@ -616,9 +656,9 @@ fn safety_rating_gates_vehicles_combos_and_variants() {
     assert_rejects(&h.join_req(2, Vehicle::Xfg, None));
 
     // Combo SR floor applies even in Suspended safety mode.
-    let combo = Combo::untimed("BL1".parse().unwrap())
-        .vehicles([Vehicle::Uf1])
-        .with_extension(ZincComboMeta {
+    let combo = zinc_combo(
+        DirectorConfig::untimed("BL1".parse().unwrap()).vehicles([Vehicle::Uf1]),
+        ZincComboMeta {
             safety_mode: SafetyMode::Suspended,
             min_safety_rating: Some(350),
             ..combo_meta(
@@ -629,19 +669,18 @@ fn safety_rating_gates_vehicles_combos_and_variants() {
                     None,
                 )],
             )
-        });
+        },
+    );
     h.set_sr(349);
     assert_rejects(&h.join_req(2, Vehicle::Uf1, Some(&combo)));
     h.set_sr(350);
     assert_spawns(&h.join_req(2, Vehicle::Uf1, Some(&combo)));
 
     // Active restricted variant's SR floor cannot be bypassed by an unrestricted variant of FXO.
-    let variant_combo = Combo::untimed("BL1".parse().unwrap())
-        .vehicles([Vehicle::Fxo])
-        .with_extension(combo_meta(
-            "variants",
-            vec![combo_entry("fxo3", gated_fxo3, None)],
-        ));
+    let variant_combo = zinc_combo(
+        DirectorConfig::untimed("BL1".parse().unwrap()).vehicles([Vehicle::Fxo]),
+        combo_meta("variants", vec![combo_entry("fxo3", gated_fxo3, None)]),
+    );
     h.set_sr(299);
     let fxo3_req = Npl {
         ucid: BOB_UCID,
@@ -823,10 +862,11 @@ fn race_recording_tracks_results_layout_variants_and_departed_drivers() {
     h.end_to_practice("SO6X");
     assert!(h.records.try_recv().is_err());
 
-    // Layout comes from the director combo (ignoring stale Axi); setup cache maps variants and clears on Pll.
-    let combo = Combo::untimed("SO6X".parse().unwrap())
-        .layout(Layout::Axload("Park Life Circuit V1".into()))
-        .with_extension(combo_meta(
+    // Layout comes from the active combo (ignoring stale Axi); setup cache maps variants and clears on Pll.
+    let combo = zinc_combo(
+        DirectorConfig::untimed("SO6X".parse().unwrap())
+            .layout(Layout::Axload("Park Life Circuit V1".into())),
+        combo_meta(
             "park-life",
             vec![combo_entry(
                 "fxo3",
@@ -836,7 +876,8 @@ fn race_recording_tracks_results_layout_variants_and_departed_drivers() {
                 },
                 None,
             )],
-        ));
+        ),
+    );
     let _ = h.feed(Axi {
         lname: Some("stale layout".into()),
         ..Default::default()
@@ -890,13 +931,14 @@ fn lower_left_prompts_only_render_when_needed() {
 
     let mut h = Harness::with_bob("BL1");
     let track = "BL1".parse().unwrap();
-    let combo = Combo::untimed(track).name("Blackwood GP");
-    let next = Combo::untimed("SO1".parse().unwrap()).name("South City Classic");
-    let director = RaceDirectorStatus {
-        ready: true,
-        combo: Some(&combo),
-        races: Some((0, 3)),
-        ..Default::default()
+    let combo = named_combo(track, "Blackwood GP");
+    h.zinc.state_mut().active_combo = Some(combo.clone());
+    let director = DirectorStatus {
+        phase: DirectorPhase::Ready {
+            next: NextStage::Race,
+        },
+        config: Some(&combo.config),
+        rounds: Some((0, 3)),
     };
     let mut screen = Screen::new(BOB_UCID);
     let mut pool = ClickIdPool::new();
@@ -957,16 +999,20 @@ fn lower_left_prompts_only_render_when_needed() {
     );
     assert_eq!(deadline, Some(h.now + Duration::from_secs(20)));
 
-    let long_restart = RaceDirectorStatus {
-        restart_at: Some(h.now + Duration::from_secs(137)),
+    let long_restart = DirectorStatus {
+        phase: DirectorPhase::Racing {
+            grace_until: Some(h.now + Duration::from_secs(137)),
+        },
         ..director
     };
     let (packets, _) = draw(&h, 17, long_restart);
     assert!(packets.iter().any(|p| matches!(p, Packet::Btn(b)
         if b.text == "Restart in up to 120s" && b.t == 139 && b.l == 41)));
 
-    let restart = RaceDirectorStatus {
-        restart_at: Some(h.now + Duration::from_secs(26)),
+    let restart = DirectorStatus {
+        phase: DirectorPhase::Racing {
+            grace_until: Some(h.now + Duration::from_secs(26)),
+        },
         ..director
     };
     let (packets, deadline) = draw(&h, 17, restart);
@@ -998,9 +1044,8 @@ fn lower_left_prompts_only_render_when_needed() {
             .any(|p| matches!(p, Packet::Bfn(b) if b.clickid == pit.clickid))
     );
 
-    let rotation = RaceDirectorStatus {
-        races: Some((2, 3)),
-        next: Some(&next),
+    let rotation = DirectorStatus {
+        rounds: Some((2, 3)),
         ..restart
     };
     let (packets, deadline) = draw(&h, 23, rotation);
@@ -1015,11 +1060,10 @@ fn lower_left_prompts_only_render_when_needed() {
         })
         .collect();
     assert!(texts.contains(&"^1Track changes in up to 3s!"));
-    assert!(texts.contains(&"^3Next: South City Classic"));
     assert_eq!(deadline, Some(h.now + Duration::from_secs(24)));
 
-    let loading = RaceDirectorStatus {
-        loading: true,
+    let loading = DirectorStatus {
+        phase: DirectorPhase::SettingUp,
         ..director
     };
     let (packets, deadline) = draw(&h, 26, loading);
@@ -1051,12 +1095,13 @@ fn cars_panel_browses_classes_paginates_and_handles_venue_changes() {
     use std::collections::HashMap;
 
     fn draw(
-        h: &Harness,
+        h: &mut Harness,
         screen: &mut Screen<Msg>,
         pool: &mut ClickIdPool,
-        combo: Option<&Combo>,
+        combo: Option<&ZincCombo>,
         buttons: &mut HashMap<ClickId, Btn>,
     ) {
+        h.zinc.state_mut().active_combo = combo.cloned();
         for packet in screen.render(pool, h.now, |ui| {
             Service::view(&h.zinc, BOB_UCID, ui, &make_cx(&h.world, h.now, combo))
         }) {
@@ -1080,7 +1125,7 @@ fn cars_panel_browses_classes_paginates_and_handles_venue_changes() {
         pool: &mut ClickIdPool,
         buttons: &HashMap<ClickId, Btn>,
         label: &str,
-        combo: Option<&Combo>,
+        combo: Option<&ZincCombo>,
     ) {
         let clickid = buttons
             .values()
@@ -1118,14 +1163,14 @@ fn cars_panel_browses_classes_paginates_and_handles_venue_changes() {
     let mut screen = Screen::new(BOB_UCID);
     let mut pool = ClickIdPool::new();
     let mut buttons = HashMap::new();
-    draw(&h, &mut screen, &mut pool, None, &mut buttons);
+    draw(&mut h, &mut screen, &mut pool, None, &mut buttons);
     assert!(
         buttons
             .values()
             .any(|btn| btn.text == "Class 0 - 1 of 5 available | 0 other drivers >")
     );
     click(&mut h, &mut screen, &mut pool, &buttons, ">", None);
-    draw(&h, &mut screen, &mut pool, None, &mut buttons);
+    draw(&mut h, &mut screen, &mut pool, None, &mut buttons);
     click(
         &mut h,
         &mut screen,
@@ -1134,7 +1179,7 @@ fn cars_panel_browses_classes_paginates_and_handles_venue_changes() {
         "Class 6 - 1 of 5 available | 0 other drivers >",
         None,
     );
-    draw(&h, &mut screen, &mut pool, None, &mut buttons);
+    draw(&mut h, &mut screen, &mut pool, None, &mut buttons);
     let selected = h
         .zinc
         .state()
@@ -1151,10 +1196,10 @@ fn cars_panel_browses_classes_paginates_and_handles_venue_changes() {
         assert!(buttons.values().any(|btn| btn.text == label));
     }
     click(&mut h, &mut screen, &mut pool, &buttons, ">", None);
-    draw(&h, &mut screen, &mut pool, None, &mut buttons);
+    draw(&mut h, &mut screen, &mut pool, None, &mut buttons);
     assert_eq!(h.zinc.state().cars_navigation(BOB_UCID).unwrap().page, 1);
     click(&mut h, &mut screen, &mut pool, &buttons, "<", None);
-    draw(&h, &mut screen, &mut pool, None, &mut buttons);
+    draw(&mut h, &mut screen, &mut pool, None, &mut buttons);
     assert_eq!(
         h.zinc.state().cars_navigation(BOB_UCID).unwrap().page,
         1,
@@ -1168,7 +1213,7 @@ fn cars_panel_browses_classes_paginates_and_handles_venue_changes() {
         "Class 6 - 1 of 5 available | 0 other drivers >",
         None,
     );
-    draw(&h, &mut screen, &mut pool, None, &mut buttons);
+    draw(&mut h, &mut screen, &mut pool, None, &mut buttons);
     click(&mut h, &mut screen, &mut pool, &buttons, ">", None);
 
     // A venue with the same class but fewer vehicles clamps the vehicle page.
@@ -1181,10 +1226,14 @@ fn cars_panel_browses_classes_paginates_and_handles_venue_changes() {
         .unwrap()
         .1
         .clone();
-    let venue = Combo::untimed("BL1".parse().unwrap()).with_extension(ZincComboMeta {
-        min_safety_rating: Some(400),
-        ..combo_meta("smaller", vec![combo_entry("one", entry, Some("Class 6"))])
-    });
+    let venue = zinc_combo(
+        DirectorConfig::untimed("BL1".parse().unwrap()),
+        ZincComboMeta {
+            min_safety_rating: Some(400),
+            ..combo_meta("smaller", vec![combo_entry("one", entry, Some("Class 6"))])
+        },
+    );
+    h.zinc.state_mut().active_combo = Some(venue.clone());
     let selected = h
         .zinc
         .state()
@@ -1200,7 +1249,13 @@ fn cars_panel_browses_classes_paginates_and_handles_venue_changes() {
 
     // A venue without the selected class returns to its own class overview (showing tyre rules).
     let other_venue = tyre_combo();
-    draw(&h, &mut screen, &mut pool, Some(&other_venue), &mut buttons);
+    draw(
+        &mut h,
+        &mut screen,
+        &mut pool,
+        Some(&other_venue),
+        &mut buttons,
+    );
     let overview = h
         .zinc
         .state()
@@ -1232,7 +1287,13 @@ fn cars_panel_browses_classes_paginates_and_handles_venue_changes() {
         panic!("expected vehicles")
     };
     assert!(rows[0].tyres.contains("Road"));
-    draw(&h, &mut screen, &mut pool, Some(&other_venue), &mut buttons);
+    draw(
+        &mut h,
+        &mut screen,
+        &mut pool,
+        Some(&other_venue),
+        &mut buttons,
+    );
     click(
         &mut h,
         &mut screen,
@@ -1414,13 +1475,13 @@ fn lobby_topbar_button_toggles_cars_guide_and_hides_in_session() {
     let mut pool = ClickIdPool::new();
     let cx = make_cx(&h.world, h.now, Some(&combo));
 
-    // While the track is still loading (director.ready == false), the lobby
+    // While the track is still loading (DirectorPhase::SettingUp), the lobby
     // topbar omits the Show available vehicles button.
-    let loading_cx = Context::new(&h.world, h.now).with_director(RaceDirectorStatus {
-        ready: false,
-        loading: true,
-        combo: Some(&combo),
-        ..Default::default()
+    h.zinc.state_mut().active_combo = Some(combo.clone());
+    let loading_cx = Context::new(&h.world, h.now).with_director(DirectorStatus {
+        phase: DirectorPhase::SettingUp,
+        config: Some(&combo.config),
+        rounds: None,
     });
     let loading_packets = screen.render(&mut pool, h.now, |ui| {
         Service::view(&h.zinc, BOB_UCID, ui, &loading_cx)
@@ -1618,10 +1679,11 @@ fn combo_entry_access_rejects_unconfigured_ladder_variants() {
     // Driver owns uf1 and fxo3 (60 pts), but NOT ronys-fxo (100) or fxo (120).
     h.zinc.state_mut().set_connected(BOB_UCID, 60);
 
-    let combo = Combo::untimed("BL1".parse().unwrap())
-        .vehicles([Vehicle::Uf1, Vehicle::Fxo])
-        .with_extension(ZincComboMeta {
+    let combo = zinc_combo(
+        DirectorConfig::untimed("BL1".parse().unwrap()).vehicles([Vehicle::Uf1, Vehicle::Fxo]),
+        ZincComboMeta {
             combo_id: "scawens-rt".into(),
+            display_name: "BL1".into(),
             author: None,
             safety_mode: SafetyMode::Standard,
             min_safety_rating: None,
@@ -1639,7 +1701,9 @@ fn combo_entry_access_rejects_unconfigured_ladder_variants() {
                     entry: fxo,
                 },
             ],
-        });
+        },
+    );
+    h.zinc.state_mut().active_combo = Some(combo.clone());
 
     let _ = h.feed(insim::insim::Cim {
         ucid: BOB_UCID,
@@ -1709,10 +1773,11 @@ fn combo_entry_access_allows_extra_restriction_for_unlocked_variant() {
         ..Default::default()
     });
 
-    let mixed = Combo::untimed("BL1".parse().unwrap())
-        .vehicles([Vehicle::Uf1])
-        .with_extension(ZincComboMeta {
+    let mixed = zinc_combo(
+        DirectorConfig::untimed("BL1".parse().unwrap()).vehicles([Vehicle::Uf1]),
+        ZincComboMeta {
             combo_id: "kyoto-mini-oval".into(),
+            display_name: "BL1".into(),
             author: None,
             safety_mode: SafetyMode::Standard,
             min_safety_rating: None,
@@ -1726,7 +1791,8 @@ fn combo_entry_access_allows_extra_restriction_for_unlocked_variant() {
                     entry: uf1,
                 },
             ],
-        });
+        },
+    );
     let extra_restricted = h.update(
         Input::Packet(
             Npl {
@@ -1767,43 +1833,47 @@ fn rotate_command_handles_next_and_specific_combo() {
             .all(|msg| !msg.contains("not connected"))
     );
 
-    // Plain admin !rotate asks the director to rotate immediately.
+    // Without a DB-backed rotation, both !rotate and !rotate <id> report an error.
     let effects = h.chat_cmd(ConnectionId(0), "!rotate");
-    assert!(chat(&effects)[0].contains("Moving on to the next track"));
-    assert!(
-        effects
-            .director_commands()
-            .any(|cmd| matches!(cmd, DirectorCommand::Rotate))
-    );
-
-    // Without a DB-backed rotation, !rotate <id> reports an error rather than rotating.
+    assert!(chat(&effects)[0].contains("not connected to a database"));
     let effects = h.chat_cmd(ConnectionId(0), "!rotate kyoto-bananini");
     assert!(chat(&effects)[0].contains("not connected to a database"));
 
-    // Once loaded, RotateLoaded(Ok) hands the combo directly to the director;
-    // Err reports the failure.
+    // Once loaded, RotateLoaded(Ok) applies the combo to the director;
+    // Err reports the failure (and schedules a retry when automatic).
     let cx = make_cx(&h.world, h.now, None);
-    let target = Combo::untimed("KY1".parse().unwrap()).name("Kyoto Bananini");
+    let mut named_target = named_combo("KY1".parse().unwrap(), "Kyoto Bananini");
+    named_target.meta.combo_id = "kyoto-bananini".into();
     let ok = h.zinc.update(
         Input::Msg(Msg::RotateLoaded {
-            ucid: ConnectionId(0),
-            result: Ok(("kyoto-bananini".into(), target)),
+            ucid: Some(ConnectionId(0)),
+            result: Ok(named_target),
         }),
         &cx,
     );
     assert!(chat(&ok)[0].contains("Moving on to kyoto-bananini"));
     assert!(ok.director_commands().any(
-        |cmd| matches!(cmd, DirectorCommand::Next(combo) if combo.track == "KY1".parse().unwrap())
+        |cmd| matches!(cmd, DirectorCommand::Apply(cfg) if cfg.track == "KY1".parse().unwrap())
     ));
 
     let err = h.zinc.update(
         Input::Msg(Msg::RotateLoaded {
-            ucid: ConnectionId(0),
+            ucid: Some(ConnectionId(0)),
             result: Err("unknown combo 'nope'".into()),
         }),
         &cx,
     );
     assert!(chat(&err)[0].contains("unknown combo 'nope'"));
+    assert_eq!(err.timers().count(), 0);
+
+    let auto_err = h.zinc.update(
+        Input::Msg(Msg::RotateLoaded {
+            ucid: None,
+            result: Err("db blip".into()),
+        }),
+        &cx,
+    );
+    assert_eq!(auto_err.timers().count(), 1);
 }
 
 #[test]
@@ -1830,10 +1900,15 @@ fn loaner_grants_lowest_requirement_vehicles_when_driver_has_none() {
         (120, rb4.clone()),
         (160, xrt.clone()),
     ]);
-    let combo = Combo::untimed("KY1".parse().unwrap())
-        .vehicles([Vehicle::Fxo, Vehicle::Rb4, Vehicle::Xrt])
-        .with_extension(ZincComboMeta {
+    let combo = zinc_combo(
+        DirectorConfig::untimed("KY1".parse().unwrap()).vehicles([
+            Vehicle::Fxo,
+            Vehicle::Rb4,
+            Vehicle::Xrt,
+        ]),
+        ZincComboMeta {
             combo_id: "tbo-only".into(),
+            display_name: "KY1".into(),
             author: None,
             safety_mode: SafetyMode::Relaxed,
             min_safety_rating: Some(240),
@@ -1842,7 +1917,8 @@ fn loaner_grants_lowest_requirement_vehicles_when_driver_has_none() {
                 combo_entry("rb4", rb4, Some("TBO")),
                 combo_entry("xrt", xrt, Some("TBO")),
             ],
-        });
+        },
+    );
 
     // At 0 pts, Bob has no qualifying vehicles at this venue: tied lowest (FXO, RB4) are loaners.
     let fxo_join = h.join_req(BOB_UCID.0, Vehicle::Fxo, Some(&combo));
@@ -1952,14 +2028,16 @@ fn loaner_grants_lowest_requirement_vehicles_when_driver_has_none() {
 #[test]
 fn venue_announcement_includes_author_safety_and_deduplicates() {
     let mut h = Harness::with_bob("KY1X");
-    let combo = Combo::untimed("KY1X".parse().unwrap())
-        .name("Lake Kyoto Loop")
-        .with_extension(ZincComboMeta {
+    let combo = zinc_combo(
+        DirectorConfig::untimed("KY1X".parse().unwrap()),
+        ZincComboMeta {
+            display_name: "Lake Kyoto Loop".into(),
             author: Some("johnwalter1044".into()),
             safety_mode: SafetyMode::Relaxed,
             min_safety_rating: Some(300),
             ..combo_meta("lake-kyoto-loop", Vec::new())
-        });
+        },
+    );
 
     let track_changed = || {
         Input::World(insim_extra::world::WorldEvent::TrackChanged(
@@ -1985,7 +2063,11 @@ fn venue_announcement_includes_author_safety_and_deduplicates() {
 #[test]
 fn join_request_rejected_while_director_is_setting_up() {
     let mut h = Harness::with_bob("KY1X");
-    let stale_combo = Combo::untimed("KY1X".parse().unwrap()).vehicles([Vehicle::Uf1]);
+    let stale_combo = zinc_combo(
+        DirectorConfig::untimed("KY1X".parse().unwrap()).vehicles([Vehicle::Uf1]),
+        combo_meta("ky1x", Vec::new()),
+    );
+    h.zinc.state_mut().active_combo = Some(stale_combo.clone());
     let req = Npl {
         ucid: BOB_UCID,
         nump: 0,
@@ -1993,13 +2075,13 @@ fn join_request_rejected_while_director_is_setting_up() {
         ..Default::default()
     };
 
-    // In lobby while setup is still in flight (ready = false): refuse with a
+    // In lobby while setup is still in flight (DirectorPhase::SettingUp): refuse with a
     // setup message rather than a misleading car-restriction error from the
     // previous combo.
-    let cx_setting_up = Context::new(&h.world, h.now).with_director(RaceDirectorStatus {
-        ready: false,
-        combo: Some(&stale_combo),
-        ..Default::default()
+    let cx_setting_up = Context::new(&h.world, h.now).with_director(DirectorStatus {
+        phase: DirectorPhase::SettingUp,
+        config: Some(&stale_combo.config),
+        rounds: None,
     });
     let effects = h
         .zinc
@@ -2019,11 +2101,10 @@ fn join_request_rejected_while_director_is_setting_up() {
         cname: Vehicle::Xfg,
         ..Default::default()
     });
-    let cx_setting_up = Context::new(&h.world, h.now).with_director(RaceDirectorStatus {
-        ready: false,
-        loading: true,
-        combo: Some(&stale_combo),
-        ..Default::default()
+    let cx_setting_up = Context::new(&h.world, h.now).with_director(DirectorStatus {
+        phase: DirectorPhase::SettingUp,
+        config: Some(&stale_combo.config),
+        rounds: None,
     });
     assert!(
         h.zinc
@@ -2032,14 +2113,13 @@ fn join_request_rejected_while_director_is_setting_up() {
             .is_none()
     );
 
-    // Mid-race (session active, ready = false, loading = false): normal join
-    // checks still run (not blocked by the setup guard).
+    // Mid-race (DirectorPhase::Racing): normal join checks still run
+    // (not blocked by the setup guard).
     h.start_race("KY1X", Some(&stale_combo));
-    let cx_racing = Context::new(&h.world, h.now).with_director(RaceDirectorStatus {
-        ready: false,
-        loading: false,
-        combo: Some(&stale_combo),
-        ..Default::default()
+    let cx_racing = Context::new(&h.world, h.now).with_director(DirectorStatus {
+        phase: DirectorPhase::Racing { grace_until: None },
+        config: Some(&stale_combo.config),
+        rounds: None,
     });
     let race_req = Npl {
         ucid: BOB_UCID,
@@ -2052,15 +2132,10 @@ fn join_request_rejected_while_director_is_setting_up() {
         .update(Input::Packet(race_req.clone().into()), &cx_racing);
     assert_spawns(&effects);
 
-    // Mid-race while a rotation is loading (loading = true): refuse with the
+    // Mid-race while ZINC is loading a rotation from DB: refuse with the
     // setup message.
-    let cx_rotating = Context::new(&h.world, h.now).with_director(RaceDirectorStatus {
-        ready: false,
-        loading: true,
-        combo: Some(&stale_combo),
-        ..Default::default()
-    });
-    let effects = h.zinc.update(Input::Packet(race_req.into()), &cx_rotating);
+    h.zinc.state_mut().set_loading_combo(true);
+    let effects = h.zinc.update(Input::Packet(race_req.into()), &cx_racing);
     assert_rejects(&effects);
     assert_eq!(chat(&effects), ["^3Setting up, please wait..."]);
 }
@@ -2068,9 +2143,9 @@ fn join_request_rejected_while_director_is_setting_up() {
 #[test]
 fn startup_players_loaded_hydrates_setups_and_enforces_tyres() {
     let mut h = Harness::with_bob("BL1");
-    let combo = Combo::untimed("BL1".parse().unwrap())
-        .vehicles([Vehicle::Uf1])
-        .with_extension(combo_meta(
+    let combo = zinc_combo(
+        DirectorConfig::untimed("BL1".parse().unwrap()).vehicles([Vehicle::Uf1]),
+        combo_meta(
             "bl1",
             vec![combo_entry(
                 "uf1",
@@ -2080,7 +2155,8 @@ fn startup_players_loaded_hydrates_setups_and_enforces_tyres() {
                 },
                 None,
             )],
-        ));
+        ),
+    );
     let npl = Npl {
         ucid: BOB_UCID,
         plid: BOB_PLID,
@@ -2187,8 +2263,10 @@ fn round_votes_require_a_finish_and_close_the_row_on_first_vote() {
     let mut stacked_screen = Screen::new(BOB_UCID);
     let mut stacked_pool = ClickIdPool::new();
     let stacked = stacked_screen.render(&mut stacked_pool, h.now, |ui| {
-        let cx = Context::new(&h.world, h.now).with_director(RaceDirectorStatus {
-            restart_at: Some(h.now + Duration::from_secs(10)),
+        let cx = Context::new(&h.world, h.now).with_director(DirectorStatus {
+            phase: DirectorPhase::Racing {
+                grace_until: Some(h.now + Duration::from_secs(10)),
+            },
             ..Default::default()
         });
         Service::view(&h.zinc, BOB_UCID, ui, &cx)
@@ -2397,7 +2475,6 @@ fn ui_debug_is_private_and_sample_votes_do_not_record_votes() {
         "UI preview",
         "Must pit",
         "^3Track changes in 24s",
-        "^3Next: Kyoto Mini Oval",
         "^7Race 1/3 ^8| ^21234 pts ^8| ^7SR 2.50",
     ] {
         assert!(buttons.iter().any(|b| b.text == text), "missing {text}");
@@ -2460,9 +2537,9 @@ fn practice_countdown_ticks_until_the_first_race() {
     let ends_at = h.now + Duration::from_secs(30);
     for elapsed in [0, 1, 15, 29] {
         let now = h.now + Duration::from_secs(elapsed);
-        let cx = Context::new(&h.world, now).with_director(RaceDirectorStatus {
-            warmup_ends_at: Some(ends_at),
-            races: Some((0, 3)),
+        let cx = Context::new(&h.world, now).with_director(DirectorStatus {
+            phase: DirectorPhase::Practice { ends_at },
+            rounds: Some((0, 3)),
             ..Default::default()
         });
         let packets = screen.render(&mut pool, now, |ui| {
@@ -2480,7 +2557,7 @@ fn practice_countdown_ticks_until_the_first_race() {
     }
     h.now = ends_at;
     h.start_race("BL1", None);
-    let cx = Context::new(&h.world, h.now).with_director(RaceDirectorStatus::default());
+    let cx = Context::new(&h.world, h.now).with_director(DirectorStatus::default());
     let packets = screen.render(&mut pool, h.now, |ui| {
         Service::view(&h.zinc, BOB_UCID, ui, &cx)
     });
@@ -2500,18 +2577,18 @@ fn topbar_is_single_button_and_prioritizes_status() {
 
     let mut h = Harness::with_bob("BL1");
     let track = "BL1".parse().unwrap();
-    let combo = Combo::untimed(track).name("Blackwood GP");
-    let next = Combo::untimed("SO1".parse().unwrap()).name("South City Classic");
-    let director = RaceDirectorStatus {
-        ready: true,
-        combo: Some(&combo),
-        races: Some((2, 3)),
-        next: Some(&next),
-        ..Default::default()
+    let combo = named_combo(track, "Blackwood GP");
+    h.zinc.state_mut().active_combo = Some(combo.clone());
+    let director = DirectorStatus {
+        phase: DirectorPhase::Ready {
+            next: NextStage::Race,
+        },
+        config: Some(&combo.config),
+        rounds: Some((2, 3)),
     };
     let mut screen = Screen::new(BOB_UCID);
     let mut pool = ClickIdPool::new();
-    let mut render_at = |secs: u64, status: RaceDirectorStatus<'_>| {
+    let mut render_at = |secs: u64, status: DirectorStatus<'_>| {
         let now = h.now + Duration::from_secs(secs);
         let cx = Context::new(&h.world, now).with_director(status);
         let packets = screen.render(&mut pool, now, |ui| {
@@ -2575,17 +2652,14 @@ fn topbar_is_single_button_and_prioritizes_status() {
     let (status_again, _) = render_at(60, director);
     assert_eq!(status_again[0].text, "^7Race 3/3 ^8| ^20 pts ^8| ^7SR 2.50");
 
-    let (next_flip, _) = render_at(70, director);
-    assert_eq!(next_flip[0].text, "^3Next: South City Classic");
-
-    let (wrap_flip, _) = render_at(80, director);
-    assert_eq!(wrap_flip[0].text, "^7Race 3/3 ^8| ^20 pts ^8| ^7SR 2.50");
+    let (wrap_flip, _) = render_at(70, director);
+    assert!(wrap_flip[0].text.starts_with("^8Next (+1pts): ^3"));
 
     // Once a session starts, shift left to clear LFS's lap/position counter.
     drop(render_at);
     h.start_race("BL1", Some(&combo));
-    let cx = Context::new(&h.world, h.now + Duration::from_secs(80)).with_director(director);
-    let packets = screen.render(&mut pool, h.now + Duration::from_secs(80), |ui| {
+    let cx = Context::new(&h.world, h.now + Duration::from_secs(70)).with_director(director);
+    let packets = screen.render(&mut pool, h.now + Duration::from_secs(70), |ui| {
         Service::view(&h.zinc, BOB_UCID, ui, &cx)
     });
     let on_track: Vec<_> = packets
@@ -2748,10 +2822,11 @@ fn help_admin_buttons_recheck_permissions_when_clicked() {
         &mut pool,
     ) {
         let effects = h.update(Input::Msg(msg), None);
-        assert!(matches!(
-            effects.director_commands().next(),
-            Some(DirectorCommand::Rotate)
-        ));
+        assert!(
+            chat(&effects)
+                .iter()
+                .any(|text| text.contains("not connected to a database"))
+        );
     }
     assert!(h.zinc.state().dialog(BOB_UCID).is_none());
 }
@@ -2767,12 +2842,13 @@ fn garage_topbar_shows_always_on_variants_and_navigates() {
     use std::collections::HashMap;
 
     fn draw(
-        h: &Harness,
+        h: &mut Harness,
         screen: &mut Screen<Msg>,
         pool: &mut ClickIdPool,
-        combo: Option<&Combo>,
+        combo: Option<&ZincCombo>,
         buttons: &mut HashMap<ClickId, Btn>,
     ) {
+        h.zinc.state_mut().active_combo = combo.cloned();
         for packet in screen.render(pool, h.now, |ui| {
             Service::view(&h.zinc, BOB_UCID, ui, &make_cx(&h.world, h.now, combo))
         }) {
@@ -2796,7 +2872,7 @@ fn garage_topbar_shows_always_on_variants_and_navigates() {
         pool: &mut ClickIdPool,
         buttons: &HashMap<ClickId, Btn>,
         label: &str,
-        combo: Option<&Combo>,
+        combo: Option<&ZincCombo>,
     ) {
         let clickid = buttons
             .values()
@@ -2830,32 +2906,36 @@ fn garage_topbar_shows_always_on_variants_and_navigates() {
         (500, unrestricted.clone()),
         (0, xfg.clone()),
     ]);
-    let combo = Combo::untimed(Track::Bl1).with_extension(ZincComboMeta {
-        combo_id: "bl1-uf1".into(),
-        author: None,
-        min_safety_rating: None,
-        safety_mode: SafetyMode::default(),
-        entries: vec![
-            ZincComboEntry {
-                zinc_vehicle_id: "uf1-open".into(),
-                entry: unrestricted,
-            },
-            ZincComboEntry {
-                zinc_vehicle_id: "uf1-cup".into(),
-                entry: restricted,
-            },
-            ZincComboEntry {
-                zinc_vehicle_id: "xfg".into(),
-                entry: xfg,
-            },
-        ],
-    });
+    let combo = zinc_combo(
+        DirectorConfig::untimed(Track::Bl1),
+        ZincComboMeta {
+            combo_id: "bl1-uf1".into(),
+            display_name: "BL1".into(),
+            author: None,
+            min_safety_rating: None,
+            safety_mode: SafetyMode::default(),
+            entries: vec![
+                ZincComboEntry {
+                    zinc_vehicle_id: "uf1-open".into(),
+                    entry: unrestricted,
+                },
+                ZincComboEntry {
+                    zinc_vehicle_id: "uf1-cup".into(),
+                    entry: restricted,
+                },
+                ZincComboEntry {
+                    zinc_vehicle_id: "xfg".into(),
+                    entry: xfg,
+                },
+            ],
+        },
+    );
     let mut screen = Screen::new(BOB_UCID);
     let mut pool = ClickIdPool::new();
     let mut buttons = HashMap::new();
 
     // Normal mode: standard topbar, not always-on.
-    draw(&h, &mut screen, &mut pool, Some(&combo), &mut buttons);
+    draw(&mut h, &mut screen, &mut pool, Some(&combo), &mut buttons);
     assert!(
         buttons
             .values()
@@ -2871,7 +2951,7 @@ fn garage_topbar_shows_always_on_variants_and_navigates() {
         },
         Some(&combo),
     );
-    draw(&h, &mut screen, &mut pool, Some(&combo), &mut buttons);
+    draw(&mut h, &mut screen, &mut pool, Some(&combo), &mut buttons);
     assert_eq!(buttons.len(), 1);
     let prompt = buttons.values().next().unwrap();
     assert!(prompt.inst.contains(BtnInst::ALWAYSON));
@@ -2887,7 +2967,7 @@ fn garage_topbar_shows_always_on_variants_and_navigates() {
         },
         Some(&combo),
     );
-    draw(&h, &mut screen, &mut pool, Some(&combo), &mut buttons);
+    draw(&mut h, &mut screen, &mut pool, Some(&combo), &mut buttons);
     assert_eq!(buttons.len(), 3);
     assert!(
         buttons
@@ -2907,7 +2987,7 @@ fn garage_topbar_shows_always_on_variants_and_navigates() {
 
     // Clicking ">" moves to the second (locked) variant.
     click(&mut h, &mut screen, &mut pool, &buttons, ">", Some(&combo));
-    draw(&h, &mut screen, &mut pool, Some(&combo), &mut buttons);
+    draw(&mut h, &mut screen, &mut pool, Some(&combo), &mut buttons);
     let text = buttons
         .values()
         .find(|btn| !btn.bstyle.flags.contains(BtnStyleFlags::CLICK))
@@ -2918,14 +2998,14 @@ fn garage_topbar_shows_always_on_variants_and_navigates() {
 
     // Clicking ">" again wraps back to 1/2, and "<" wraps to 2/2.
     click(&mut h, &mut screen, &mut pool, &buttons, ">", Some(&combo));
-    draw(&h, &mut screen, &mut pool, Some(&combo), &mut buttons);
+    draw(&mut h, &mut screen, &mut pool, Some(&combo), &mut buttons);
     assert!(
         buttons
             .values()
             .any(|btn| btn.text.contains("(1/2)") && btn.text.contains("Available"))
     );
     click(&mut h, &mut screen, &mut pool, &buttons, "<", Some(&combo));
-    draw(&h, &mut screen, &mut pool, Some(&combo), &mut buttons);
+    draw(&mut h, &mut screen, &mut pool, Some(&combo), &mut buttons);
     assert!(
         buttons
             .values()
@@ -2949,7 +3029,7 @@ fn garage_topbar_shows_always_on_variants_and_navigates() {
         },
         Some(&combo),
     );
-    draw(&h, &mut screen, &mut pool, Some(&combo), &mut buttons);
+    draw(&mut h, &mut screen, &mut pool, Some(&combo), &mut buttons);
     assert_eq!(buttons.len(), 1);
     let single = buttons.values().next().unwrap();
     assert!(single.inst.contains(BtnInst::ALWAYSON));
@@ -2965,7 +3045,7 @@ fn garage_topbar_shows_always_on_variants_and_navigates() {
         },
         Some(&combo),
     );
-    draw(&h, &mut screen, &mut pool, Some(&combo), &mut buttons);
+    draw(&mut h, &mut screen, &mut pool, Some(&combo), &mut buttons);
     assert_eq!(buttons.len(), 1);
     assert!(
         buttons
@@ -2985,7 +3065,7 @@ fn garage_topbar_shows_always_on_variants_and_navigates() {
         },
         Some(&combo),
     );
-    draw(&h, &mut screen, &mut pool, Some(&combo), &mut buttons);
+    draw(&mut h, &mut screen, &mut pool, Some(&combo), &mut buttons);
     assert_eq!(buttons.len(), 2);
     assert!(
         buttons
@@ -3010,16 +3090,20 @@ fn garage_topbar_shows_always_on_countdown_next_to_vehicle_bar() {
 
     let mut h = Harness::with_bob("BL1");
     let track = "BL1".parse().unwrap();
-    let combo = Combo::untimed(track)
-        .name("Blackwood GP")
-        .with_extension(combo_meta(
-            "bl1-gp",
-            vec![combo_entry(
-                "xfg",
-                LadderEntry::unrestricted(Vehicle::Xfg),
-                None,
-            )],
-        ));
+    let combo = zinc_combo(
+        DirectorConfig::untimed(track),
+        ZincComboMeta {
+            display_name: "Blackwood GP".into(),
+            ..combo_meta(
+                "bl1-gp",
+                vec![combo_entry(
+                    "xfg",
+                    LadderEntry::unrestricted(Vehicle::Xfg),
+                    None,
+                )],
+            )
+        },
+    );
     let _ = h.feed_with(
         Cim {
             ucid: BOB_UCID,
@@ -3042,7 +3126,7 @@ fn garage_topbar_shows_always_on_countdown_next_to_vehicle_bar() {
     let mut buttons: HashMap<insim::identifiers::ClickId, Btn> = HashMap::new();
     let render = |h: &Harness,
                   now: Instant,
-                  director: RaceDirectorStatus<'_>,
+                  director: DirectorStatus<'_>,
                   screen: &mut Screen<Msg>,
                   pool: &mut ClickIdPool,
                   buttons: &mut HashMap<insim::identifiers::ClickId, Btn>| {
@@ -3080,12 +3164,10 @@ fn garage_topbar_shows_always_on_countdown_next_to_vehicle_bar() {
         ..Default::default()
     });
     let ends_at = h.now + Duration::from_secs(40);
-    let warmup = RaceDirectorStatus {
-        ready: true,
-        combo: Some(&combo),
-        warmup_ends_at: Some(ends_at),
-        races: Some((0, 3)),
-        ..Default::default()
+    let warmup = DirectorStatus {
+        phase: DirectorPhase::Practice { ends_at },
+        config: Some(&combo.config),
+        rounds: Some((0, 3)),
     };
     render(&h, h.now, warmup, &mut screen, &mut pool, &mut buttons);
     let badge = find_countdown(&buttons).expect("garage warmup badge");
@@ -3115,12 +3197,12 @@ fn garage_topbar_shows_always_on_countdown_next_to_vehicle_bar() {
         ..Default::default()
     });
     h.spawn_bob(Vehicle::Xfg);
-    let grace = RaceDirectorStatus {
-        ready: true,
-        combo: Some(&combo),
-        restart_at: Some(h.now + Duration::from_secs(120)),
-        races: Some((0, 3)),
-        ..Default::default()
+    let grace = DirectorStatus {
+        phase: DirectorPhase::Racing {
+            grace_until: Some(h.now + Duration::from_secs(120)),
+        },
+        config: Some(&combo.config),
+        rounds: Some((0, 3)),
     };
     render(&h, h.now, grace, &mut screen, &mut pool, &mut buttons);
     let badge = find_countdown(&buttons).expect("garage grace badge");
@@ -3132,18 +3214,76 @@ fn garage_topbar_shows_always_on_countdown_next_to_vehicle_bar() {
         plid: BOB_PLID,
         ..Default::default()
     });
-    let settled = RaceDirectorStatus {
-        restart_at: Some(h.now + Duration::from_secs(10)),
+    let settled = DirectorStatus {
+        phase: DirectorPhase::Racing {
+            grace_until: Some(h.now + Duration::from_secs(10)),
+        },
         ..grace
     };
     render(&h, h.now, settled, &mut screen, &mut pool, &mut buttons);
     assert_eq!(find_countdown(&buttons).unwrap().text, "^1Restart in 10s!");
 
     // On the last race, wording reflects track change.
-    let last_race = RaceDirectorStatus {
-        races: Some((2, 3)),
+    let last_race = DirectorStatus {
+        rounds: Some((2, 3)),
         ..settled
     };
     render(&h, h.now, last_race, &mut screen, &mut pool, &mut buttons);
     assert_eq!(find_countdown(&buttons).unwrap().text, "^1Track in 10s!");
+}
+
+#[test]
+fn director_events_announce_on_ready_and_apply_rotated_combo() {
+    use insim_extra::director::{DirectorEvent, RaceEnded, Ready};
+
+    let mut h = Harness::with_bob("BL1");
+    let current = named_combo("BL1".parse().unwrap(), "Blackwood GP");
+    let next = named_combo("SO1".parse().unwrap(), "South City Classic");
+    h.zinc.state_mut().active_combo = Some(current);
+
+    // DirectorEvent::Ready announces the active venue once.
+    let ready = h.update(
+        Input::Director(DirectorEvent::Ready(Ready {
+            next: NextStage::Race,
+        })),
+        None,
+    );
+    assert!(
+        chat(&ready)
+            .iter()
+            .any(|msg| msg.contains("^3Venue: ^7Blackwood GP"))
+    );
+    let ready_again = h.update(
+        Input::Director(DirectorEvent::Ready(Ready {
+            next: NextStage::Race,
+        })),
+        None,
+    );
+    assert_eq!(chat(&ready_again), Vec::<String>::new());
+
+    // Non-final RaceEnded does not rotate.
+    let mid = h.update(
+        Input::Director(DirectorEvent::RaceEnded(RaceEnded {
+            round: 1,
+            total: Some(2),
+        })),
+        None,
+    );
+    assert!(mid.director_commands().next().is_none());
+
+    // Automatic RotateLoaded(Ok) applies the new combo and updates active_combo.
+    let rotated = h.update(
+        Input::Msg(Msg::RotateLoaded {
+            ucid: None,
+            result: Ok(next),
+        }),
+        None,
+    );
+    assert!(rotated.director_commands().any(
+        |cmd| matches!(cmd, DirectorCommand::Apply(cfg) if cfg.track == "SO1".parse().unwrap())
+    ));
+    assert_eq!(
+        h.zinc.state().active_combo.as_ref().unwrap().config.track,
+        "SO1".parse().unwrap()
+    );
 }

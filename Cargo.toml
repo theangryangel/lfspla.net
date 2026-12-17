@@ -173,3 +173,9 @@ workspace = true
 
 [profile.dev]
 debug = "line-tables-only"
+
+[patch."https://github.com/theangryangel/insim.rs.git"]
+insim = { path = "../insim.rs/insim" }
+insim_core = { path = "../insim.rs/insim_core" }
+insim_extra = { path = "../insim.rs/insim_extra" }
+insim_pth = { path = "../insim.rs/insim_pth" }

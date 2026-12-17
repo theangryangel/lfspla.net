@@ -4,9 +4,12 @@ use insim::{
     core::vehicle::Vehicle,
     insim::{Npl, Pit, TyreCompound},
 };
-use insim_extra::kitcar::{Context, Effects, director::Handicap};
+use insim_extra::{
+    director::Handicap,
+    kitcar::{Context, Effects},
+};
 
-use super::{Msg, Zinc, active_combo_meta, licence::Driver};
+use super::{Msg, Zinc, licence::Driver};
 use crate::services::server::rotation::ZincComboMeta;
 
 fn format_actual_tyres(tyres: &[TyreCompound; 4]) -> String {
@@ -73,7 +76,7 @@ impl Zinc {
             Handicap::new(npl.h_mass, npl.h_tres),
             &npl.tyres,
             self.connected.get(&ucid).copied(),
-            active_combo_meta(cx),
+            self.active_combo_meta(cx),
         ) else {
             return Effects::none();
         };

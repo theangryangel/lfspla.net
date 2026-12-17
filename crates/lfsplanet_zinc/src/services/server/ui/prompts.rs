@@ -5,7 +5,8 @@ use insim::{
     insim::{BtnStyle, RaceFlags},
 };
 use insim_extra::{
-    kitcar::{Context, director::RaceDirectorStatus},
+    director::DirectorPhase,
+    kitcar::Context,
     ui::{self, Node, Ui},
     world::{game::SessionKind, race::FinishStatus},
 };
@@ -37,8 +38,7 @@ pub(crate) fn render(
             .with_child(message("UI preview"))
             .with_child(vote_row(|_| Msg::HideUiPreview(ucid)))
             .with_child(message("Must pit"))
-            .with_child(message("^3Track changes in 24s"))
-            .with_child(message("^3Next: Kyoto Mini Oval"));
+            .with_child(message("^3Track changes in 24s"));
     }
     let mut prompts = Vec::new();
     if let Some((round, deadline)) = zinc.vote_prompt(cx, ucid) {
@@ -55,11 +55,8 @@ pub(crate) fn render(
     if must_pit {
         prompts.push(message("Must pit").key("pit"));
     }
-    if let Some(lines) = cx
-        .director()
-        .and_then(|director| countdown(director, cx, ui))
-    {
-        prompts.push(ui::col(lines.into_iter().map(|line| message(&line))).key("countdown"));
+    if let Some(line) = countdown(zinc, cx, ui, false) {
+        prompts.push(message(&line).key("countdown"));
     }
     if prompts.is_empty() {
         ui::container()
@@ -112,66 +109,69 @@ fn racers_on_track(cx: &Context<'_>) -> bool {
         .any(|entrant| matches!(entrant.status, FinishStatus::Racing))
 }
 
-fn countdown(
-    director: RaceDirectorStatus<'_>,
-    cx: &Context<'_>,
-    ui: &mut Ui<'_, Msg>,
-) -> Option<Vec<String>> {
-    if director.loading {
-        return Some(vec!["^3Loading the next track".to_owned()]);
+fn countdown(zinc: &Zinc, cx: &Context<'_>, ui: &mut Ui<'_, Msg>, compact: bool) -> Option<String> {
+    if zinc.is_setting_up(cx) {
+        return Some(
+            if compact {
+                "^3Loading next track"
+            } else {
+                "^3Loading the next track"
+            }
+            .to_owned(),
+        );
     }
-    if let Some(ends_at) = director.warmup_ends_at {
-        let secs = ui.countdown(ends_at);
-        let line = if secs <= URGENT_SECS {
-            format!("^1Practice - race starts in {secs}s!")
-        } else {
-            format!("Practice - race starts in {secs}s")
-        };
-        return Some(vec![line]);
+    let director = cx.director();
+    match director.phase {
+        DirectorPhase::Practice { ends_at } => {
+            let secs = ui.countdown(ends_at);
+            let urgent = secs <= URGENT_SECS;
+            let colour = if urgent {
+                "^1"
+            } else if compact {
+                "^3"
+            } else {
+                ""
+            };
+            let prefix = if compact {
+                "Race starts in"
+            } else {
+                "Practice - race starts in"
+            };
+            let bang = if urgent { "!" } else { "" };
+            Some(format!("{colour}{prefix} {secs}s{bang}"))
+        }
+        DirectorPhase::Racing {
+            grace_until: Some(at),
+        } => {
+            let secs = ui.countdown(at);
+            let racing = racers_on_track(cx);
+            let urgent = !racing || secs <= URGENT_SECS;
+            let max_prefix = if racing { "up to " } else { "" };
+            let bang = if urgent { "!" } else { "" };
+            let last_race = director.rounds.is_some_and(|(done, of)| done + 1 >= of);
+            let colour = if urgent {
+                "^1"
+            } else if compact || last_race {
+                "^3"
+            } else {
+                ""
+            };
+            let label = match (compact, last_race) {
+                (true, true) => "Track in",
+                (false, true) => "Track changes in",
+                (_, false) => "Restart in",
+            };
+            Some(format!("{colour}{label} {max_prefix}{secs}s{bang}"))
+        }
+        _ => None,
     }
-    let secs = ui.countdown(director.restart_at?);
-    let racing = racers_on_track(cx);
-    let urgent = !racing || secs <= URGENT_SECS;
-    let max_prefix = if racing { "up to " } else { "" };
-    let bang = if urgent { "!" } else { "" };
-    let last_race = director.races.is_some_and(|(done, of)| done + 1 >= of);
-    if !last_race {
-        let colour = if urgent { "^1" } else { "" };
-        return Some(vec![format!(
-            "{colour}Restart in {max_prefix}{secs}s{bang}"
-        )]);
-    }
-    let colour = if urgent { "^1" } else { "^3" };
-    let mut lines = vec![format!(
-        "{colour}Track changes in {max_prefix}{secs}s{bang}"
-    )];
-    if let Some(next) = director.next {
-        lines.push(format!("^3Next: {}", next.display_name()));
-    }
-    Some(lines)
 }
 
 /// Compact countdown text for the always-on garage topbar strip.
-pub(super) fn garage_countdown(cx: &Context<'_>, ui: &mut Ui<'_, Msg>) -> Option<String> {
-    let director = cx.director()?;
-    if director.loading {
-        return Some("^3Loading next track".to_owned());
-    }
-    if let Some(ends_at) = director.warmup_ends_at {
-        let secs = ui.countdown(ends_at);
-        return Some(if secs <= URGENT_SECS {
-            format!("^1Race starts in {secs}s!")
-        } else {
-            format!("^3Race starts in {secs}s")
-        });
-    }
-    let secs = ui.countdown(director.restart_at?);
-    let racing = racers_on_track(cx);
-    let urgent = !racing || secs <= URGENT_SECS;
-    let colour = if urgent { "^1" } else { "^3" };
-    let max_prefix = if racing { "up to " } else { "" };
-    let bang = if urgent { "!" } else { "" };
-    let last_race = director.races.is_some_and(|(done, of)| done + 1 >= of);
-    let label = if last_race { "Track in" } else { "Restart in" };
-    Some(format!("{colour}{label} {max_prefix}{secs}s{bang}"))
+pub(super) fn garage_countdown(
+    zinc: &Zinc,
+    cx: &Context<'_>,
+    ui: &mut Ui<'_, Msg>,
+) -> Option<String> {
+    countdown(zinc, cx, ui, true)
 }

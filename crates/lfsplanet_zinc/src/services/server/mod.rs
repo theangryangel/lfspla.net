@@ -22,7 +22,7 @@ use insim::{
     identifiers::RequestId,
     insim::{Isi, IsiFlags, VtnAction},
 };
-use insim_extra::kitcar::{Host, director::RaceDirector, services::no_vote::NoVote};
+use insim_extra::kitcar::{Host, services::no_vote::NoVote};
 use object_store::ObjectStore;
 use sea_orm::DatabaseConnection;
 
@@ -47,7 +47,11 @@ pub async fn run(
         .map(announcer::Announcer::new)
         .transpose()?;
     let ladder = zinc::licence::Ladder::load(database).await?;
-    let rotation = rotation::DbRotation::new(database.clone(), settings.practice_duration());
+    let rotation = rotation::DbRotation::new(
+        database.clone(),
+        settings.practice_duration(),
+        settings.restart_after(),
+    );
     rotation.ensure_ready().await?;
     let replay_fetcher = settings
         .replay_base_url
@@ -82,8 +86,6 @@ pub async fn run(
 
     let mut host = Host::spawn(session);
     // No car restrictions here: the ZINC service licenses each driver's cars.
-    let director = RaceDirector::new(rotation.clone()).auto_restart(settings.restart_after());
-    host.start_director(director).await?;
     let _zinc = host
         .start(zinc::router(
             zinc::Zinc::new(ladder)

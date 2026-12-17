@@ -5,10 +5,13 @@ use insim::{
     identifiers::{ConnectionId, PlayerId, RequestId},
     insim::{Cim, CimMode, Jrr, JrrAction, JrrStartPosition, Npl, PlayerType, Slc, TyreCompound},
 };
-use insim_extra::kitcar::{Context, Effects, director::Handicap};
+use insim_extra::{
+    director::Handicap,
+    kitcar::{Context, Effects},
+};
 
 use super::{
-    GarageStep, Msg, Zinc, active_combo, active_combo_meta, director_setting_up,
+    GarageStep, Msg, Zinc,
     licence::{Driver, LadderEntry, MTC_MAX_BYTES, fit_chat, format_handicap},
 };
 use crate::{
@@ -364,39 +367,41 @@ impl Zinc {
         car: Vehicle,
         cx: &'a Context<'_>,
     ) -> Result<Vec<GarageVariant<'a>>, String> {
-        let mut variants: Vec<GarageVariant<'a>> =
-            if let Some(meta) = active_combo_meta(cx).filter(|meta| !meta.entries.is_empty()) {
-                let entries: Vec<_> = meta
-                    .entries
-                    .iter()
-                    .filter(|e| e.entry.vehicle == car)
-                    .collect();
-                if entries.is_empty() {
-                    return Err(format!("^1{car} is not allowed on this venue"));
-                }
-                let loaners = self.loaner_entries(driver, meta);
-                entries
-                    .into_iter()
-                    .map(|entry| {
-                        let is_loaner = is_loaner_id(&loaners, &entry.zinc_vehicle_id);
-                        self.build_garage_variant(
-                            driver,
-                            &entry.entry,
-                            meta.min_safety_rating,
-                            is_loaner,
-                        )
-                    })
-                    .collect()
-            } else {
-                let entries: Vec<_> = self.ladder.entries_for(car).collect();
-                if entries.is_empty() {
-                    return Err(format!("^1{car} is not on the ZINC licence ladder"));
-                }
-                entries
-                    .into_iter()
-                    .map(|(_, entry)| self.build_garage_variant(driver, entry, None, false))
-                    .collect()
-            };
+        let mut variants: Vec<GarageVariant<'a>> = if let Some(meta) = self
+            .active_combo_meta(cx)
+            .filter(|meta| !meta.entries.is_empty())
+        {
+            let entries: Vec<_> = meta
+                .entries
+                .iter()
+                .filter(|e| e.entry.vehicle == car)
+                .collect();
+            if entries.is_empty() {
+                return Err(format!("^1{car} is not allowed on this venue"));
+            }
+            let loaners = self.loaner_entries(driver, meta);
+            entries
+                .into_iter()
+                .map(|entry| {
+                    let is_loaner = is_loaner_id(&loaners, &entry.zinc_vehicle_id);
+                    self.build_garage_variant(
+                        driver,
+                        &entry.entry,
+                        meta.min_safety_rating,
+                        is_loaner,
+                    )
+                })
+                .collect()
+        } else {
+            let entries: Vec<_> = self.ladder.entries_for(car).collect();
+            if entries.is_empty() {
+                return Err(format!("^1{car} is not on the ZINC licence ladder"));
+            }
+            entries
+                .into_iter()
+                .map(|(_, entry)| self.build_garage_variant(driver, entry, None, false))
+                .collect()
+        };
         // Available/unlocked variants first, then deterministic by restriction/mass.
         variants.sort_by_key(|v| {
             (
@@ -458,7 +463,7 @@ impl Zinc {
     /// `CimMode::Garage` or `CimMode::CarSelect`.
     pub(crate) fn garage_bar(&self, ucid: ConnectionId, cx: &Context<'_>) -> Option<GarageBar> {
         let &index = self.garage_ui.get(&ucid)?;
-        if director_setting_up(cx) {
+        if self.is_setting_up(cx) {
             return None;
         }
         let &driver = self.connected.get(&ucid)?;
@@ -597,28 +602,14 @@ pub(super) fn join_request(zinc: &mut Zinc, npl: &Npl, cx: &Context<'_>) -> Effe
         reject(npl.ucid, why)
     };
 
-    if director_setting_up(cx) {
+    if zinc.is_setting_up(cx) {
         return refuse("^3Setting up, please wait...".into());
     }
 
-    let combo_meta = active_combo_meta(cx);
-    if combo_meta.is_none_or(|meta| meta.entries.is_empty())
-        && let Some(combo) = active_combo(cx).filter(|combo| !combo.vehicles.is_empty())
-        && !combo
-            .vehicles
-            .iter()
-            .any(|allowed| allowed.vehicle == npl.cname)
+    let combo_meta = zinc.active_combo_meta(cx);
+    if let Some(why) = combo_meta.and_then(|meta| Zinc::venue_setup_hint(npl.cname, handicap, meta))
     {
-        let cars: Vec<String> = combo
-            .vehicles
-            .iter()
-            .map(|allowed| allowed.vehicle.to_string())
-            .collect();
-        return refuse(format!(
-            "^1{} only allows ^3{}",
-            combo.track,
-            cars.join(" ")
-        ));
+        return refuse(why);
     }
     let setup = PendingJoin {
         vehicle: npl.cname,
@@ -629,11 +620,6 @@ pub(super) fn join_request(zinc: &mut Zinc, npl: &Npl, cx: &Context<'_>) -> Effe
         .connection(npl.ucid)
         .filter(|_| !npl.ptype.contains(PlayerType::AI))
     else {
-        if let Some(why) =
-            combo_meta.and_then(|meta| Zinc::venue_setup_hint(npl.cname, handicap, meta))
-        {
-            return refuse(why);
-        }
         if let Some(why) = zinc.tyre_violation(npl.cname, handicap, &npl.tyres, None, combo_meta) {
             return refuse(why);
         }
@@ -644,11 +630,6 @@ pub(super) fn join_request(zinc: &mut Zinc, npl: &Npl, cx: &Context<'_>) -> Effe
         return zinc.check_licence(npl.ucid, &conn.uname, &setup, driver, combo_meta);
     }
     if zinc.store.has_database() {
-        if let Some(why) =
-            combo_meta.and_then(|meta| Zinc::venue_setup_hint(npl.cname, handicap, meta))
-        {
-            return refuse(why);
-        }
         if let Some(why) = zinc.tyre_violation(npl.cname, handicap, &npl.tyres, None, combo_meta) {
             return refuse(why);
         }

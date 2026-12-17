@@ -4,7 +4,7 @@ use std::{collections::BTreeMap, fmt};
 
 use anyhow::ensure;
 use insim::core::vehicle::Vehicle;
-use insim_extra::kitcar::director::Handicap;
+use insim_extra::director::Handicap;
 use sea_orm::{DatabaseConnection, EntityTrait, QueryOrder};
 
 use crate::{models::vehicle as zinc_vehicle, safety::SAFETY_NEUTRAL};

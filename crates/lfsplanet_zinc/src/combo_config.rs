@@ -4,7 +4,7 @@
 use anyhow::ensure;
 use insim_extra::{
     commands::time::{Month, TimeOfDay},
-    kitcar::director::StartOrder,
+    director::StartOrder,
 };
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 

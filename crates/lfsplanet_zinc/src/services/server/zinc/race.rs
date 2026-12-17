@@ -17,7 +17,7 @@ use insim::{
     insim::{PlayerType, RaceConfirmFlags, Res},
 };
 use insim_extra::{
-    kitcar::director::Handicap,
+    director::Handicap,
     world::{
         World,
         race::{EntrantId, FinishStatus},

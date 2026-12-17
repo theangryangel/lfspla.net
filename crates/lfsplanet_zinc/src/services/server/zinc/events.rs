@@ -5,10 +5,8 @@ use insim::{
     insim::{Con, Flg, FlgType, Mso, Obh, PenaltyInfo, PlayerType, RaceConfirmFlags, Res},
 };
 use insim_extra::{
-    kitcar::{
-        Context, Effects,
-        director::{Combo, Handicap, Layout},
-    },
+    director::{DirectorEvent, Handicap, Layout},
+    kitcar::{Context, Effects},
     world::{
         World,
         event::{SessionEnded, SessionStarted, TrackChanged},
@@ -20,7 +18,7 @@ use insim_extra::{
 use time::OffsetDateTime;
 
 use super::{
-    Msg, Zinc, active_combo,
+    Msg, Zinc,
     licence::{MTC_MAX_BYTES, fit_chat},
     race::{Incident, IncidentFeedback, Race},
 };
@@ -28,7 +26,7 @@ use crate::{
     models::incident::IncidentKind,
     race_length::RaceLength,
     safety::{DISQUALIFIED, SafetyMode, apply_delta, format_delta, format_rating},
-    services::server::{replays::parse_saved_replay, rotation::ZincComboMeta},
+    services::server::{replays::parse_saved_replay, rotation::ZincCombo},
 };
 
 fn connection_by_uname<'a>(
@@ -43,17 +41,15 @@ fn connection_by_uname<'a>(
 
 impl Zinc {
     pub(super) fn announce_venue_if_changed(&mut self, cx: &Context<'_>) -> Effects<Msg> {
-        let Some(combo) = active_combo(cx) else {
+        let Some(combo) = self.active_combo(cx) else {
             return Effects::none();
         };
-        let Some(meta) = combo.extension::<ZincComboMeta>() else {
-            return Effects::none();
-        };
-        if self.announced_combo.as_deref() == Some(meta.combo_id.as_str()) {
+        if self.announced_combo.as_deref() == Some(combo.meta.combo_id.as_str()) {
             return Effects::none();
         }
-        self.announced_combo = Some(meta.combo_id.clone());
-        Effects::new().message(format_venue_announcement(combo, meta), ConnectionId::ALL)
+        let announcement = format_venue_announcement(combo);
+        self.announced_combo = Some(combo.meta.combo_id.clone());
+        Effects::new().message(announcement, ConnectionId::ALL)
     }
 
     fn grant_points(
@@ -345,19 +341,16 @@ pub(super) fn session_started(
     cx: &Context<'_>,
 ) -> Effects<Msg> {
     let world = cx.world();
-    let effects = zinc
-        .finish_race(world)
-        .and(zinc.recheck_tyres(cx))
-        .and(zinc.announce_venue_if_changed(cx));
+    let effects = zinc.finish_race(world).and(zinc.recheck_tyres(cx));
     let SessionKind::Race { laps, .. } = event.kind else {
         return effects;
     };
-    let combo = active_combo(cx);
-    let layout = combo.and_then(|combo| match &combo.layout {
+    let combo = zinc.active_combo(cx);
+    let layout = combo.and_then(|combo| match &combo.config.layout {
         Some(Layout::Axload(name)) => Some(name.clone()),
         _ => None,
     });
-    let meta = combo.and_then(|combo| combo.extension::<ZincComboMeta>().cloned());
+    let meta = combo.map(|combo| combo.meta.clone());
     zinc.race = RaceLength::try_from(laps)
         .ok()
         .and_then(|length| Race::start(world, layout, length, meta, zinc.xp_rate));
@@ -451,7 +444,20 @@ pub(super) fn race_event(zinc: &mut Zinc, event: &RaceEvent, cx: &Context<'_>) -
     }
 }
 
-fn format_venue_announcement(combo: &Combo, meta: &ZincComboMeta) -> String {
+pub(super) fn director_event(
+    zinc: &mut Zinc,
+    event: &DirectorEvent,
+    cx: &Context<'_>,
+) -> Effects<Msg> {
+    match event {
+        DirectorEvent::Ready(_) => zinc.announce_venue_if_changed(cx),
+        DirectorEvent::RaceEnded(ended) if ended.is_final() => zinc.rotate_now(cx),
+        _ => Effects::none(),
+    }
+}
+
+fn format_venue_announcement(combo: &ZincCombo) -> String {
+    let meta = &combo.meta;
     let safety = match meta.safety_mode {
         SafetyMode::Standard => "^2Standard",
         SafetyMode::Relaxed => "^6Relaxed",

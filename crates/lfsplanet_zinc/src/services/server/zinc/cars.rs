@@ -6,7 +6,7 @@ use insim::identifiers::ConnectionId;
 use insim_extra::kitcar::Context;
 
 use super::{
-    OpenDialog, Zinc, active_combo, active_combo_meta,
+    OpenDialog, Zinc,
     join::{EntryAccess, is_loaner_id},
     licence::{Driver, LadderEntry, OTHER_VEHICLES_CLASS, format_handicap},
 };
@@ -133,8 +133,7 @@ impl Zinc {
     pub(crate) fn cars_page(&self, ucid: ConnectionId, cx: &Context<'_>) -> Option<CarsPage> {
         let navigation = self.cars_navigation(ucid)?;
         let driver = *self.connected.get(&ucid)?;
-        let meta = active_combo_meta(cx);
-        let combo = active_combo(cx);
+        let meta = self.active_combo_meta(cx);
         let entries: Vec<_> = if let Some(meta) = meta.filter(|meta| !meta.entries.is_empty()) {
             meta.entries
                 .iter()
@@ -143,15 +142,6 @@ impl Zinc {
         } else {
             self.ladder
                 .entries()
-                .filter(|(_, entry)| {
-                    combo.is_none_or(|combo| {
-                        combo.vehicles.is_empty()
-                            || combo
-                                .vehicles
-                                .iter()
-                                .any(|allowed| allowed.vehicle == entry.vehicle)
-                    })
-                })
                 .map(|(_, entry)| (entry, None))
                 .collect()
         };
@@ -169,13 +159,13 @@ impl Zinc {
             self.other_drivers_by_class(ucid, cx, meta, &entries)
         });
         Some(CarsPage {
-            venue: combo.map_or_else(
+            venue: meta.map_or_else(
                 || {
                     cx.world()
                         .track()
                         .map_or_else(|| "Current venue".into(), |track| track.to_string())
                 },
-                insim_extra::kitcar::director::Combo::display_name,
+                |meta| meta.display_name.clone(),
             ),
             licence: format!(
                 "{} pts, SR {}",

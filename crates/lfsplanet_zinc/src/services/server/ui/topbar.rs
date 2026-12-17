@@ -12,7 +12,8 @@ use std::time::Duration;
 
 use insim::{identifiers::ConnectionId, insim::BtnStyle};
 use insim_extra::{
-    kitcar::{Context, director::Combo},
+    director::DirectorPhase,
+    kitcar::Context,
     ui::{self, Node, Ui},
     world::game::SessionKind,
 };
@@ -51,7 +52,7 @@ pub(crate) fn render(
     ui: &mut Ui<'_, Msg>,
 ) -> Node<Msg> {
     if let Some(bar) = zinc.garage_bar(ucid, cx) {
-        let countdown = prompts::garage_countdown(cx, ui);
+        let countdown = prompts::garage_countdown(zinc, cx, ui);
         return garage_bar_view(ucid, bar, countdown);
     }
     let in_lobby = cx.world().session().is_none();
@@ -72,9 +73,12 @@ pub(crate) fn render(
         plural(driver.points),
         format_rating(driver.safety_rating),
     );
-    let secondary = secondary_items(zinc.ladder(), &driver, cx);
+    let secondary = secondary_items(zinc, &driver);
     let text = pick_slide(&primary, &secondary, zinc, cx, ui);
-    if in_lobby && cx.director().is_some_and(|d| d.ready) {
+    if in_lobby
+        && matches!(cx.director().phase, DirectorPhase::Ready { .. })
+        && !zinc.is_setting_up(cx)
+    {
         lobby_bar(ucid, text)
     } else {
         button(text, right)
@@ -168,9 +172,9 @@ fn garage_button(ucid: ConnectionId, bar: GarageBar) -> Node<Msg> {
 }
 
 fn session_label(cx: &Context<'_>) -> String {
-    if let Some(director) = cx.director()
-        && director.warmup_ends_at.is_none()
-        && let Some((done, of)) = director.races
+    let director = cx.director();
+    if !matches!(director.phase, DirectorPhase::Practice { .. })
+        && let Some((done, of)) = director.rounds
     {
         return format!("^7Race {}/{of}", (done + 1).min(of));
     }
@@ -181,29 +185,13 @@ fn session_label(cx: &Context<'_>) -> String {
     }
 }
 
-fn secondary_items(ladder: &Ladder, driver: &Driver, cx: &Context<'_>) -> Vec<String> {
+fn secondary_items(zinc: &Zinc, driver: &Driver) -> [String; 3] {
     let capacity = text_capacity(WIDTH);
-    let mut items = vec![
-        next_unlock_summary(ladder, driver, capacity),
+    [
+        next_unlock_summary(zinc.ladder(), driver, capacity),
         "^8Type ^3!help ^8for commands".to_owned(),
         "^8Visit ^7lfspla^3.net".to_owned(),
-    ];
-    if let Some(director) = cx.director() {
-        let last_race = director.races.is_some_and(|(done, of)| done + 1 >= of);
-        let track = director.combo.map(|combo| combo.track);
-        if last_race
-            && let Some(next) = director
-                .next
-                .filter(|next| Some(next.track) != track)
-                .map(Combo::display_name)
-        {
-            items.push(format!(
-                "^3Next: {}",
-                fit_chars(&next, capacity.saturating_sub(6))
-            ));
-        }
-    }
-    items
+    ]
 }
 
 /// Interleave `status` on every even step and `secondary` items on odd steps

@@ -19,6 +19,7 @@ insim = { workspace = true, features = ["tokio"] }
 insim_extra = { workspace = true }
 lfsplanet_core = { workspace = true }
 object_store = { workspace = true }
+rand = { workspace = true }
 reqwest = { workspace = true }
 sea-orm = { workspace = true }
 serde = { workspace = true }
