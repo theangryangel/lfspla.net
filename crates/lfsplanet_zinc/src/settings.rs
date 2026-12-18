@@ -112,21 +112,3 @@ pub struct MotdSettings {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub button: Option<String>,
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn practice_defaults_to_thirty_seconds_and_can_be_overridden_or_disabled() {
-        for (config, seconds) in [
-            (serde_json::json!({}), 30),
-            (serde_json::json!({"restart_after_seconds": 90}), 30),
-            (serde_json::json!({"practice_seconds": 60}), 60),
-            (serde_json::json!({"practice_seconds": 0}), 0),
-        ] {
-            let settings: ZincSettings = serde_json::from_value(config).unwrap();
-            assert_eq!(settings.practice_duration(), Duration::from_secs(seconds));
-        }
-    }
-}

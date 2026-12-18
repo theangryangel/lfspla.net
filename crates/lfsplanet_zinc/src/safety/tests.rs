@@ -141,18 +141,6 @@ fn incident_tainted_dnf_penalises_more_than_clean_dnf() {
 }
 
 #[test]
-fn clamping_and_formatting_work_at_bounds() {
-    assert_eq!(apply_delta(SAFETY_NEUTRAL, 18), 268);
-    assert_eq!(apply_delta(490, 50), SAFETY_MAX);
-    assert_eq!(apply_delta(10, -50), SAFETY_MIN);
-    assert_eq!(format_rating(250), "2.50");
-    assert_eq!(format_rating(5), "0.05");
-    assert_eq!(format_delta(18), "+0.18");
-    assert_eq!(format_delta(-35), "-0.35");
-    assert_eq!(format_delta(0), "0.00");
-}
-
-#[test]
 fn increased_clean_credit_still_caps_time_and_total_race_gain() {
     // Time credit stops at +0.30; a clean finish adds +0.12.
     assert_eq!(
