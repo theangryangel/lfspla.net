@@ -412,6 +412,7 @@ impl<M> Dialog<M> {
             panel = panel.with_child(footer);
         }
         ui::container()
+            .always_on()
             .position_fixed()
             .inset(0)
             .flex()

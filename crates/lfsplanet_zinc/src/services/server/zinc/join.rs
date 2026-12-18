@@ -407,8 +407,10 @@ impl Zinc {
         }
         let meta = self.active_combo_meta(cx)?;
         let driver = self.loaded_driver(ucid)?;
+        let venue = meta.display_name.clone();
         let Some(car) = selected_vehicle(cx, ucid) else {
             return Some(GarageBar {
+                venue,
                 text: "^8Select a car to see required setup".into(),
                 variant_count: 0,
             });
@@ -418,11 +420,13 @@ impl Zinc {
                 let total = variants.len();
                 let clamped = index % total;
                 Some(GarageBar {
+                    venue,
                     text: self.format_garage_variant(&variants[clamped], clamped, total),
                     variant_count: total,
                 })
             }
             Err(text) => Some(GarageBar {
+                venue,
                 text,
                 variant_count: 0,
             }),

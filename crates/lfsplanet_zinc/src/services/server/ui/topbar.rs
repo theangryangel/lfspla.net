@@ -18,9 +18,12 @@ use insim_extra::{
     world::game::SessionKind,
 };
 
-use super::super::zinc::{
-    GarageStep, Msg, Zinc,
-    licence::{Driver, Ladder},
+use super::super::{
+    rotation::ZincCombo,
+    zinc::{
+        GarageStep, Msg, Zinc,
+        licence::{Driver, Ladder},
+    },
 };
 use super::{BUTTON_HEIGHT, dialog::text_capacity, prompts};
 use crate::{models::vehicle::vehicle_label, safety::format_rating};
@@ -30,6 +33,7 @@ pub(crate) const RIGHT_INSET: u16 = 25;
 pub(crate) const WIDTH: u16 = 38;
 /// Right margin when no native lap/position counter is shown (lobby & garage).
 pub(crate) const GARAGE_RIGHT_INSET: u16 = 2;
+pub(crate) const VENUE_WIDTH: u16 = 34;
 pub(crate) const LOBBY_CARS_WIDTH: u16 = 30;
 pub(crate) const LOBBY_GAP: u16 = 1;
 pub(crate) const GARAGE_WIDTH: u16 = 90;
@@ -41,6 +45,7 @@ pub(crate) const ROTATE_SECS: u64 = 10;
 /// View model for the always-on garage / car-select topbar.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct GarageBar {
+    pub(crate) venue: String,
     pub(crate) text: String,
     pub(crate) variant_count: usize,
 }
@@ -79,7 +84,8 @@ pub(crate) fn render(
         && matches!(cx.director().phase, DirectorPhase::Ready { .. })
         && !zinc.is_setting_up(cx)
     {
-        lobby_bar(ucid, text)
+        let venue = zinc.active_combo(cx).map(ZincCombo::display_name);
+        lobby_bar(ucid, venue, text)
     } else {
         button(text, right)
     }
@@ -96,25 +102,42 @@ fn button(text: String, right: u16) -> Node<Msg> {
         .h(BUTTON_HEIGHT)
 }
 
-fn lobby_bar(ucid: ConnectionId, status: String) -> Node<Msg> {
+fn venue_pill(venue: &str) -> Node<Msg> {
     let style = BtnStyle::default().light().white();
-    ui::row([
+    let label = format!("^7{}", fit_chars(venue, text_capacity(VENUE_WIDTH)));
+    ui::text(label, style)
+        .key("topbar-venue")
+        .w(VENUE_WIDTH)
+        .h(BUTTON_HEIGHT)
+        .flex_shrink(0)
+}
+
+fn lobby_bar(ucid: ConnectionId, venue: Option<&str>, status: String) -> Node<Msg> {
+    let style = BtnStyle::default().light().white();
+    let mut items = Vec::new();
+    if let Some(venue) = venue {
+        items.push(venue_pill(venue));
+    }
+    items.push(
         ui::clickable("^3Show available vehicles", style, Msg::ToggleCars(ucid))
             .key("lobby-cars")
             .w(LOBBY_CARS_WIDTH)
             .h(BUTTON_HEIGHT)
             .flex_shrink(0),
+    );
+    items.push(
         ui::text(status, style)
             .key("topbar-status")
             .w(WIDTH)
             .h(BUTTON_HEIGHT)
             .flex_shrink(0),
-    ])
-    .gap(LOBBY_GAP)
-    .position_fixed()
-    .top(0)
-    .right(GARAGE_RIGHT_INSET)
-    .h(BUTTON_HEIGHT)
+    );
+    ui::row(items)
+        .gap(LOBBY_GAP)
+        .position_fixed()
+        .top(0)
+        .right(GARAGE_RIGHT_INSET)
+        .h(BUTTON_HEIGHT)
 }
 
 fn garage_bar_view(ucid: ConnectionId, bar: GarageBar, countdown: Option<String>) -> Node<Msg> {
@@ -129,6 +152,7 @@ fn garage_bar_view(ucid: ConnectionId, bar: GarageBar, countdown: Option<String>
                 .flex_shrink(0),
         );
     }
+    items.push(venue_pill(&bar.venue));
     items.push(garage_button(ucid, bar));
     ui::row(items)
         .always_on()
