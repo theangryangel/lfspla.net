@@ -12,7 +12,8 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 /// An ISO 3166-1 country, stored as its alpha-2 code.
 ///
 /// Invalid country codes are rejected when reading rows.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, utoipa::ToSchema)]
+#[schema(value_type = String)]
 pub struct CountryCode(pub Country);
 
 impl CountryCode {

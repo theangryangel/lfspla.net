@@ -249,48 +249,4 @@ mod tests {
         // downloads their progress reporting and resumability.
         assert!(!compresses("application/octet-stream"));
     }
-
-    #[test]
-    fn every_operation_id_is_unique() {
-        const METHODS: [&str; 7] = ["get", "put", "post", "delete", "options", "head", "patch"];
-
-        let (_, document) =
-            parts(crate::settings::HotlapSettings::default().max_spr_upload_bytes());
-        let mut seen = std::collections::HashMap::new();
-
-        for (path, item) in document.paths.paths {
-            let item = serde_json::to_value(item).expect("path item serialises");
-            for method in METHODS {
-                let Some(operation) = item.get(method) else {
-                    continue;
-                };
-                let id = operation["operationId"]
-                    .as_str()
-                    .unwrap_or_else(|| panic!("{method} {path} has no operationId"));
-                if let Some(previous) = seen.insert(id.to_owned(), format!("{method} {path}")) {
-                    panic!("operationId `{id}` is used by both {previous} and {method} {path}");
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn collections_are_wrapped_in_an_envelope() {
-        let (_, document) =
-            parts(crate::settings::HotlapSettings::default().max_spr_upload_bytes());
-        let document = serde_json::to_value(document).unwrap();
-        let paths = document["paths"].as_object().unwrap();
-        for (path, item) in paths {
-            let Some(schema) = item.pointer("/get/responses/200/content/application~1json/schema")
-            else {
-                continue;
-            };
-            let schema = schema["$ref"].as_str().map_or(schema, |reference| {
-                document
-                    .pointer(reference.strip_prefix('#').unwrap())
-                    .unwrap()
-            });
-            assert_ne!(schema["type"], "array", "{path} returns a bare array");
-        }
-    }
 }

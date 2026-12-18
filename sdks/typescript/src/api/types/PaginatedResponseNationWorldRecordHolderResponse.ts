@@ -15,7 +15,7 @@ export namespace PaginatedResponseNationWorldRecordHolderResponse {
 
   export namespace Items {
     export interface Item {
-      country_code: string;
+      country_code: LfsplanetApi.CountryCode;
       position: number;
       world_records: number;
     }

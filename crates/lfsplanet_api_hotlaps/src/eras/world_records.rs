@@ -8,11 +8,9 @@ use axum::{
     Json,
     extract::{Query, State},
 };
-use lfsplanet_core::models::player::{Column as PlayerColumn, Entity as PlayerEntity};
+use lfsplanet_core::country::CountryCode;
 use lfsplanet_hotlaps::models::era::rank_world_record_holders;
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
 use serde::Serialize;
-use std::collections::HashMap;
 use utoipa::ToSchema;
 #[derive(Debug, Serialize, ToSchema)]
 pub(crate) struct WorldRecordHolderResponse {
@@ -26,7 +24,7 @@ pub(crate) struct WorldRecordHolderResponse {
 #[derive(Debug, Serialize, ToSchema)]
 pub(crate) struct NationWorldRecordHolderResponse {
     position: i64,
-    country_code: String,
+    country_code: CountryCode,
     world_records: i64,
 }
 
@@ -148,13 +146,9 @@ pub(crate) async fn list(
         offset,
         pagination.per_page,
     );
-    let mut players: HashMap<_, _> = PlayerEntity::find()
-        .filter(PlayerColumn::Id.is_in(page.iter().map(|holder| holder.player_id)))
-        .all(&transaction)
-        .await?
-        .into_iter()
-        .map(|player| (player.id, player))
-        .collect();
+    let mut players =
+        PlayerSummary::load_by_ids(&transaction, page.iter().map(|holder| holder.player_id))
+            .await?;
     let items = page
         .into_iter()
         .map(|holder| {
@@ -166,7 +160,7 @@ pub(crate) async fn list(
             })?;
             Ok(WorldRecordHolderResponse {
                 position: holder.position,
-                player: player.into(),
+                player,
                 world_records: holder.world_records,
             })
         })
@@ -178,29 +172,15 @@ pub(crate) async fn list(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use axum::{
-        body::{Body, to_bytes},
-        http::{Request, StatusCode},
-    };
-    use tower::ServiceExt;
+    use axum::http::StatusCode;
+    use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
 
-    async fn get(state: &HotlapsApiState, suffix: &str) -> (StatusCode, serde_json::Value) {
-        let app = super::super::router(state.hotlaps.max_spr_upload_bytes())
-            .with_state(state.clone())
-            .split_for_parts()
-            .0;
-        let response = app
-            .oneshot(
-                Request::builder()
-                    .uri(format!("/api/v1/eras/2026-09-23/world-records{suffix}"))
-                    .body(Body::empty())
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
-        let status = response.status();
-        let bytes = to_bytes(response.into_body(), 1024 * 1024).await.unwrap();
-        (status, serde_json::from_slice(&bytes).unwrap())
+    async fn get(app: &axum::Router, suffix: &str) -> (StatusCode, serde_json::Value) {
+        crate::get_json(
+            app,
+            &format!("/api/v1/eras/2026-09-23/world-records{suffix}"),
+        )
+        .await
     }
 
     #[sqlx::test(migrator = "lfsplanet_core::db::MIGRATOR")]
@@ -212,13 +192,10 @@ mod tests {
             .execute(&pool)
             .await?;
         let database = sea_orm::SqlxPostgresConnector::from_sqlx_postgres_pool(pool.clone());
-        let state = HotlapsApiState::for_tests(database.clone());
+        let app = crate::router(HotlapsApiState::for_tests(database.clone()));
+        assert_eq!(get(&app, "/teams").await.1["items"], serde_json::json!([]));
         assert_eq!(
-            get(&state, "/teams").await.1["items"],
-            serde_json::json!([])
-        );
-        assert_eq!(
-            get(&state, "/nations").await.1["items"],
+            get(&app, "/nations").await.1["items"],
             serde_json::json!([])
         );
         sqlx::raw_sql(r"
@@ -256,7 +233,7 @@ mod tests {
             .await?
             .unwrap();
         era.rebuild_personal_bests(&database).await?;
-        let (status, teams) = get(&state, "/teams").await;
+        let (status, teams) = get(&app, "/teams").await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(teams["pagination"]["total_items"], 4);
         let rows = teams["items"].as_array().unwrap();
@@ -271,22 +248,22 @@ mod tests {
         );
         assert_eq!(rows[0]["team"]["name"], "WR Alpha");
         assert_eq!(rows[0]["team"]["member_count"], 2);
-        let (_, page) = get(&state, "/teams?per_page=1&page=3").await;
+        let (_, page) = get(&app, "/teams?per_page=1&page=3").await;
         assert_eq!(page["items"][0]["position"], 2);
         assert_eq!(page["pagination"]["total_pages"], 4);
         assert_eq!(
-            get(&state, "/teams?page=5&per_page=1").await.1["items"],
+            get(&app, "/teams?page=5&per_page=1").await.1["items"],
             serde_json::json!([])
         );
         assert_eq!(
-            get(&state, "/teams?per_page=0").await.0,
+            get(&app, "/teams?per_page=0").await.0,
             StatusCode::BAD_REQUEST
         );
-        let (_, nations) = get(&state, "/nations").await;
+        let (_, nations) = get(&app, "/nations").await;
         assert_eq!(nations["items"][0]["country_code"], "GB");
         assert_eq!(nations["items"][0]["world_records"], 2);
         assert_eq!(nations["items"][1]["world_records"], 1);
-        let (_, personal) = get(&state, "").await;
+        let (_, personal) = get(&app, "").await;
         assert_eq!(personal["items"][0]["world_records"], 2);
         // Membership and nationality changes apply immediately, even to older records.
         sqlx::raw_sql(
@@ -299,12 +276,12 @@ mod tests {
         )
         .execute(&pool)
         .await?;
-        let (_, teams) = get(&state, "/teams").await;
+        let (_, teams) = get(&app, "/teams").await;
         assert_eq!(teams["pagination"]["total_items"], 3);
         assert_eq!(teams["items"][0]["team"]["name"], "WR Gamma");
         assert_eq!(teams["items"][1]["position"], 2);
         assert_eq!(teams["items"][2]["position"], 2);
-        let (_, nations) = get(&state, "/nations").await;
+        let (_, nations) = get(&app, "/nations").await;
         assert_eq!(nations["pagination"]["total_items"], 1);
         assert_eq!(nations["items"][0]["country_code"], "DE");
         Ok(())

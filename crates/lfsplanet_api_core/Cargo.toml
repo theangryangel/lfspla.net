@@ -11,10 +11,10 @@ doctest = false
 
 [dependencies]
 axum = { workspace = true }
-celes = { workspace = true }
 hex = { workspace = true }
 insim_core = { workspace = true }
 lfsplanet_core = { workspace = true }
+lfsplanet_country_ext = { workspace = true }
 oauth2 = { workspace = true }
 object_store = { workspace = true }
 rand = { workspace = true }

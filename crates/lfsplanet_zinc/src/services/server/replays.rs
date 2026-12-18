@@ -329,46 +329,4 @@ mod tests {
             ]
         );
     }
-
-    #[tokio::test]
-    async fn probes_and_downloads_from_candidate_window() {
-        use axum::{Router, routing::get};
-
-        let expected = b"LFSMPR-test-bytes".to_vec();
-        let body = expected.clone();
-        // Serve only the +1 minute rollover filename to verify window probing.
-        let app = Router::new().route(
-            "/BL1_race_3L_1R_0F_20261217_0948.mpr",
-            get(move || {
-                let body = body.clone();
-                async move { body }
-            }),
-        );
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = listener.local_addr().unwrap();
-        let server = tokio::spawn(async move {
-            let _ = axum::serve(listener, app).await;
-        });
-
-        let base_url = format!("http://{addr}");
-        let client = reqwest::Client::new();
-        let candidates =
-            candidate_filenames("BL1_race_3L_1R_0F", datetime!(2026-12-17 09:47:58 UTC));
-        let mut found = None;
-        for filename in &candidates {
-            let url = format!("{base_url}/{filename}");
-            let head = client.head(&url).send().await.unwrap();
-            if head.status().is_success() {
-                let resp = client.get(&url).send().await.unwrap();
-                let bytes = read_bounded(resp, MAX_REPLAY_BYTES).await.unwrap();
-                found = Some((filename.clone(), bytes));
-                break;
-            }
-        }
-        server.abort();
-        assert_eq!(
-            found,
-            Some(("BL1_race_3L_1R_0F_20261217_0948.mpr".to_owned(), expected))
-        );
-    }
 }

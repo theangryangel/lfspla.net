@@ -1,12 +1,17 @@
 //! Shared summary DTOs used across API v1 domain crates.
 
 use std::borrow::Cow;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
-use celes::Country;
-use lfsplanet_core::models::{
-    Track as TrackRecord, TrackLocation, Vehicle as VehicleRecord, team, track,
+use lfsplanet_core::{
+    country::CountryCode,
+    models::{
+        Track as TrackRecord, TrackLocation, Vehicle as VehicleRecord, player, team, track, vehicle,
+    },
+    track_id::TrackId,
+    vehicle_id::VehicleId,
 };
+use lfsplanet_country_ext::FlagCode;
 use sea_orm::{ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter};
 use serde::Serialize;
 use utoipa::ToSchema;
@@ -20,21 +25,42 @@ pub struct PlayerSummary {
     pub lfs_username: String,
     pub display_name: String,
     #[schema(example = "GB", required)]
-    pub country_code: Option<String>,
+    pub country_code: Option<CountryCode>,
     #[schema(example = "gb-sct", required)]
-    pub flag_code: Option<String>,
+    pub flag_code: Option<FlagCode>,
+}
+
+impl PlayerSummary {
+    pub async fn load_by_ids(
+        database: &impl ConnectionTrait,
+        ids: impl IntoIterator<Item = i64>,
+    ) -> Result<HashMap<i64, Self>, ApiError> {
+        let ids: Vec<i64> = ids
+            .into_iter()
+            .collect::<HashSet<_>>()
+            .into_iter()
+            .collect();
+        if ids.is_empty() {
+            return Ok(HashMap::new());
+        }
+        Ok(player::Entity::find()
+            .filter(player::Column::Id.is_in(ids))
+            .all(database)
+            .await?
+            .into_iter()
+            .map(|player| (player.id, player.into()))
+            .collect())
+    }
 }
 
 impl From<lfsplanet_core::models::Player> for PlayerSummary {
     fn from(player: lfsplanet_core::models::Player) -> Self {
         Self {
             id: player.id,
-            flag_code: player.flag_code.map(|code| code.as_str().to_owned()),
+            flag_code: player.flag_code,
             lfs_username: player.lfs_username,
             display_name: player.display_name,
-            country_code: player
-                .country_code
-                .map(|country_code| country_code.as_str().to_owned()),
+            country_code: player.country_code,
         }
     }
 }
@@ -54,18 +80,17 @@ impl CodeNameSummary {
         }
     }
 
-    pub fn from_country_code(code: String) -> Self {
-        match Country::from_alpha2(&code) {
-            Ok(country) => Self::new(country.alpha2, country.long_name),
-            Err(_) => Self::new(code.clone(), code),
-        }
-    }
-
     /// Matches the country code or name literally.
     pub fn matches(&self, search: &str) -> bool {
         search.is_empty()
             || self.code.to_lowercase().contains(search)
             || self.name.to_lowercase().contains(search)
+    }
+}
+
+impl From<CountryCode> for CodeNameSummary {
+    fn from(code: CountryCode) -> Self {
+        Self::new(code.0.alpha2, code.0.long_name)
     }
 }
 
@@ -233,6 +258,45 @@ impl TrackSummary {
                 .and_then(|id| attachments.get(&id).cloned()),
         ))
     }
+
+    pub async fn load_by_ids(
+        database: &impl ConnectionTrait,
+        ids: impl IntoIterator<Item = TrackId>,
+    ) -> Result<HashMap<TrackId, Self>, ApiError> {
+        let ids: Vec<TrackId> = ids
+            .into_iter()
+            .collect::<HashSet<_>>()
+            .into_iter()
+            .collect();
+        if ids.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let tracks = track::Entity::find()
+            .filter(track::Column::Id.is_in(ids))
+            .all(database)
+            .await?;
+        if tracks.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let attachments = attachments::load(
+            database,
+            tracks
+                .iter()
+                .flat_map(|track| [track.image_attachment_id, track.outline_attachment_id])
+                .flatten(),
+        )
+        .await?;
+        let locations = TrackLocationSummary::load(database).await?;
+        tracks
+            .into_iter()
+            .map(|track| {
+                Ok((
+                    track.id,
+                    Self::from_record(track, &attachments, &locations)?,
+                ))
+            })
+            .collect()
+    }
 }
 
 /// Metadata for one canonical Live for Speed vehicle.
@@ -271,5 +335,37 @@ impl VehicleSummary {
             })
             .flatten();
         Self::new(vehicle.id, vehicle.name, vehicle.license, image)
+    }
+
+    pub async fn load_by_ids(
+        database: &impl ConnectionTrait,
+        ids: impl IntoIterator<Item = VehicleId>,
+    ) -> Result<HashMap<VehicleId, Self>, ApiError> {
+        let ids: Vec<VehicleId> = ids
+            .into_iter()
+            .collect::<HashSet<_>>()
+            .into_iter()
+            .collect();
+        if ids.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let vehicles = vehicle::Entity::find()
+            .filter(vehicle::Column::Id.is_in(ids))
+            .all(database)
+            .await?;
+        if vehicles.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let attachments = attachments::load(
+            database,
+            vehicles
+                .iter()
+                .filter_map(|vehicle| vehicle.image_attachment_id),
+        )
+        .await?;
+        Ok(vehicles
+            .into_iter()
+            .map(|vehicle| (vehicle.id, Self::from_record(vehicle, &attachments)))
+            .collect())
     }
 }

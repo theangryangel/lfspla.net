@@ -1,3 +1,4 @@
+use lfsplanet_core::country::CountryCode;
 use sea_orm::{ConnectionTrait, DbBackend, DbErr, FromQueryResult, Statement};
 
 use super::{count, limit_value};
@@ -96,7 +97,7 @@ pub async fn standings(
 #[derive(Debug, Clone, FromQueryResult)]
 pub struct NationStanding {
     pub position: i64,
-    pub country_code: String,
+    pub country_code: CountryCode,
     pub points: i64,
     pub drivers: i64,
     pub races: i64,

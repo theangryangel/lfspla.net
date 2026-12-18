@@ -2,7 +2,7 @@ use std::path::Path;
 
 use insim::core::vehicle::Vehicle;
 use insim_extra::commands::time::{Month, TimeOfDay};
-use insim_extra::kitcar::director::Handicap;
+use insim_extra::director::Handicap;
 use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, SqlxPostgresConnector, TransactionTrait};
 
 use super::*;
@@ -201,23 +201,20 @@ async fn seeds_idempotently_and_converts_to_director_combo(
     assert!(!driver.can_drive(&ladder, Vehicle::Lx4, Handicap::default()));
     driver.safety_rating = 300;
     assert!(driver.can_drive(&ladder, Vehicle::Lx4, Handicap::default()));
-    let director_combo = stored_combo.to_director_combo(
+    let director_config = stored_combo.to_director_config(
         &stored_track,
-        Some("South City Classic"),
         [Vehicle::Uf1, Vehicle::Xfg, Vehicle::Xrt, Vehicle::Lx4],
     )?;
-    assert_eq!(director_combo.name.as_deref(), Some("South City Classic"));
-    assert_eq!(
-        director_combo.time,
-        [
+    assert!(matches!(
+        director_config.time,
+        Some(
             TimeOfDay::Set {
                 date: Some((21, Month::Mar)),
                 at: Some((17, 0)),
                 utc: None,
                 speed: 60,
-            },
-            TimeOfDay::live(),
-        ]
-    );
+            } | TimeOfDay::Live { .. }
+        )
+    ));
     Ok(())
 }

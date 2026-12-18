@@ -1,26 +1,24 @@
 //! Race lifecycle, result scoring, and live incident event handlers.
 
 use insim::{
-    identifiers::ConnectionId,
+    identifiers::{ConnectionId, PlayerId},
     insim::{Con, Flg, FlgType, Mso, Obh, PenaltyInfo, PlayerType, RaceConfirmFlags, Res},
 };
 use insim_extra::{
-    kitcar::{
-        Context, Effects,
-        director::{Combo, Handicap, Layout},
-    },
+    director::{DirectorEvent, Handicap, Layout},
+    kitcar::{Context, Effects},
     world::{
         World,
         event::{SessionEnded, SessionStarted, TrackChanged},
         game::SessionKind,
-        race::RaceEvent,
+        race::{FinishStatus, RaceEvent},
     },
 };
 
 use time::OffsetDateTime;
 
 use super::{
-    Msg, Zinc, active_combo,
+    Msg, Zinc,
     licence::{MTC_MAX_BYTES, fit_chat},
     race::{Incident, IncidentFeedback, Race},
 };
@@ -28,7 +26,7 @@ use crate::{
     models::incident::IncidentKind,
     race_length::RaceLength,
     safety::{DISQUALIFIED, SafetyMode, apply_delta, format_delta, format_rating},
-    services::server::{replays::parse_saved_replay, rotation::ZincComboMeta},
+    services::server::{replays::parse_saved_replay, rotation::ZincCombo},
 };
 
 fn connection_by_uname<'a>(
@@ -41,19 +39,34 @@ fn connection_by_uname<'a>(
         .map(|conn| (conn.ucid, conn.uname.as_str(), conn.pname.as_str()))
 }
 
+/// The connection of a human still racing as `plid`: in a race, and not
+/// yet finished. Yellows and collisions only count against them.
+fn racer(world: &World, plid: PlayerId) -> Option<ConnectionId> {
+    let racing = world.session().is_some_and(SessionKind::is_race)
+        && world
+            .entrant_by_plid(plid)
+            .is_some_and(|entrant| matches!(entrant.status, FinishStatus::Racing));
+    if !racing {
+        return None;
+    }
+    let player = world.player(plid)?;
+    if player.ptype.contains(PlayerType::AI) {
+        return None;
+    }
+    Some(world.connection(player.ucid)?.ucid)
+}
+
 impl Zinc {
     pub(super) fn announce_venue_if_changed(&mut self, cx: &Context<'_>) -> Effects<Msg> {
-        let Some(combo) = active_combo(cx) else {
+        let Some(combo) = self.active_combo(cx) else {
             return Effects::none();
         };
-        let Some(meta) = combo.extension::<ZincComboMeta>() else {
-            return Effects::none();
-        };
-        if self.announced_combo.as_deref() == Some(meta.combo_id.as_str()) {
+        if self.announced_combo.as_deref() == Some(combo.meta.combo_id.as_str()) {
             return Effects::none();
         }
-        self.announced_combo = Some(meta.combo_id.clone());
-        Effects::new().message(format_venue_announcement(combo, meta), ConnectionId::ALL)
+        let announcement = format_venue_announcement(combo);
+        self.announced_combo = Some(combo.meta.combo_id.clone());
+        Effects::new().message(announcement, ConnectionId::ALL)
     }
 
     fn grant_points(
@@ -65,7 +78,7 @@ impl Zinc {
         notice: impl FnOnce(u32) -> String,
     ) -> Effects<Msg> {
         let before = self.driver(ucid);
-        let driver = self.connected.entry(ucid).or_default();
+        let driver = self.driver_mut(ucid);
         driver.points = driver.points.saturating_add(delta);
         let after = *driver;
 
@@ -99,10 +112,11 @@ impl Zinc {
             let Some((ucid, _, _)) = connection_by_uname(world, &award.uname) else {
                 continue;
             };
-            let driver = self.connected.entry(ucid).or_default();
+            let driver = self.driver_mut(ucid);
             let before = *driver;
             driver.safety_rating = apply_delta(driver.safety_rating, award.delta);
-            let unlocked = driver
+            let after = *driver;
+            let unlocked = after
                 .unlocked_since(before, &self.ladder)
                 .map(ToString::to_string)
                 .collect::<Vec<_>>();
@@ -112,7 +126,7 @@ impl Zinc {
                     format!(
                         "{colour}{} SR^7 (now ^6{}^7)",
                         format_delta(award.delta),
-                        format_rating(driver.safety_rating)
+                        format_rating(after.safety_rating)
                     ),
                     ucid,
                 );
@@ -168,28 +182,21 @@ impl Zinc {
 /// Record a confirmed, clean result; total points (finish + any class/podium
 /// bonus) are granted and reported together when the race finishes.
 pub(super) fn result(zinc: &mut Zinc, res: &Res, cx: &Context<'_>) -> Effects<Msg> {
-    // Keep final flags even for disqualified results that earn no points.
-    if res.reqi.0 == 0
-        && res.confirm.contains(RaceConfirmFlags::CONFIRMED)
-        && let Some(race) = &mut zinc.race
-    {
-        race.confirm_result(cx.world(), res);
-    }
-    let counts = res.reqi.0 == 0
-        && res.confirm.contains(RaceConfirmFlags::CONFIRMED)
-        && !res.confirm.intersects(DISQUALIFIED)
-        && res.resultnum != 255
-        && !res.uname.is_empty();
-    let ai = cx
-        .world()
-        .player(res.plid)
-        .is_some_and(|player| player.ptype.contains(PlayerType::AI));
-    if !counts || ai {
+    if res.reqi.0 != 0 || !res.confirm.contains(RaceConfirmFlags::CONFIRMED) {
         return Effects::none();
     }
     let Some(race) = &mut zinc.race else {
         return Effects::none();
     };
+    // Keep final flags even for disqualified results that earn no points.
+    race.confirm_result(cx.world(), res);
+    let ai = cx
+        .world()
+        .player(res.plid)
+        .is_some_and(|player| player.ptype.contains(PlayerType::AI));
+    if res.confirm.intersects(DISQUALIFIED) || res.resultnum == 255 || res.uname.is_empty() || ai {
+        return Effects::none();
+    }
     if let Some(cap) = race.exceeded_incident_cap(&res.uname) {
         let effects = connection_by_uname(cx.world(), &res.uname).map_or_else(
             Effects::none,
@@ -242,10 +249,12 @@ fn incident_feedback_effects(ucid: ConnectionId, fb: IncidentFeedback) -> Effect
 fn record_incident(
     zinc: &mut Zinc,
     world: &World,
-    ucid: ConnectionId,
-    plid: insim::identifiers::PlayerId,
+    plid: PlayerId,
     incident: Incident,
 ) -> Effects<Msg> {
+    let Some(ucid) = racer(world, plid) else {
+        return Effects::none();
+    };
     zinc.race
         .as_mut()
         .and_then(|race| race.incident(world, plid, incident))
@@ -253,16 +262,15 @@ fn record_incident(
 }
 
 pub(super) fn flagged(zinc: &mut Zinc, flg: &Flg, cx: &Context<'_>) -> Effects<Msg> {
-    let Some(ucid) = Zinc::racer(cx.world(), flg.plid) else {
+    let Some(ucid) = racer(cx.world(), flg.plid) else {
         return Effects::none();
     };
     match (flg.flag, flg.offon) {
         (FlgType::Yellow, true) => {
-            zinc.connected.entry(ucid).or_default().yellows += 1;
+            zinc.driver_mut(ucid).yellows += 1;
             record_incident(
                 zinc,
                 cx.world(),
-                ucid,
                 flg.plid,
                 Incident::new(IncidentKind::YellowFlag),
             )
@@ -294,18 +302,18 @@ pub(super) fn collided(zinc: &mut Zinc, con: &Con, cx: &Context<'_>) -> Effects<
     let speed = con.spclose.to_metres_per_sec();
     let now = cx.now();
     for (plid, other) in [(con.a.plid, con.b.plid), (con.b.plid, con.a.plid)] {
-        if let Some(ucid) = Zinc::racer(cx.world(), plid) {
+        if let Some(ucid) = racer(cx.world(), plid) {
             if let Some(race) = &mut zinc.race {
                 race.mark_blue_flag_collision(plid);
                 let (is_new, feedback) = race.record_collision(cx.world(), plid, other, speed, now);
                 if is_new {
-                    zinc.connected.entry(ucid).or_default().collisions += 1;
+                    zinc.driver_mut(ucid).collisions += 1;
                 }
                 if let Some(fb) = feedback {
                     effects = effects.and(incident_feedback_effects(ucid, fb));
                 }
             } else {
-                zinc.connected.entry(ucid).or_default().collisions += 1;
+                zinc.driver_mut(ucid).collisions += 1;
             }
         }
     }
@@ -313,13 +321,9 @@ pub(super) fn collided(zinc: &mut Zinc, con: &Con, cx: &Context<'_>) -> Effects<
 }
 
 pub(super) fn object_hit(zinc: &mut Zinc, obh: &Obh, cx: &Context<'_>) -> Effects<Msg> {
-    let Some(ucid) = Zinc::racer(cx.world(), obh.plid) else {
-        return Effects::none();
-    };
     record_incident(
         zinc,
         cx.world(),
-        ucid,
         obh.plid,
         Incident {
             closing_speed: Some(obh.spclose.to_metres_per_sec()),
@@ -345,19 +349,16 @@ pub(super) fn session_started(
     cx: &Context<'_>,
 ) -> Effects<Msg> {
     let world = cx.world();
-    let effects = zinc
-        .finish_race(world)
-        .and(zinc.recheck_tyres(cx))
-        .and(zinc.announce_venue_if_changed(cx));
+    let effects = zinc.finish_race(world).and(zinc.recheck_tyres(cx));
     let SessionKind::Race { laps, .. } = event.kind else {
         return effects;
     };
-    let combo = active_combo(cx);
-    let layout = combo.and_then(|combo| match &combo.layout {
+    let combo = zinc.active_combo(cx);
+    let layout = combo.and_then(|combo| match &combo.config.layout {
         Some(Layout::Axload(name)) => Some(name.clone()),
         _ => None,
     });
-    let meta = combo.and_then(|combo| combo.extension::<ZincComboMeta>().cloned());
+    let meta = combo.map(|combo| combo.meta.clone());
     zinc.race = RaceLength::try_from(laps)
         .ok()
         .and_then(|length| Race::start(world, layout, length, meta, zinc.xp_rate));
@@ -421,13 +422,9 @@ pub(super) fn race_event(zinc: &mut Zinc, event: &RaceEvent, cx: &Context<'_>) -
                 PenaltyInfo::Dt | PenaltyInfo::Sg | PenaltyInfo::Seconds30 | PenaltyInfo::Seconds45
             ) =>
         {
-            let Some(ucid) = Zinc::racer(world, *plid) else {
-                return Effects::none();
-            };
             record_incident(
                 zinc,
                 world,
-                ucid,
                 *plid,
                 Incident {
                     detail: Some(serde_json::json!({ "penalty": newpen, "reason": reason })),
@@ -435,23 +432,30 @@ pub(super) fn race_event(zinc: &mut Zinc, event: &RaceEvent, cx: &Context<'_>) -
                 },
             )
         }
-        RaceEvent::TeleportedToPits { plid, .. } => {
-            let Some(ucid) = Zinc::racer(world, *plid) else {
-                return Effects::none();
-            };
-            record_incident(
-                zinc,
-                world,
-                ucid,
-                *plid,
-                Incident::new(IncidentKind::TeleportToPits),
-            )
-        }
+        RaceEvent::TeleportedToPits { plid, .. } => record_incident(
+            zinc,
+            world,
+            *plid,
+            Incident::new(IncidentKind::TeleportToPits),
+        ),
         _ => Effects::none(),
     }
 }
 
-fn format_venue_announcement(combo: &Combo, meta: &ZincComboMeta) -> String {
+pub(super) fn director_event(
+    zinc: &mut Zinc,
+    event: &DirectorEvent,
+    cx: &Context<'_>,
+) -> Effects<Msg> {
+    match event {
+        DirectorEvent::Ready(_) => zinc.announce_venue_if_changed(cx),
+        DirectorEvent::RaceEnded(ended) if ended.is_final() => zinc.rotate_now(cx),
+        _ => Effects::none(),
+    }
+}
+
+fn format_venue_announcement(combo: &ZincCombo) -> String {
+    let meta = &combo.meta;
     let safety = match meta.safety_mode {
         SafetyMode::Standard => "^2Standard",
         SafetyMode::Relaxed => "^6Relaxed",

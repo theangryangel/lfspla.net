@@ -1,7 +1,7 @@
 //! Narrow, complete reads of published chart personal bests for Pubstat.
 use super::SteeringInput;
 use insim_core::{track::Track, vehicle::Vehicle};
-use lfsplanet_core::{track_id::TrackId, vehicle_id::VehicleId};
+use lfsplanet_core::{country::CountryCode, track_id::TrackId, vehicle_id::VehicleId};
 use sea_orm::{ActiveEnum, ConnectionTrait, DbBackend, DbErr, FromQueryResult, Statement};
 
 #[derive(Debug, FromQueryResult)]
@@ -24,7 +24,7 @@ pub struct Filters<'a> {
     pub track: Option<Track>,
     pub car: Option<Vehicle>,
     pub steering: Option<SteeringInput>,
-    pub country: Option<&'a str>,
+    pub country: Option<CountryCode>,
     pub leaders_only: bool,
 }
 
@@ -64,7 +64,7 @@ ORDER BY chart.track_id, chart.vehicle_id, pb.position
             filters.track.map(TrackId).into(),
             filters.car.map(VehicleId).into(),
             filters.steering.map(|steering| steering.to_value()).into(),
-            filters.country.map(str::to_owned).into(),
+            filters.country.into(),
             filters.leaders_only.into(),
         ],
     ))

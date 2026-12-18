@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 
 use insim::core::vehicle::Vehicle;
-use insim_extra::kitcar::director::Handicap;
+use insim_extra::director::Handicap;
 use lfsplanet_core::vehicle_id::VehicleId;
 use sea_orm::QuerySelect;
 use sea_orm::entity::prelude::*;

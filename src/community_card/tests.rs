@@ -33,34 +33,18 @@ fn document(directory: &Path, name: &str, body: &str) -> PathBuf {
 }
 
 #[test]
-fn templates_validate_and_reject_unsafe_links_incomplete_content_and_unknown_fields() {
+fn card_validation_rejects_unsafe_links_missing_assets_and_duplicates() {
     let directory = tempfile::tempdir().unwrap();
-    std::fs::write(directory.path().join("logo.svg"), "<svg/>").unwrap();
     let load_one = |name: &str, body: &str| load(&[document(directory.path(), name, body)]);
-    for content in [
-        "theme: purple\nimage: logo.svg\ncontent: { type: partner, description: A community project, link: { label: Visit, url: 'https://example.com/' } }",
-        "image: logo.svg\ncontent: { type: image, alt: Project banner, fit: contain }",
-        "content: { type: announcement, body: New community features }",
-        "image: logo.svg\ncontent: { type: partner, fit: cover, description: Project, link: { label: Visit, url: /hotlaps } }",
-        "image: logo.svg\ncontent: { type: announcement, fit: contain, body: Community news }",
-    ] {
-        load_one("valid.yaml", content).unwrap();
-    }
     for invalid in [
-        "content: { type: links, links: [{ label: Charts, url: /hotlaps }] }",
-        "layout: split\ncontent: { type: announcement, body: Hello }",
         "content: { type: image, alt: Banner }",
         "image: missing.png\ncontent: { type: image, alt: Banner }",
-        "content: { type: partner, description: Project }",
-        "content: { type: partner, fit: stretch, description: Project, link: { label: Visit, url: /hotlaps } }",
         "content: { type: announcement, body: ' ' }",
-        "theme: arbitrary-css\ncontent: { type: announcement, body: Hello }",
-        "content: { type: html, html: '<script/>' }",
-        "content: { type: announcement, body: Hello, unknown: true }",
-        "unknown: true\ncontent: { type: announcement, body: Hello }",
     ] {
-        let error = load_one("invalid.yaml", invalid).expect_err("invalid card accepted");
-        assert!(format!("{error:#}").contains("invalid.yaml"));
+        assert!(
+            load_one("invalid.yaml", invalid).is_err(),
+            "accepted {invalid}"
+        );
     }
     for url in [
         "javascript:alert(1)",

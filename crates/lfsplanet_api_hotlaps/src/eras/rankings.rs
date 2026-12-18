@@ -1,6 +1,6 @@
 //! Rankings offered by an era, and their standings.
 
-use lfsplanet_core::milliseconds::Milliseconds;
+use lfsplanet_core::{country::CountryCode, milliseconds::Milliseconds};
 
 use super::response::Chart;
 use crate::hotlaps::response::Hotlap;
@@ -112,7 +112,7 @@ pub(crate) struct RankingStandings<T> {
 #[derive(Debug, Serialize, ToSchema)]
 pub(crate) struct NationRankingEntryResponse {
     position: i64,
-    country_code: String,
+    country_code: CountryCode,
     points: i64,
     handicap_ms: Milliseconds,
     contributing_laps: i64,
@@ -349,8 +349,8 @@ pub(crate) async fn players(
                         id: row.player_id,
                         lfs_username: row.lfs_username,
                         display_name: row.display_name,
-                        country_code: row.country_code.map(|code| code.as_str().to_owned()),
-                        flag_code: row.flag_code.map(|code| code.as_str().to_owned()),
+                        country_code: row.country_code,
+                        flag_code: row.flag_code,
                     },
                     completed_charts: row.completed_charts,
                     total_charts,
@@ -392,7 +392,7 @@ pub(crate) async fn nations(
             .into_iter()
             .map(|row| NationRankingEntryResponse {
                 position: row.position,
-                country_code: row.country_code.as_str().to_owned(),
+                country_code: row.country_code,
                 points: row.points,
                 handicap_ms: row.handicap_ms,
                 contributing_laps: row.contributing_laps,
@@ -501,24 +501,6 @@ pub(crate) async fn nation_contributions(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use axum::{
-        body::{Body, to_bytes},
-        http::Request,
-    };
-    use tower::ServiceExt;
-
-    async fn get(state: &HotlapsApiState, path: &str) -> (StatusCode, serde_json::Value) {
-        let response = router()
-            .with_state(state.clone())
-            .split_for_parts()
-            .0
-            .oneshot(Request::builder().uri(path).body(Body::empty()).unwrap())
-            .await
-            .unwrap();
-        let status = response.status();
-        let body = to_bytes(response.into_body(), 1024 * 1024).await.unwrap();
-        (status, serde_json::from_slice(&body).unwrap())
-    }
 
     #[sqlx::test(migrator = "lfsplanet_core::db::MIGRATOR")]
     #[cfg_attr(not(feature = "test-database"), ignore = "requires PostgreSQL")]
@@ -529,9 +511,9 @@ mod tests {
             .execute(&pool)
             .await?;
         let database = sea_orm::SqlxPostgresConnector::from_sqlx_postgres_pool(pool.clone());
-        let state = HotlapsApiState::for_tests(database.clone());
+        let app = crate::router(HotlapsApiState::for_tests(database.clone()));
         let path = "/api/v1/eras/2026-09-23/rankings/all/teams";
-        let (status, body) = get(&state, path).await;
+        let (status, body) = crate::get_json(&app, path).await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(body["total_charts"], 1);
         assert_eq!(body["entries"], serde_json::json!([]));
@@ -550,7 +532,7 @@ mod tests {
             hotlap.player_id,
         )
         .await?;
-        let (status, body) = get(&state, path).await;
+        let (status, body) = crate::get_json(&app, path).await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(body["entries"][0]["position"], 1);
         assert_eq!(body["entries"][0]["team"]["name"], "Test Team");
@@ -560,13 +542,13 @@ mod tests {
         assert_eq!(body["entries"][0]["contributing_laps"], 1);
         assert_eq!(body["entries"][0]["contributing_charts"], 1);
         assert_eq!(
-            get(&state, "/api/v1/eras/2026-09-23/rankings/missing/teams")
+            crate::get_json(&app, "/api/v1/eras/2026-09-23/rankings/missing/teams")
                 .await
                 .0,
             StatusCode::NOT_FOUND
         );
         assert_eq!(
-            get(&state, "/api/v1/eras/missing/rankings/all/teams")
+            crate::get_json(&app, "/api/v1/eras/missing/rankings/all/teams")
                 .await
                 .0,
             StatusCode::NOT_FOUND
@@ -574,7 +556,7 @@ mod tests {
         sqlx::query("DELETE FROM ranking_chart_membership")
             .execute(&pool)
             .await?;
-        let (status, body) = get(&state, path).await;
+        let (status, body) = crate::get_json(&app, path).await;
         assert_eq!(status, StatusCode::CONFLICT);
         assert_eq!(body["error"]["code"], "ranking_not_configured");
         Ok(())

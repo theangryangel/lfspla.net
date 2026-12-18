@@ -4,9 +4,12 @@ use insim::{
     core::vehicle::Vehicle,
     insim::{Npl, Pit, TyreCompound},
 };
-use insim_extra::kitcar::{Context, Effects, director::Handicap};
+use insim_extra::{
+    director::Handicap,
+    kitcar::{Context, Effects},
+};
 
-use super::{Msg, Zinc, active_combo_meta, licence::Driver};
+use super::{Msg, Zinc};
 use crate::services::server::rotation::ZincComboMeta;
 
 fn format_actual_tyres(tyres: &[TyreCompound; 4]) -> String {
@@ -25,41 +28,24 @@ impl Zinc {
         car: Vehicle,
         handicap: Handicap,
         tyres: &[TyreCompound; 4],
-        driver: Option<Driver>,
-        meta: Option<&ZincComboMeta>,
+        meta: &ZincComboMeta,
     ) -> Option<String> {
-        if let Some(entry) = meta.and_then(|m| m.resolve_entry(car, Some(handicap))) {
-            let allowed = self.ladder.effective_tyres(&entry.entry);
-            if !allowed.allows(tyres) {
-                return Some(format!(
-                    "^1{car} allows tyres: ^3{}\n{}",
-                    allowed.names().join(", "),
-                    format_actual_tyres(tyres)
-                ));
-            }
-        } else if let Some(driver) = driver {
-            let entries: Vec<_> = driver
-                .unlocked_entries(&self.ladder)
-                .filter(|e| e.vehicle == car && e.satisfied_by(handicap))
-                .collect();
-            if !entries.is_empty() && !entries.iter().any(|e| e.tyres.allows(tyres)) {
-                let mut lines = vec![
-                    format!("^1{car}: tyres do not meet your licence requirements"),
-                    format_actual_tyres(tyres),
-                ];
-                for entry in entries {
-                    lines.push(format!(
-                        "^7Allowed combination: ^3{}",
-                        entry.tyres.names().join(", ")
-                    ));
-                }
-                return Some(lines.join("\n"));
-            }
+        let entry = meta.resolve_entry(car, Some(handicap))?;
+        let allowed = self.ladder.effective_tyres(&entry.entry);
+        if allowed.allows(tyres) {
+            return None;
         }
-        None
+        Some(format!(
+            "^1{car} allows tyres: ^3{}\n{}",
+            allowed.names().join(", "),
+            format_actual_tyres(tyres)
+        ))
     }
 
     fn enforce_tyres(&self, npl: &Npl, cx: &Context<'_>) -> Effects<Msg> {
+        let Some(meta) = self.active_combo_meta(cx) else {
+            return Effects::none();
+        };
         // A driver swap may have changed the connection since the NPL snapshot.
         let ucid = cx
             .world()
@@ -72,8 +58,7 @@ impl Zinc {
             npl.cname,
             Handicap::new(npl.h_mass, npl.h_tres),
             &npl.tyres,
-            self.connected.get(&ucid).copied(),
-            active_combo_meta(cx),
+            meta,
         ) else {
             return Effects::none();
         };

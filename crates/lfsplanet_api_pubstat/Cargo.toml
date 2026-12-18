@@ -14,7 +14,6 @@ test-database = ["lfsplanet_core/test-database", "lfsplanet_hotlaps/test-databas
 
 [dependencies]
 axum = { workspace = true }
-celes = { workspace = true }
 flate2 = { workspace = true }
 insim_core = { workspace = true }
 lfsplanet_api_core = { workspace = true }

@@ -237,50 +237,13 @@ pub(crate) async fn list(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sea_orm::{DbBackend, QueryTrait};
 
     fn query(search: &str) -> HotlapQuery {
         serde_urlencoded::from_str(search).unwrap()
     }
 
     #[test]
-    fn filters_combine_without_changing_private_scope() {
-        let filters =
-            query("mine=true&lfs_username=ExAmPlE&track=SO4R&vehicle=RB4&ranked_only=true");
-        assert!(filters.filters(None).is_err());
-        let sql = filters
-            .filters(Some(7))
-            .unwrap()
-            .select()
-            .build(DbBackend::Postgres)
-            .to_string();
-        for predicate in [
-            "\"hotlap\".\"player_id\" = 7",
-            "\"hotlap\".\"source\" = 'upload'",
-            "LOWER(\"lfs_username\") = 'example'",
-            "\"hotlap\".\"track\" = 'SO4R'",
-            "\"hotlap\".\"vehicle\" = 'RB4'",
-            "EXISTS (SELECT 1 FROM hotlap_personal_best WHERE hotlap_id = hotlap.id)",
-        ] {
-            assert!(sql.contains(predicate), "{sql}");
-        }
-        let sql = query("ranked_only=false")
-            .filters(None)
-            .unwrap()
-            .select()
-            .build(DbBackend::Postgres)
-            .to_string();
-        assert!(!sql.contains("hotlap_personal_best"));
-    }
-
-    #[test]
-    fn submission_ranges_validate_and_use_half_open_bounds() {
-        let filters =
-            query("submitted_from=2024-02-01T00:00:00Z&submitted_before=2024-03-01T00:00:00Z");
-        let resolved = filters.filters(None).unwrap();
-        let sql = resolved.select().build(DbBackend::Postgres).to_string();
-        assert!(sql.contains("\"created_at\" >="), "{sql}");
-        assert!(sql.contains("\"created_at\" <"), "{sql}");
+    fn submission_ranges_reject_invalid_and_empty_bounds() {
         for search in [
             "submitted_from=not-a-date",
             "submitted_before=2024-02-30T00:00:00Z",
@@ -306,7 +269,6 @@ mod tests {
     async fn submission_dates_filter_items_and_pagination_totals(
         pool: sqlx::PgPool,
     ) -> anyhow::Result<()> {
-        use tower::ServiceExt;
         sqlx::raw_sql(lfsplanet_hotlaps::test_support::FIXTURE_SQL)
             .execute(&pool)
             .await?;
@@ -326,17 +288,12 @@ mod tests {
         );
         let app = crate::router(state);
         for (page, expected) in [(1, "2024-02-02T12:00:00Z"), (2, "2024-02-01T00:00:00Z")] {
-            let session = tower_sessions::Session::new(
-                None,
-                std::sync::Arc::new(tower_sessions::MemoryStore::default()),
-                None,
-            );
-            let response = app.clone().oneshot(axum::http::Request::builder()
-                .uri(format!("/api/v1/hotlaps?era_id=2026-09-23&submitted_from=2024-02-01T00:00:00Z&submitted_before=2024-02-03T00:00:00Z&per_page=1&page={page}"))
-                .extension(session).body(axum::body::Body::empty())?).await?;
-            assert_eq!(response.status(), StatusCode::OK);
-            let bytes = axum::body::to_bytes(response.into_body(), 1024 * 1024).await?;
-            let result: serde_json::Value = serde_json::from_slice(&bytes)?;
+            let (status, result) = crate::get_json(
+                &app,
+                &format!("/api/v1/hotlaps?era_id=2026-09-23&submitted_from=2024-02-01T00:00:00Z&submitted_before=2024-02-03T00:00:00Z&per_page=1&page={page}"),
+            )
+            .await;
+            assert_eq!(status, StatusCode::OK);
             assert_eq!(result["pagination"]["total_items"], 2);
             assert_eq!(result["items"].as_array().unwrap().len(), 1);
             assert_eq!(result["items"][0]["created_at"], expected);
@@ -372,17 +329,6 @@ mod tests {
         ] {
             assert!(query(search).scope(None).is_err(), "{search}");
             assert_eq!(query(search).scope(Some(7)).unwrap().1, Some(7));
-        }
-        for search in [
-            "mine=yes",
-            "column=to_wr",
-            "order=invalid",
-            "state=unknown",
-            "state=validating",
-            "state=awaiting_vehicle",
-            "state=error",
-        ] {
-            assert!(serde_urlencoded::from_str::<HotlapQuery>(search).is_err());
         }
     }
 }

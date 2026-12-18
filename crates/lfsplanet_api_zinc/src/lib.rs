@@ -8,19 +8,13 @@ mod drivers;
 mod races;
 mod standings;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use axum::extract::FromRef;
-use lfsplanet_api_core::{
-    ApiError, PlayerSummary, TrackLocationSummary, TrackSummary, attachments,
-};
-use lfsplanet_core::{
-    milliseconds::Milliseconds,
-    models::{player, track as core_track},
-    track_id::TrackId,
-};
+use lfsplanet_api_core::{ApiError, PlayerSummary, TrackSummary};
+use lfsplanet_core::{milliseconds::Milliseconds, track_id::TrackId};
 use lfsplanet_zinc::{models::stats, race_length::RaceLength};
-use sea_orm::{ColumnTrait, DatabaseConnection, EntityTrait, QueryFilter};
+use sea_orm::DatabaseConnection;
 use serde::Serialize;
 use time::OffsetDateTime;
 use utoipa::ToSchema;
@@ -164,63 +158,6 @@ impl From<RaceLength> for ZincRaceLength {
         };
         Self { kind, count }
     }
-}
-
-/// Player summaries by id.
-async fn players(
-    state: &ZincApiState,
-    ids: impl IntoIterator<Item = i64>,
-) -> Result<HashMap<i64, PlayerSummary>, ApiError> {
-    let ids: Vec<i64> = ids
-        .into_iter()
-        .collect::<HashSet<_>>()
-        .into_iter()
-        .collect();
-    if ids.is_empty() {
-        return Ok(HashMap::new());
-    }
-    Ok(player::Entity::find()
-        .filter(player::Column::Id.is_in(ids))
-        .all(&state.database)
-        .await?
-        .into_iter()
-        .map(|player| (player.id, player.into()))
-        .collect())
-}
-
-/// Batch-load [`TrackSummary`] records (with attachments and locations) by track id.
-async fn load_track_summaries(
-    state: &ZincApiState,
-    ids: impl IntoIterator<Item = TrackId>,
-) -> Result<HashMap<TrackId, TrackSummary>, ApiError> {
-    let ids: Vec<TrackId> = ids
-        .into_iter()
-        .collect::<HashSet<_>>()
-        .into_iter()
-        .collect();
-    if ids.is_empty() {
-        return Ok(HashMap::new());
-    }
-    let core_tracks: Vec<core_track::Model> = core_track::Entity::find()
-        .filter(core_track::Column::Id.is_in(ids))
-        .all(&state.database)
-        .await?;
-    let attachment_ids: Vec<i64> = core_tracks
-        .iter()
-        .flat_map(|t| [t.image_attachment_id, t.outline_attachment_id])
-        .flatten()
-        .collect();
-    let track_attachments = attachments::load(&state.database, attachment_ids).await?;
-    let locations = TrackLocationSummary::load(&state.database).await?;
-    let mut summaries = HashMap::with_capacity(core_tracks.len());
-    for track in core_tracks {
-        let id = track.id;
-        summaries.insert(
-            id,
-            TrackSummary::from_record(track, &track_attachments, &locations)?,
-        );
-    }
-    Ok(summaries)
 }
 
 fn parse_optional_track(code: Option<&str>) -> Result<Option<TrackId>, ApiError> {

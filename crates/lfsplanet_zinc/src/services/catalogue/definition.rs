@@ -2,7 +2,7 @@ use std::{collections::HashSet, path::Path};
 
 use anyhow::{Context, anyhow, ensure};
 use insim::core::{track::Track, vehicle::Vehicle};
-use insim_extra::kitcar::director::Handicap;
+use insim_extra::director::Handicap;
 use serde::{Deserialize, Serialize};
 
 use super::{SourceCombo, SourceTrack, SourceVehicles};

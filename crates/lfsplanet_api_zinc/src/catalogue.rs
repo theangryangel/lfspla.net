@@ -6,7 +6,7 @@ use axum::{
     Json,
     extract::{Path, State},
 };
-use lfsplanet_core::{models::vehicle as core_vehicle, track_id::TrackId};
+use lfsplanet_core::track_id::TrackId;
 use lfsplanet_zinc::{
     models::{
         combo, combo_vehicle, stats, track as zinc_track, vehicle as zinc_vehicle,
@@ -21,7 +21,9 @@ use utoipa::ToSchema;
 use utoipa_axum::{router::OpenApiRouter, routes};
 
 use super::{ZincApiState, ZincCircuit, ZincFastestLap, ZincRaceLength};
-use lfsplanet_api_core::{ApiError, ErrorResponse, ListResponse, VehicleSummary, attachments};
+use lfsplanet_api_core::{
+    ApiError, ErrorResponse, ListResponse, PlayerSummary, TrackSummary, VehicleSummary,
+};
 
 pub(super) fn router() -> OpenApiRouter<ZincApiState> {
     OpenApiRouter::new()
@@ -226,8 +228,8 @@ pub(crate) async fn list_combos(
         })
         .collect();
 
-    let players = super::players(
-        &state,
+    let players = PlayerSummary::load_by_ids(
+        &state.database,
         best_per_combo.iter().flatten().map(|lap| lap.player_id),
     )
     .await?;
@@ -284,7 +286,9 @@ pub(crate) async fn get_combo(
     )
     .await?;
 
-    let players = super::players(&state, lap_rows.iter().map(|row| row.player_id)).await?;
+    let players =
+        PlayerSummary::load_by_ids(&state.database, lap_rows.iter().map(|row| row.player_id))
+            .await?;
     let fastest_laps: Vec<ZincFastestLap> = lap_rows
         .into_iter()
         .filter_map(|lap| ZincFastestLap::from_row(lap, &players))
@@ -302,12 +306,7 @@ async fn hydrate_combos(
     combos: Vec<combo::Model>,
 ) -> Result<Vec<(TrackId, ZincCombo)>, ApiError> {
     let combo_ids: Vec<String> = combos.iter().map(|c| c.id.clone()).collect();
-    let track_ids: Vec<String> = combos
-        .iter()
-        .map(|c| c.zinc_track_id.clone())
-        .collect::<HashSet<_>>()
-        .into_iter()
-        .collect();
+    let track_ids: HashSet<String> = combos.iter().map(|c| c.zinc_track_id.clone()).collect();
 
     let zinc_tracks: HashMap<String, zinc_track::Model> = zinc_track::Entity::find()
         .filter(zinc_track::Column::Id.is_in(track_ids))
@@ -318,7 +317,8 @@ async fn hydrate_combos(
         .collect();
 
     let track_summaries =
-        super::load_track_summaries(state, zinc_tracks.values().map(|t| t.track_id)).await?;
+        TrackSummary::load_by_ids(&state.database, zinc_tracks.values().map(|t| t.track_id))
+            .await?;
 
     let combo_vehicles = combo_vehicle::Entity::find()
         .filter(combo_vehicle::Column::ComboId.is_in(combo_ids))
@@ -427,25 +427,8 @@ async fn load_ladder_vehicles(
         return Ok(Vec::new());
     }
 
-    let core_ids: Vec<_> = rows
-        .iter()
-        .map(|v| v.vehicle_id)
-        .collect::<HashSet<_>>()
-        .into_iter()
-        .collect();
-    let core_vehicles: Vec<core_vehicle::Model> = core_vehicle::Entity::find()
-        .filter(core_vehicle::Column::Id.is_in(core_ids))
-        .all(&state.database)
-        .await?;
-    let attachments = attachments::load(
-        &state.database,
-        core_vehicles.iter().filter_map(|v| v.image_attachment_id),
-    )
-    .await?;
-    let summaries: HashMap<_, _> = core_vehicles
-        .into_iter()
-        .map(|v| (v.id, VehicleSummary::from_record(v, &attachments)))
-        .collect();
+    let summaries =
+        VehicleSummary::load_by_ids(&state.database, rows.iter().map(|v| v.vehicle_id)).await?;
 
     Ok(rows
         .into_iter()

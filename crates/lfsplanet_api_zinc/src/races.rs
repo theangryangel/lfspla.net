@@ -22,7 +22,7 @@ use utoipa_axum::{router::OpenApiRouter, routes};
 
 use super::{ZincApiState, ZincCircuit, ZincRaceLength, ZincVehicle};
 use lfsplanet_api_core::{
-    ApiError, ErrorResponse, PaginatedResponse, PaginationQuery, PlayerSummary,
+    ApiError, ErrorResponse, PaginatedResponse, PaginationQuery, PlayerSummary, TrackSummary,
     attachments::{self, Attachment},
 };
 
@@ -178,7 +178,7 @@ pub(crate) async fn get_race(
         .chain(race.winner_id)
         .chain(incidents.iter().map(|inc| inc.player_id))
         .chain(incidents.iter().filter_map(|inc| inc.other_player_id));
-    let mut players = super::players(&state, player_ids).await?;
+    let mut players = PlayerSummary::load_by_ids(&state.database, player_ids).await?;
     let names: HashMap<i64, String> = players
         .iter()
         .map(|(&id, p)| (id, p.display_name.clone()))
@@ -231,14 +231,17 @@ async fn race_summaries(
     let replay_ids = rows.iter().filter_map(|row| row.replay_attachment_id);
     let (players, track_summaries, replays) = if let Some(players) = existing_players {
         let (tracks, replays) = tokio::try_join!(
-            super::load_track_summaries(state, rows.iter().map(|row| row.track_id)),
+            TrackSummary::load_by_ids(&state.database, rows.iter().map(|row| row.track_id)),
             attachments::load(&state.database, replay_ids),
         )?;
         (players, tracks, replays)
     } else {
         let (players, tracks, replays) = tokio::try_join!(
-            super::players(state, rows.iter().filter_map(|row| row.winner_id)),
-            super::load_track_summaries(state, rows.iter().map(|row| row.track_id)),
+            PlayerSummary::load_by_ids(
+                &state.database,
+                rows.iter().filter_map(|row| row.winner_id),
+            ),
+            TrackSummary::load_by_ids(&state.database, rows.iter().map(|row| row.track_id)),
             attachments::load(&state.database, replay_ids),
         )?;
         loaded_players = players;

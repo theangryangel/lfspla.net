@@ -15,26 +15,22 @@ mod tyres;
 use std::{
     collections::{HashMap, HashSet},
     num::NonZeroU8,
-    time::Instant,
+    time::{Duration, Instant},
 };
 
 use insim::{
     identifiers::{ConnectionId, PlayerId},
-    insim::{JrrAction, Npl, PlayerType, TinyType},
+    insim::{JrrAction, Npl, TinyType},
 };
 use insim_extra::{
     chat::ChatCommand,
+    director::{DirectorCommand, DirectorPhase},
     kitcar::{
         Context, Effects,
-        director::{Combo, DirectorCommand},
         input::{Started, Stopping},
         services::router::{Caller, Router},
     },
-    world::{
-        World,
-        event::{Connected, Disconnected},
-        race::FinishStatus,
-    },
+    world::event::{Connected, Disconnected, WorldReady},
 };
 
 use self::{
@@ -44,7 +40,7 @@ use self::{
 };
 use super::{
     motd::Motd,
-    rotation::{DbRotation, ZincComboMeta},
+    rotation::{DbRotation, ZincCombo, ZincComboMeta, track_site},
     store::Store,
     ui::{
         self,
@@ -82,12 +78,22 @@ pub(crate) enum Cmd {
     },
 }
 
+/// Delay before retrying an automatic combo rotation after a database error.
+const ROTATION_RETRY_DELAY: Duration = Duration::from_secs(5);
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum LoadTask {
     Driver(ConnectionId),
     Rank(ConnectionId),
     Top(ConnectionId),
     Rotate,
+    RetryRotate,
+}
+
+#[derive(Debug)]
+enum DriverState {
+    Loading { pending_join: Option<PendingJoin> },
+    Loaded(Driver),
 }
 
 /// Live ZINC state: only currently connected players and the active race.
@@ -96,11 +102,11 @@ pub(crate) struct Zinc {
     ladder: Ladder,
     store: Store,
     rotation: Option<DbRotation>,
-    connected: HashMap<ConnectionId, Driver>,
-    /// Connections with an in-flight `LoadTask::Driver` lookup.
-    loading_drivers: HashSet<ConnectionId>,
-    /// Join requests waiting for a player's connect lookup to finish.
-    pending_joins: HashMap<ConnectionId, PendingJoin>,
+    /// The combo currently applied to the director.
+    active_combo: Option<ZincCombo>,
+    /// Whether a rotation load is currently in flight.
+    loading_combo: bool,
+    drivers: HashMap<ConnectionId, DriverState>,
     /// Latest setup per active car, shared by race recording and tyre checks.
     player_setups: HashMap<PlayerId, insim::insim::Npl>,
     race: Option<Race>,
@@ -120,7 +126,7 @@ pub(crate) struct Zinc {
 
 #[derive(Debug)]
 pub(crate) enum OpenDialog {
-    Help(Caller),
+    Help,
     Welcome(usize),
     Cars(cars::CarsNavigation),
     Rank(RankView),
@@ -130,7 +136,7 @@ pub(crate) enum OpenDialog {
 impl OpenDialog {
     fn panel(&self) -> Panel {
         match self {
-            Self::Help(_) => Panel::Help,
+            Self::Help => Panel::Help,
             Self::Welcome(_) => Panel::Welcome,
             Self::Cars(_) => Panel::Cars,
             Self::Rank(_) => Panel::Rank,
@@ -156,7 +162,7 @@ pub(crate) enum GarageStep {
 
 #[derive(Debug, Clone)]
 pub(crate) enum Msg {
-    HelpCommand(ConnectionId, &'static str),
+    HelpCommand(ConnectionId, Cmd),
     HideUiPreview(ConnectionId),
     GarageVariant(ConnectionId, GarageStep),
     Vote {
@@ -185,9 +191,10 @@ pub(crate) enum Msg {
     },
     PlayersLoaded(Result<Vec<Npl>, String>),
     RotateLoaded {
-        ucid: ConnectionId,
-        result: Result<(String, Combo), String>,
+        ucid: Option<ConnectionId>,
+        result: Result<ZincCombo, String>,
     },
+    RetryRotate,
 }
 
 fn map_err_string<T>(result: anyhow::Result<T>) -> Result<T, String> {
@@ -198,7 +205,7 @@ impl Zinc {
     #[cfg(test)]
     pub(crate) fn round_vote(
         &self,
-        world: &World,
+        world: &insim_extra::world::World,
         ucid: ConnectionId,
     ) -> Option<(time::OffsetDateTime, Option<bool>)> {
         self.race.as_ref()?.vote_view(world, ucid)
@@ -208,11 +215,11 @@ impl Zinc {
         if self.cars_navigation(ucid).is_some() {
             return self.set_dialog(ucid, None);
         }
-        if !self.connected.contains_key(&ucid) {
+        if self.loaded_driver(ucid).is_none() {
             let mut effects =
                 Effects::new().message("^8Your licence is loading - try !cars again shortly", ucid);
             if self.store.has_database()
-                && !self.loading_drivers.contains(&ucid)
+                && !self.is_loading_driver(ucid)
                 && let Some(conn) = cx.world().connection(ucid)
                 && !conn.uname.is_empty()
             {
@@ -262,10 +269,13 @@ impl Zinc {
         };
         if !self.store.has_database() {
             let driver = Driver::default();
-            let _ = self.connected.insert(ucid, driver);
+            let _ = self.drivers.insert(ucid, DriverState::Loaded(driver));
             return self.welcome(ucid, uname, driver, existing);
         }
-        let _ = self.loading_drivers.insert(ucid);
+        let _ = self
+            .drivers
+            .entry(ucid)
+            .or_insert(DriverState::Loading { pending_join: None });
         let store = self.store.clone();
         let uname = uname.to_owned();
         Effects::new().keyed_task(LoadTask::Driver(ucid), move |_| async move {
@@ -311,9 +321,9 @@ impl Zinc {
             ladder,
             store: Store::default(),
             rotation: None,
-            connected: HashMap::new(),
-            loading_drivers: HashSet::new(),
-            pending_joins: HashMap::new(),
+            active_combo: None,
+            loading_combo: false,
+            drivers: HashMap::new(),
             player_setups: HashMap::new(),
             race: None,
             announced_combo: None,
@@ -341,9 +351,34 @@ impl Zinc {
         self
     }
 
+    pub(super) fn loaded_driver(&self, ucid: ConnectionId) -> Option<Driver> {
+        match self.drivers.get(&ucid) {
+            Some(DriverState::Loaded(driver)) => Some(*driver),
+            _ => None,
+        }
+    }
+
+    pub(super) fn is_loading_driver(&self, ucid: ConnectionId) -> bool {
+        matches!(self.drivers.get(&ucid), Some(DriverState::Loading { .. }))
+    }
+
+    pub(super) fn driver_mut(&mut self, ucid: ConnectionId) -> &mut Driver {
+        let slot = self
+            .drivers
+            .entry(ucid)
+            .or_insert(DriverState::Loaded(Driver::default()));
+        if !matches!(slot, DriverState::Loaded(_)) {
+            *slot = DriverState::Loaded(Driver::default());
+        }
+        let DriverState::Loaded(driver) = slot else {
+            unreachable!()
+        };
+        driver
+    }
+
     /// A connected driver's record, or a fresh one if not yet loaded.
     pub(crate) fn driver(&self, ucid: ConnectionId) -> Driver {
-        self.connected.get(&ucid).copied().unwrap_or_default()
+        self.loaded_driver(ucid).unwrap_or_default()
     }
 
     pub(crate) fn ladder(&self) -> &Ladder {
@@ -354,12 +389,11 @@ impl Zinc {
         self.ui_epoch
     }
 
-    fn toggle_help(&mut self, caller: Caller) -> Effects<Msg> {
-        let ucid = caller.ucid;
-        let dialog = if matches!(self.dialog(ucid), Some(OpenDialog::Help(_))) {
+    fn toggle_help(&mut self, ucid: ConnectionId) -> Effects<Msg> {
+        let dialog = if matches!(self.dialog(ucid), Some(OpenDialog::Help)) {
             None
         } else {
-            Some(OpenDialog::Help(caller))
+            Some(OpenDialog::Help)
         };
         self.set_dialog(ucid, dialog)
     }
@@ -372,28 +406,107 @@ impl Zinc {
         self.motd.as_ref()
     }
 
-    #[cfg(test)]
-    pub(crate) fn set_connected(&mut self, ucid: ConnectionId, points: u32) {
-        self.connected.entry(ucid).or_default().points = points;
+    /// Whether ZINC or the director is currently loading or setting up a combo,
+    /// so players shouldn't be allowed onto the grid yet.
+    pub(crate) fn is_setting_up(&self, cx: &Context<'_>) -> bool {
+        self.loading_combo || matches!(cx.director().phase, DirectorPhase::SettingUp)
     }
 
-    /// The connection of a human still racing as `plid`: in a race, and not
-    /// yet finished. Yellows and collisions only count against them.
-    fn racer(world: &World, plid: PlayerId) -> Option<ConnectionId> {
-        let racing = world
-            .session()
-            .is_some_and(insim_extra::world::game::SessionKind::is_race)
-            && world
-                .entrant_by_plid(plid)
-                .is_some_and(|entrant| matches!(entrant.status, FinishStatus::Racing));
-        if !racing {
-            return None;
+    /// The active combo, if it matches the track currently loaded.
+    pub(crate) fn active_combo(&self, cx: &Context<'_>) -> Option<&ZincCombo> {
+        self.active_combo
+            .as_ref()
+            .filter(|combo| Some(combo.config.track) == cx.world().track())
+    }
+
+    pub(super) fn active_combo_meta(&self, cx: &Context<'_>) -> Option<&ZincComboMeta> {
+        self.active_combo(cx).map(|combo| &combo.meta)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_loading_combo(&mut self, loading: bool) {
+        self.loading_combo = loading;
+    }
+
+    fn rotate_loaded(
+        &mut self,
+        ucid: Option<ConnectionId>,
+        result: Result<ZincCombo, String>,
+        cx: &Context<'_>,
+    ) -> Effects<Msg> {
+        self.loading_combo = false;
+        match result {
+            Ok(combo) => {
+                let config = combo.config.clone();
+                let effects = ucid.map_or_else(Effects::none, |ucid| {
+                    Effects::new().message(format!("^3Moving on to {}", combo.meta.combo_id), ucid)
+                });
+                self.active_combo = Some(combo);
+                effects.director(DirectorCommand::apply(config))
+            }
+            Err(error) => {
+                tracing::warn!(?ucid, %error, "failed to load combo");
+                if let Some(ucid) = ucid {
+                    Effects::new().message(format!("^1{error}"), ucid)
+                } else {
+                    Effects::new().schedule(
+                        LoadTask::RetryRotate,
+                        cx.now() + ROTATION_RETRY_DELAY,
+                        Msg::RetryRotate,
+                    )
+                }
+            }
         }
-        let player = world.player(plid)?;
-        if player.ptype.contains(PlayerType::AI) {
-            return None;
-        }
-        Some(world.connection(player.ucid)?.ucid)
+    }
+
+    pub(super) fn rotate_now(&mut self, cx: &Context<'_>) -> Effects<Msg> {
+        self.start_rotation(None, None, cx)
+    }
+
+    fn start_rotation(
+        &mut self,
+        combo: Option<String>,
+        ucid: Option<ConnectionId>,
+        cx: &Context<'_>,
+    ) -> Effects<Msg> {
+        let Some(rotation) = self.rotation.clone() else {
+            return Effects::none();
+        };
+        self.loading_combo = true;
+        let current_combo_id = self
+            .active_combo
+            .as_ref()
+            .map(|active| active.meta.combo_id.clone());
+        let current_site = self
+            .active_combo
+            .as_ref()
+            .map(|active| track_site(active.config.track).to_owned());
+        let player_count = i32::try_from(cx.world().connection_count()).unwrap_or(i32::MAX);
+        Effects::new().cancel(LoadTask::RetryRotate).keyed_task(
+            LoadTask::Rotate,
+            move |_| async move {
+                let result = map_err_string(match combo {
+                    Some(id) => rotation.load_combo(&id).await,
+                    None => {
+                        rotation
+                            .next_combo(current_combo_id, current_site, player_count)
+                            .await
+                    }
+                });
+                Msg::RotateLoaded { ucid, result }
+            },
+        )
+    }
+
+    fn clear_connection(&mut self, ucid: ConnectionId) {
+        let _ = self.ui_previews.remove(&ucid);
+        let _ = self.drivers.remove(&ucid);
+        let _ = self.garage_ui.remove(&ucid);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_connected(&mut self, ucid: ConnectionId, points: u32) {
+        self.driver_mut(ucid).points = points;
     }
 
     fn set_dialog(&mut self, ucid: ConnectionId, dialog: Option<OpenDialog>) -> Effects<Msg> {
@@ -416,7 +529,14 @@ impl Zinc {
         result: Result<Driver, String>,
         cx: &Context<'_>,
     ) -> Effects<Msg> {
-        let _ = self.loading_drivers.remove(&ucid);
+        let pending = match self.drivers.remove(&ucid) {
+            Some(DriverState::Loading { pending_join }) => pending_join,
+            Some(other) => {
+                let _ = self.drivers.insert(ucid, other);
+                None
+            }
+            None => None,
+        };
         let still_same = cx
             .world()
             .connection(ucid)
@@ -426,28 +546,26 @@ impl Zinc {
         }
         match result {
             Ok(driver) => {
-                let _ = self.connected.insert(ucid, driver);
+                let _ = self.drivers.insert(ucid, DriverState::Loaded(driver));
                 let mut effects = self.welcome(ucid, uname, driver, existing);
-                if let Some(pending) = self.pending_joins.remove(&ucid) {
-                    if director_setting_up(cx) {
+                if let Some(pending) = pending {
+                    if let Some(meta) = (!self.is_setting_up(cx))
+                        .then(|| self.active_combo_meta(cx))
+                        .flatten()
+                    {
+                        effects =
+                            effects.and(self.check_licence(ucid, uname, &pending, driver, meta));
+                    } else {
                         effects = effects
                             .packet(jrr_reply(ucid, JrrAction::Reject))
                             .message("^3Setting up, please wait...", ucid);
-                    } else {
-                        effects = effects.and(self.check_licence(
-                            ucid,
-                            uname,
-                            &pending,
-                            driver,
-                            active_combo_meta(cx),
-                        ));
                     }
                 }
                 effects.and(self.recheck_tyres(cx))
             }
             Err(error) => {
                 tracing::error!(%uname, %error, "failed to load driver");
-                if self.pending_joins.remove(&ucid).is_some() {
+                if pending.is_some() {
                     Effects::new()
                         .packet(jrr_reply(ucid, JrrAction::Reject))
                         .message(
@@ -471,28 +589,10 @@ impl Zinc {
     }
 }
 
-/// Whether the race director is currently setting up or rotating a combo,
-/// so players shouldn't be allowed onto the grid yet.
-pub(super) fn director_setting_up(cx: &Context<'_>) -> bool {
-    cx.director().is_some_and(|director| {
-        director.loading || (!director.ready && cx.world().session().is_none())
-    })
-}
-
-/// The director's active combo, if it matches the track currently loaded.
-pub(crate) fn active_combo<'a>(cx: &'a Context<'_>) -> Option<&'a Combo> {
-    cx.director()
-        .and_then(|director| director.combo)
-        .filter(|combo| Some(combo.track) == cx.world().track())
-}
-
-fn active_combo_meta<'a>(cx: &'a Context<'_>) -> Option<&'a ZincComboMeta> {
-    active_combo(cx).and_then(|combo| combo.extension::<ZincComboMeta>())
-}
-
 pub(crate) fn router(zinc: Zinc) -> Router<Zinc, Msg> {
     Router::<_, Msg>::with_messages(zinc)
         .on(started)
+        .on(world_ready)
         .on(stopping)
         .on(joined)
         .on(left)
@@ -510,6 +610,7 @@ pub(crate) fn router(zinc: Zinc) -> Router<Zinc, Msg> {
         .on(events::session_ended)
         .on(events::message_out)
         .on(events::race_event)
+        .on(events::director_event)
         .on_msg(message)
         .commands(command)
         .view(ui::view)
@@ -525,18 +626,34 @@ fn started(zinc: &mut Zinc, _: &Started, cx: &Context<'_>) -> Effects<Msg> {
     let _ = zinc.ui_epoch.get_or_insert(cx.now());
     let mut effects = Effects::none();
     for conn in cx.world().connections() {
-        if conn.uname.is_empty() || zinc.connected.contains_key(&conn.ucid) {
+        if conn.uname.is_empty() || zinc.drivers.contains_key(&conn.ucid) {
             continue;
         }
         effects =
             effects.and(zinc.load_connecting_driver(conn.ucid, &conn.uname, &conn.pname, true));
+    }
+    if zinc.active_combo.is_none() && !zinc.loading_combo && cx.world().track().is_some() {
+        effects = effects.and(zinc.rotate_now(cx));
     }
     effects
         .request_all(TinyType::Npl, |res: insim::Result<Vec<Npl>>| {
             Msg::PlayersLoaded(res.map_err(|err| err.to_string()))
         })
         .and(zinc.recheck_tyres(cx))
-        .and(zinc.announce_venue_if_changed(cx))
+}
+
+/// Kick off the initial combo rotation once `World` has finished syncing
+/// existing connections (so `min_players` sees the live player count).
+#[allow(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "Router::on passes inputs by reference"
+)]
+fn world_ready(zinc: &mut Zinc, _: &WorldReady, cx: &Context<'_>) -> Effects<Msg> {
+    if zinc.active_combo.is_none() && !zinc.loading_combo {
+        zinc.rotate_now(cx)
+    } else {
+        Effects::none()
+    }
 }
 
 /// Flush any in-progress race that already has results before disconnecting.
@@ -552,11 +669,7 @@ fn stopping(zinc: &mut Zinc, _: &Stopping, cx: &Context<'_>) -> Effects<Msg> {
 fn joined(zinc: &mut Zinc, event: &Connected, cx: &Context<'_>) -> Effects<Msg> {
     let _ = zinc.ui_epoch.get_or_insert(cx.now());
     let ucid = event.info.ucid;
-    let _ = zinc.ui_previews.remove(&ucid);
-    let _ = zinc.connected.remove(&ucid);
-    let _ = zinc.loading_drivers.remove(&ucid);
-    let _ = zinc.pending_joins.remove(&ucid);
-    let _ = zinc.garage_ui.remove(&ucid);
+    zinc.clear_connection(ucid);
     let effects = if zinc.motd.is_some() && !ucid.local() {
         zinc.set_dialog(ucid, Some(OpenDialog::Welcome(0)))
     } else {
@@ -575,17 +688,13 @@ fn joined(zinc: &mut Zinc, event: &Connected, cx: &Context<'_>) -> Effects<Msg> 
 
 fn left(zinc: &mut Zinc, event: &Disconnected, _: &Context<'_>) -> Effects<Msg> {
     let ucid = event.ucid;
-    let _ = zinc.ui_previews.remove(&ucid);
-    let _ = zinc.connected.remove(&ucid);
-    let _ = zinc.loading_drivers.remove(&ucid);
-    let _ = zinc.pending_joins.remove(&ucid);
-    let _ = zinc.garage_ui.remove(&ucid);
+    zinc.clear_connection(ucid);
     zinc.set_dialog(ucid, None).cancel(LoadTask::Driver(ucid))
 }
 
 fn message(zinc: &mut Zinc, msg: Msg, cx: &Context<'_>) -> Effects<Msg> {
     match msg {
-        Msg::HelpCommand(ucid, name) => help_command(zinc, ucid, name, cx),
+        Msg::HelpCommand(ucid, cmd) => help_command(zinc, ucid, cmd, cx),
         Msg::HideUiPreview(ucid) => {
             let _ = zinc.ui_previews.remove(&ucid);
             Effects::none()
@@ -668,40 +777,27 @@ fn message(zinc: &mut Zinc, msg: Msg, cx: &Context<'_>) -> Effects<Msg> {
             tracing::warn!(%error, "failed to load active player setups on startup");
             Effects::none()
         }
-        Msg::RotateLoaded { ucid, result } => match result {
-            Ok((combo_id, combo)) => Effects::new()
-                .message(format!("^3Moving on to {combo_id}"), ucid)
-                .director(DirectorCommand::Next(combo)),
-            Err(error) => {
-                tracing::warn!(?ucid, %error, "failed to load requested combo");
-                Effects::new().message(format!("^1{error}"), ucid)
-            }
-        },
+        Msg::RotateLoaded { ucid, result } => zinc.rotate_loaded(ucid, result, cx),
+        Msg::RetryRotate if zinc.loading_combo => Effects::none(),
+        Msg::RetryRotate => zinc.rotate_now(cx),
     }
 }
 
-fn help_command(zinc: &mut Zinc, ucid: ConnectionId, name: &str, cx: &Context<'_>) -> Effects<Msg> {
-    let Some(OpenDialog::Help(caller)) = zinc.dialog(ucid) else {
+fn help_command(zinc: &mut Zinc, ucid: ConnectionId, cmd: Cmd, cx: &Context<'_>) -> Effects<Msg> {
+    if !matches!(zinc.dialog(ucid), Some(OpenDialog::Help)) {
         return Effects::none();
-    };
-    let mut caller = caller.clone();
+    }
     let connection = cx.world().connection(ucid);
     if connection.is_none() && !ucid.local() {
         return Effects::none();
     }
-    caller.admin = ucid.local() || connection.is_some_and(|connection| connection.admin);
-    caller.uname = connection.map_or_else(String::new, |connection| connection.uname.clone());
-    let Some(usage) = Cmd::usage(name) else {
-        return Effects::none();
-    };
-    if usage.admin() && !caller.admin {
-        return caller.reply("^1This command is for admins only");
+    let admin = ucid.local() || connection.is_some_and(|connection| connection.admin);
+    if matches!(cmd, Cmd::Rotate { .. } | Cmd::Xp { .. }) && !admin {
+        return Effects::new().message("^1This command is for admins only", ucid);
     }
-    let Ok(cmd) = name.parse::<Cmd>() else {
-        return Effects::none();
-    };
+    let uname = connection.map_or_else(String::new, |connection| connection.uname.clone());
     zinc.set_dialog(ucid, None)
-        .and(command(zinc, caller, cmd, cx))
+        .and(run_command(zinc, ucid, uname, cmd, cx))
 }
 
 #[allow(
@@ -709,77 +805,70 @@ fn help_command(zinc: &mut Zinc, ucid: ConnectionId, name: &str, cx: &Context<'_
     reason = "the router hands each handler its caller"
 )]
 fn command(zinc: &mut Zinc, caller: Caller, cmd: Cmd, cx: &Context<'_>) -> Effects<Msg> {
+    run_command(zinc, caller.ucid, caller.uname, cmd, cx)
+}
+
+fn run_command(
+    zinc: &mut Zinc,
+    ucid: ConnectionId,
+    uname: String,
+    cmd: Cmd,
+    cx: &Context<'_>,
+) -> Effects<Msg> {
     match cmd {
-        Cmd::Cars => zinc.toggle_cars(caller.ucid, cx),
+        Cmd::Cars => zinc.toggle_cars(ucid, cx),
         Cmd::Stats | Cmd::Rank => {
-            if matches!(zinc.dialog(caller.ucid), Some(OpenDialog::Rank(_))) {
-                return zinc.set_dialog(caller.ucid, None);
+            if matches!(zinc.dialog(ucid), Some(OpenDialog::Rank(_))) {
+                return zinc.set_dialog(ucid, None);
             }
-            let effects = zinc.set_dialog(caller.ucid, Some(OpenDialog::Rank(RankView::Loading)));
+            let effects = zinc.set_dialog(ucid, Some(OpenDialog::Rank(RankView::Loading)));
             let store = zinc.store.clone();
             let ladder = zinc.ladder.clone();
-            let uname = caller.uname;
-            let ucid = caller.ucid;
             effects.keyed_task(LoadTask::Rank(ucid), move |_| async move {
                 let result = map_err_string(store.load_rank(&uname, &ladder).await);
                 Msg::RankLoaded { ucid, result }
             })
         }
         Cmd::Top => {
-            if matches!(zinc.dialog(caller.ucid), Some(OpenDialog::Top(_))) {
-                return zinc.set_dialog(caller.ucid, None);
+            if matches!(zinc.dialog(ucid), Some(OpenDialog::Top(_))) {
+                return zinc.set_dialog(ucid, None);
             }
-            zinc.load_top_page(caller.ucid, 0)
+            zinc.load_top_page(ucid, 0)
         }
-        Cmd::Motd if zinc.motd.is_some() => {
-            zinc.set_dialog(caller.ucid, Some(OpenDialog::Welcome(0)))
-        }
+        Cmd::Motd if zinc.motd.is_some() => zinc.set_dialog(ucid, Some(OpenDialog::Welcome(0))),
         Cmd::Motd => Effects::none(),
-        Cmd::Uidebug => zinc.toggle_ui_preview(caller.ucid),
-        Cmd::Help => zinc.toggle_help(caller),
+        Cmd::Uidebug => zinc.toggle_ui_preview(ucid),
+        Cmd::Help => zinc.toggle_help(ucid),
         Cmd::Xp { action, rate } => {
             if action
                 .as_deref()
                 .is_some_and(|action| !action.eq_ignore_ascii_case("rate"))
             {
-                return caller.reply("^1Use !xp rate <1-255> (1 = normal, 2 = double)");
+                return Effects::new()
+                    .message("^1Use !xp rate <1-255> (1 = normal, 2 = double)", ucid);
             }
             let Some(rate) = rate else {
                 let current = zinc.race.as_ref().map_or_else(String::new, |race| {
                     format!("; current race: {}x", race.xp_rate)
                 });
-                return caller.reply(format!("^3XP rate: {}x{current}", zinc.xp_rate));
+                return Effects::new()
+                    .message(format!("^3XP rate: {}x{current}", zinc.xp_rate), ucid);
             };
             zinc.xp_rate = rate.get();
-            tracing::info!(uname = %caller.uname, rate = rate.get(), "admin set XP rate");
+            tracing::info!(%uname, rate = rate.get(), "admin set XP rate");
             Effects::new().message(
                 format!("^3XP rate set to {rate}x for races starting from now"),
                 ConnectionId::ALL,
             )
         }
-        Cmd::Rotate { combo } => match combo {
-            None => {
-                tracing::info!(uname = %caller.uname, "admin asked to rotate");
-                caller
-                    .reply("^3Moving on to the next track")
-                    .director(DirectorCommand::Rotate)
+        Cmd::Rotate { combo } => {
+            if zinc.rotation.is_none() {
+                return Effects::new()
+                    .message("^1Combo rotation is not connected to a database", ucid);
             }
-            Some(combo) => {
-                let Some(rotation) = zinc.rotation.clone() else {
-                    return caller.reply("^1Combo rotation is not connected to a database");
-                };
-                tracing::info!(
-                    uname = %caller.uname,
-                    combo = %combo,
-                    "admin asked to rotate to combo"
-                );
-                let ucid = caller.ucid;
-                Effects::new().keyed_task(LoadTask::Rotate, move |_| async move {
-                    let result = map_err_string(rotation.load_combo(&combo).await);
-                    Msg::RotateLoaded { ucid, result }
-                })
-            }
-        },
+            tracing::info!(%uname, ?combo, "admin asked to rotate");
+            zinc.start_rotation(combo, Some(ucid), cx)
+        }
     }
 }
 

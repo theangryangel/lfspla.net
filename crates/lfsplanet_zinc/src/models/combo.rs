@@ -2,7 +2,8 @@
 //! rules, optional time-of-day override, and allowed vehicles/classes.
 
 use anyhow::{Context, anyhow};
-use insim_extra::kitcar::director::{Combo, ComboVehicle, Layout};
+use insim_extra::director::{AllowedVehicle, DirectorConfig, Layout};
+use rand::seq::IndexedRandom;
 use sea_orm::entity::prelude::*;
 use serde::Deserialize;
 
@@ -41,15 +42,13 @@ impl Model {
     pub fn effective_safety_mode(&self, track: &zinc_track::Model) -> SafetyMode {
         self.safety_mode.unwrap_or(track.safety_mode)
     }
-    /// Convert this stored combo, its [`zinc_track::Model`], an optional
-    /// fallback track display name, and its allowed vehicles (with optional
-    /// handicaps) into an `insim_extra` director [`Combo`].
-    pub fn to_director_combo(
+    /// Convert this stored combo, its [`zinc_track::Model`], and its allowed
+    /// vehicles (with optional handicaps) into an `insim_extra` [`DirectorConfig`].
+    pub fn to_director_config(
         &self,
         track: &zinc_track::Model,
-        fallback_track_name: Option<&str>,
-        vehicles: impl IntoIterator<Item = impl Into<ComboVehicle>>,
-    ) -> anyhow::Result<Combo> {
+        vehicles: impl IntoIterator<Item = impl Into<AllowedVehicle>>,
+    ) -> anyhow::Result<DirectorConfig> {
         let length = RaceLength::from_columns(&self.race_length_kind, Some(self.race_length))
             .ok_or_else(|| {
                 anyhow!(
@@ -73,20 +72,21 @@ impl Model {
         let wind = u8::try_from(self.wind)
             .map_err(|_| anyhow!("combo {} has out-of-range wind {}", self.id, self.wind))?;
 
-        let mut combo = Combo::untimed(track.track_id.0)
+        let time = times
+            .choose(&mut rand::rng())
+            .copied()
+            .map(TimeSetting::to_time_of_day);
+        let mut config = DirectorConfig::untimed(track.track_id.0)
             .laps(length.into())
             .start(start.into())
             .must_pit(self.must_pit)
             .vehicles(vehicles)
-            .times(times.into_iter().map(TimeSetting::to_time_of_day))
-            .races(races);
-        combo.wind = wind;
+            .time(time)
+            .rounds(races)
+            .wind(wind);
         if let Some(layout) = &track.layout {
-            combo = combo.layout(Layout::Axload(layout.clone()));
+            config = config.layout(Layout::Axload(layout.clone()));
         }
-        if let Some(name) = track.name.as_deref().or(fallback_track_name) {
-            combo = combo.name(name);
-        }
-        Ok(combo)
+        Ok(config)
     }
 }

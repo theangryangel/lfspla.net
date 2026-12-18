@@ -18,9 +18,9 @@ export namespace PaginatedResponsePlayerSummary {
      * Public player details shared by API responses.
      */
     export interface Item {
-      country_code: string | null;
+      country_code: LfsplanetApi.CountryCode | null;
       display_name: string;
-      flag_code: string | null;
+      flag_code: LfsplanetApi.FlagCode | null;
       id: number;
       lfs_username: string;
     }

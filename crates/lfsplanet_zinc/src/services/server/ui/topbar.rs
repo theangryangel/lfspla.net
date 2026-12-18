@@ -12,14 +12,18 @@ use std::time::Duration;
 
 use insim::{identifiers::ConnectionId, insim::BtnStyle};
 use insim_extra::{
-    kitcar::{Context, director::Combo},
+    director::DirectorPhase,
+    kitcar::Context,
     ui::{self, Node, Ui},
     world::game::SessionKind,
 };
 
-use super::super::zinc::{
-    GarageStep, Msg, Zinc,
-    licence::{Driver, Ladder},
+use super::super::{
+    rotation::ZincCombo,
+    zinc::{
+        GarageStep, Msg, Zinc,
+        licence::{Driver, Ladder},
+    },
 };
 use super::{BUTTON_HEIGHT, dialog::text_capacity, prompts};
 use crate::{models::vehicle::vehicle_label, safety::format_rating};
@@ -29,6 +33,7 @@ pub(crate) const RIGHT_INSET: u16 = 25;
 pub(crate) const WIDTH: u16 = 38;
 /// Right margin when no native lap/position counter is shown (lobby & garage).
 pub(crate) const GARAGE_RIGHT_INSET: u16 = 2;
+pub(crate) const VENUE_WIDTH: u16 = 34;
 pub(crate) const LOBBY_CARS_WIDTH: u16 = 30;
 pub(crate) const LOBBY_GAP: u16 = 1;
 pub(crate) const GARAGE_WIDTH: u16 = 90;
@@ -40,6 +45,7 @@ pub(crate) const ROTATE_SECS: u64 = 10;
 /// View model for the always-on garage / car-select topbar.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct GarageBar {
+    pub(crate) venue: String,
     pub(crate) text: String,
     pub(crate) variant_count: usize,
 }
@@ -51,7 +57,7 @@ pub(crate) fn render(
     ui: &mut Ui<'_, Msg>,
 ) -> Node<Msg> {
     if let Some(bar) = zinc.garage_bar(ucid, cx) {
-        let countdown = prompts::garage_countdown(cx, ui);
+        let countdown = prompts::garage_countdown(zinc, cx, ui);
         return garage_bar_view(ucid, bar, countdown);
     }
     let in_lobby = cx.world().session().is_none();
@@ -72,10 +78,14 @@ pub(crate) fn render(
         plural(driver.points),
         format_rating(driver.safety_rating),
     );
-    let secondary = secondary_items(zinc.ladder(), &driver, cx);
+    let secondary = secondary_items(zinc, &driver);
     let text = pick_slide(&primary, &secondary, zinc, cx, ui);
-    if in_lobby && cx.director().is_some_and(|d| d.ready) {
-        lobby_bar(ucid, text)
+    if in_lobby
+        && matches!(cx.director().phase, DirectorPhase::Ready { .. })
+        && !zinc.is_setting_up(cx)
+    {
+        let venue = zinc.active_combo(cx).map(ZincCombo::display_name);
+        lobby_bar(ucid, venue, text)
     } else {
         button(text, right)
     }
@@ -92,25 +102,42 @@ fn button(text: String, right: u16) -> Node<Msg> {
         .h(BUTTON_HEIGHT)
 }
 
-fn lobby_bar(ucid: ConnectionId, status: String) -> Node<Msg> {
+fn venue_pill(venue: &str) -> Node<Msg> {
     let style = BtnStyle::default().light().white();
-    ui::row([
+    let label = format!("^7{}", fit_chars(venue, text_capacity(VENUE_WIDTH)));
+    ui::text(label, style)
+        .key("topbar-venue")
+        .w(VENUE_WIDTH)
+        .h(BUTTON_HEIGHT)
+        .flex_shrink(0)
+}
+
+fn lobby_bar(ucid: ConnectionId, venue: Option<&str>, status: String) -> Node<Msg> {
+    let style = BtnStyle::default().light().white();
+    let mut items = Vec::new();
+    if let Some(venue) = venue {
+        items.push(venue_pill(venue));
+    }
+    items.push(
         ui::clickable("^3Show available vehicles", style, Msg::ToggleCars(ucid))
             .key("lobby-cars")
             .w(LOBBY_CARS_WIDTH)
             .h(BUTTON_HEIGHT)
             .flex_shrink(0),
+    );
+    items.push(
         ui::text(status, style)
             .key("topbar-status")
             .w(WIDTH)
             .h(BUTTON_HEIGHT)
             .flex_shrink(0),
-    ])
-    .gap(LOBBY_GAP)
-    .position_fixed()
-    .top(0)
-    .right(GARAGE_RIGHT_INSET)
-    .h(BUTTON_HEIGHT)
+    );
+    ui::row(items)
+        .gap(LOBBY_GAP)
+        .position_fixed()
+        .top(0)
+        .right(GARAGE_RIGHT_INSET)
+        .h(BUTTON_HEIGHT)
 }
 
 fn garage_bar_view(ucid: ConnectionId, bar: GarageBar, countdown: Option<String>) -> Node<Msg> {
@@ -125,6 +152,7 @@ fn garage_bar_view(ucid: ConnectionId, bar: GarageBar, countdown: Option<String>
                 .flex_shrink(0),
         );
     }
+    items.push(venue_pill(&bar.venue));
     items.push(garage_button(ucid, bar));
     ui::row(items)
         .always_on()
@@ -168,9 +196,9 @@ fn garage_button(ucid: ConnectionId, bar: GarageBar) -> Node<Msg> {
 }
 
 fn session_label(cx: &Context<'_>) -> String {
-    if let Some(director) = cx.director()
-        && director.warmup_ends_at.is_none()
-        && let Some((done, of)) = director.races
+    let director = cx.director();
+    if !matches!(director.phase, DirectorPhase::Practice { .. })
+        && let Some((done, of)) = director.rounds
     {
         return format!("^7Race {}/{of}", (done + 1).min(of));
     }
@@ -181,43 +209,24 @@ fn session_label(cx: &Context<'_>) -> String {
     }
 }
 
-fn secondary_items(ladder: &Ladder, driver: &Driver, cx: &Context<'_>) -> Vec<String> {
+fn secondary_items(zinc: &Zinc, driver: &Driver) -> [String; 3] {
     let capacity = text_capacity(WIDTH);
-    let mut items = vec![
-        next_unlock_summary(ladder, driver, capacity),
+    [
+        next_unlock_summary(zinc.ladder(), driver, capacity),
         "^8Type ^3!help ^8for commands".to_owned(),
         "^8Visit ^7lfspla^3.net".to_owned(),
-    ];
-    if let Some(director) = cx.director() {
-        let last_race = director.races.is_some_and(|(done, of)| done + 1 >= of);
-        let track = director.combo.map(|combo| combo.track);
-        if last_race
-            && let Some(next) = director
-                .next
-                .filter(|next| Some(next.track) != track)
-                .map(Combo::display_name)
-        {
-            items.push(format!(
-                "^3Next: {}",
-                fit_chars(&next, capacity.saturating_sub(6))
-            ));
-        }
-    }
-    items
+    ]
 }
 
 /// Interleave `status` on every even step and `secondary` items on odd steps
 /// so status is always shown first and half of the time overall.
 fn pick_slide(
     status: &str,
-    secondary: &[String],
+    secondary: &[String; 3],
     zinc: &Zinc,
     cx: &Context<'_>,
     ui: &mut Ui<'_, Msg>,
 ) -> String {
-    if secondary.is_empty() {
-        return status.to_owned();
-    }
     let epoch = zinc.ui_epoch().unwrap_or_else(|| cx.now());
     let elapsed = cx.now().saturating_duration_since(epoch).as_secs();
     let step = elapsed / ROTATE_SECS;
