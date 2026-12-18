@@ -5,12 +5,13 @@ use insim::{
     core::{speed::ClosingSpeed, track::Track, vehicle::Vehicle},
     insim::{
         Axi, Btc, Cnl, Con, ConInfo, Fin, Flg, FlgType, JrrAction, Mso, MsoUserType, Ncn, Npl, Pit,
-        Pll, RaceConfirmFlags, RaceLaps, Res, Rst, Slc, SoundType, Sta, TyreCompound,
+        PlayerType, Pll, RaceConfirmFlags, RaceLaps, Res, Rst, Slc, SoundType, Sta, TyreCompound,
     },
 };
 use insim_extra::{
     director::{DirectorConfig, DirectorPhase, DirectorStatus, Handicap, Layout, NextStage},
     kitcar::{Input, Service},
+    world::World,
 };
 use tokio::sync::mpsc::UnboundedReceiver;
 
@@ -120,12 +121,7 @@ impl Harness {
     }
 
     fn set_sr(&mut self, rating: i16) {
-        self.zinc
-            .state_mut()
-            .connected
-            .entry(BOB_UCID)
-            .or_default()
-            .safety_rating = rating;
+        self.zinc.state_mut().driver_mut(BOB_UCID).safety_rating = rating;
     }
 
     fn update(&mut self, input: Input<Msg>, combo: Option<&ZincCombo>) -> Effects<Msg> {
@@ -461,10 +457,25 @@ fn incidents_count_only_while_racing_merge_bursts_and_forfeit_points_at_cap() {
 #[test]
 fn joins_enforce_licence_venue_cars_and_pending_loads() {
     let mut h = Harness::with_bob("BL1");
+    let bl1 = zinc_combo(
+        DirectorConfig::untimed("BL1".parse().unwrap()).vehicles([
+            Vehicle::Uf1,
+            Vehicle::Xrg,
+            Vehicle::Fxo,
+        ]),
+        combo_meta(
+            "bl1",
+            vec![
+                combo_entry("uf1", LadderEntry::unrestricted(Vehicle::Uf1), None),
+                combo_entry("xrg", LadderEntry::unrestricted(Vehicle::Xrg), None),
+                combo_entry("fxo", LadderEntry::unrestricted(Vehicle::Fxo), None),
+            ],
+        ),
+    );
 
     // Starters allowed; locked cars rejected; AI & unknown connections allowed.
-    assert_spawns(&h.join_req(2, Vehicle::Uf1, None));
-    let xrg = h.join_req(2, Vehicle::Xrg, None);
+    assert_spawns(&h.join_req(2, Vehicle::Uf1, Some(&bl1)));
+    let xrg = h.join_req(2, Vehicle::Xrg, Some(&bl1));
     assert_rejects(&xrg);
     assert!(chat(&xrg)[0].contains("haven't unlocked the XRG"));
 
@@ -475,16 +486,18 @@ fn joins_enforce_licence_venue_cars_and_pending_loads() {
         cname: Vehicle::Fxo,
         ..Default::default()
     };
-    assert_spawns(&h.update(Input::Packet(ai.clone().into()), None));
-    assert_spawns(&h.join_req(9, Vehicle::Fxo, None));
+    assert_spawns(&h.update(Input::Packet(ai.clone().into()), Some(&bl1)));
+    assert_spawns(&h.join_req(9, Vehicle::Fxo, Some(&bl1)));
 
     // Pending join is resolved once the driver's DB load completes.
-    let _ = h.zinc.state_mut().pending_joins.insert(
+    let _ = h.zinc.state_mut().drivers.insert(
         BOB_UCID,
-        PendingJoin {
-            vehicle: Vehicle::Xrg,
-            handicap: Handicap::NONE,
-            tyres: Default::default(),
+        DriverState::Loading {
+            pending_join: Some(PendingJoin {
+                vehicle: Vehicle::Xrg,
+                handicap: Handicap::NONE,
+                tyres: Default::default(),
+            }),
         },
     );
     let loaded = h.update(
@@ -497,12 +510,12 @@ fn joins_enforce_licence_venue_cars_and_pending_loads() {
                 ..Driver::default()
             }),
         }),
-        None,
+        Some(&bl1),
     );
     assert_spawns(&loaded);
-    assert!(h.zinc.state().pending_joins.is_empty());
+    assert!(h.zinc.state().loaded_driver(BOB_UCID).is_some());
 
-    // Combo car restrictions override licence (and block AI), but stale combos are ignored.
+    // Combo car restrictions override licence (and block AI), and mismatched tracks wait for setup.
     let bl3 = zinc_combo(
         DirectorConfig::untimed("BL3".parse().unwrap()).vehicles([Vehicle::Uf1, Vehicle::Xrg]),
         combo_meta(
@@ -526,7 +539,9 @@ fn joins_enforce_licence_venue_cars_and_pending_loads() {
         track: "FE1".parse().unwrap(),
         ..Default::default()
     });
-    assert_spawns(&h.join_req(2, Vehicle::Mod(0x1D_FF72), Some(&bl3)));
+    let stale = h.join_req(2, Vehicle::Mod(0x1D_FF72), Some(&bl3));
+    assert_rejects(&stale);
+    assert_eq!(chat(&stale), ["^3Setting up, please wait..."]);
 }
 
 #[test]
@@ -642,18 +657,28 @@ fn safety_rating_gates_vehicles_combos_and_variants() {
         (0, LadderEntry::unrestricted(Vehicle::Uf1)),
         (0, LadderEntry::unrestricted(Vehicle::Fxo)),
         (0, gated_fxo3.clone()),
-        (2, gated_xfg),
+        (2, gated_xfg.clone()),
     ]);
+    let xfg_combo = zinc_combo(
+        DirectorConfig::untimed("BL1".parse().unwrap()).vehicles([Vehicle::Uf1, Vehicle::Xfg]),
+        combo_meta(
+            "xfg-sr",
+            vec![
+                combo_entry("uf1", LadderEntry::unrestricted(Vehicle::Uf1), None),
+                combo_entry("xfg", gated_xfg, None),
+            ],
+        ),
+    );
 
     // Vehicle SR floor gates joins without losing points, and SR alone never bypasses points.
     h.zinc.state_mut().set_connected(BOB_UCID, 2);
     h.set_sr(299);
-    assert_rejects(&h.join_req(2, Vehicle::Xfg, None));
+    assert_rejects(&h.join_req(2, Vehicle::Xfg, Some(&xfg_combo)));
     h.set_sr(300);
-    assert_spawns(&h.join_req(2, Vehicle::Xfg, None));
+    assert_spawns(&h.join_req(2, Vehicle::Xfg, Some(&xfg_combo)));
     h.zinc.state_mut().set_connected(BOB_UCID, 1);
     h.set_sr(499);
-    assert_rejects(&h.join_req(2, Vehicle::Xfg, None));
+    assert_rejects(&h.join_req(2, Vehicle::Xfg, Some(&xfg_combo)));
 
     // Combo SR floor applies even in Suspended safety mode.
     let combo = zinc_combo(
@@ -1147,43 +1172,86 @@ fn cars_panel_browses_classes_paginates_and_handles_venue_changes() {
     }
 
     let mut h = Harness::with_bob("BL1");
-    h.zinc.state_mut().ladder = Ladder::from_entries((0..8).flat_map(|class| {
-        (0..5).map(move |row| {
-            let vehicle = Vehicle::Mod(0x10_0000 + class * 16 + row);
-            (
-                if row == 0 { 0 } else { 10 },
-                LadderEntry {
-                    class: Some(format!("Class {class}")),
-                    ..LadderEntry::unrestricted(vehicle)
-                },
-            )
+    let ladder_entries: Vec<_> = (0..8)
+        .flat_map(|class| {
+            (0..5).map(move |row| {
+                let vehicle = Vehicle::Mod(0x10_0000 + class * 16 + row);
+                (
+                    if row == 0 { 0 } else { 10 },
+                    LadderEntry {
+                        class: Some(format!("Class {class}")),
+                        ..LadderEntry::unrestricted(vehicle)
+                    },
+                )
+            })
         })
-    }));
+        .collect();
+    let full_venue = zinc_combo(
+        DirectorConfig::untimed("BL1".parse().unwrap()),
+        combo_meta(
+            "full",
+            ladder_entries
+                .iter()
+                .enumerate()
+                .map(|(i, (_, entry))| ZincComboEntry {
+                    zinc_vehicle_id: format!("v{i}"),
+                    entry: entry.clone(),
+                })
+                .collect(),
+        ),
+    );
+    h.zinc.state_mut().ladder = Ladder::from_entries(ladder_entries);
+    h.zinc.state_mut().active_combo = Some(full_venue.clone());
     let _ = h.chat_cmd(BOB_UCID, "!cars");
     let mut screen = Screen::new(BOB_UCID);
     let mut pool = ClickIdPool::new();
     let mut buttons = HashMap::new();
-    draw(&mut h, &mut screen, &mut pool, None, &mut buttons);
+    draw(
+        &mut h,
+        &mut screen,
+        &mut pool,
+        Some(&full_venue),
+        &mut buttons,
+    );
     assert!(
         buttons
             .values()
             .any(|btn| btn.text == "Class 0 - 1 of 5 available | 0 other drivers >")
     );
-    click(&mut h, &mut screen, &mut pool, &buttons, ">", None);
-    draw(&mut h, &mut screen, &mut pool, None, &mut buttons);
+    click(
+        &mut h,
+        &mut screen,
+        &mut pool,
+        &buttons,
+        ">",
+        Some(&full_venue),
+    );
+    draw(
+        &mut h,
+        &mut screen,
+        &mut pool,
+        Some(&full_venue),
+        &mut buttons,
+    );
     click(
         &mut h,
         &mut screen,
         &mut pool,
         &buttons,
         "Class 6 - 1 of 5 available | 0 other drivers >",
-        None,
+        Some(&full_venue),
     );
-    draw(&mut h, &mut screen, &mut pool, None, &mut buttons);
+    draw(
+        &mut h,
+        &mut screen,
+        &mut pool,
+        Some(&full_venue),
+        &mut buttons,
+    );
     let selected = h
         .zinc
         .state()
-        .cars_page(BOB_UCID, &make_cx(&h.world, h.now, None))
+        .cars_page(BOB_UCID, &make_cx(&h.world, h.now, Some(&full_venue)))
         .unwrap();
     assert_eq!((selected.page, selected.pages), (0, 2));
     let CarsContent::Vehicles { class, rows } = selected.content else {
@@ -1195,11 +1263,37 @@ fn cars_panel_browses_classes_paginates_and_handles_venue_changes() {
     for label in ["Minimum setup", "Tyres", "Requirements", "Access"] {
         assert!(buttons.values().any(|btn| btn.text == label));
     }
-    click(&mut h, &mut screen, &mut pool, &buttons, ">", None);
-    draw(&mut h, &mut screen, &mut pool, None, &mut buttons);
+    click(
+        &mut h,
+        &mut screen,
+        &mut pool,
+        &buttons,
+        ">",
+        Some(&full_venue),
+    );
+    draw(
+        &mut h,
+        &mut screen,
+        &mut pool,
+        Some(&full_venue),
+        &mut buttons,
+    );
     assert_eq!(h.zinc.state().cars_navigation(BOB_UCID).unwrap().page, 1);
-    click(&mut h, &mut screen, &mut pool, &buttons, "<", None);
-    draw(&mut h, &mut screen, &mut pool, None, &mut buttons);
+    click(
+        &mut h,
+        &mut screen,
+        &mut pool,
+        &buttons,
+        "<",
+        Some(&full_venue),
+    );
+    draw(
+        &mut h,
+        &mut screen,
+        &mut pool,
+        Some(&full_venue),
+        &mut buttons,
+    );
     assert_eq!(
         h.zinc.state().cars_navigation(BOB_UCID).unwrap().page,
         1,
@@ -1211,10 +1305,23 @@ fn cars_panel_browses_classes_paginates_and_handles_venue_changes() {
         &mut pool,
         &buttons,
         "Class 6 - 1 of 5 available | 0 other drivers >",
-        None,
+        Some(&full_venue),
     );
-    draw(&mut h, &mut screen, &mut pool, None, &mut buttons);
-    click(&mut h, &mut screen, &mut pool, &buttons, ">", None);
+    draw(
+        &mut h,
+        &mut screen,
+        &mut pool,
+        Some(&full_venue),
+        &mut buttons,
+    );
+    click(
+        &mut h,
+        &mut screen,
+        &mut pool,
+        &buttons,
+        ">",
+        Some(&full_venue),
+    );
 
     // A venue with the same class but fewer vehicles clamps the vehicle page.
     let entry = h
@@ -1985,12 +2092,7 @@ fn loaner_grants_lowest_requirement_vehicles_when_driver_has_none() {
         });
     }
     h.zinc.state_mut().set_connected(ConnectionId(4), 120);
-    h.zinc
-        .state_mut()
-        .connected
-        .get_mut(&ConnectionId(5))
-        .unwrap()
-        .safety_rating = 230;
+    h.zinc.state_mut().driver_mut(ConnectionId(5)).safety_rating = 230;
 
     // !cars marks loaners as available with "Loaner" access and counts them in the class summary.
     let _ = h.chat_cmd(BOB_UCID, "!cars");
@@ -2065,7 +2167,14 @@ fn join_request_rejected_while_director_is_setting_up() {
     let mut h = Harness::with_bob("KY1X");
     let stale_combo = zinc_combo(
         DirectorConfig::untimed("KY1X".parse().unwrap()).vehicles([Vehicle::Uf1]),
-        combo_meta("ky1x", Vec::new()),
+        combo_meta(
+            "ky1x",
+            vec![combo_entry(
+                "uf1",
+                LadderEntry::unrestricted(Vehicle::Uf1),
+                None,
+            )],
+        ),
     );
     h.zinc.state_mut().active_combo = Some(stale_combo.clone());
     let req = Npl {
@@ -2189,13 +2298,24 @@ fn round_votes_require_a_finish_and_close_the_row_on_first_vote() {
     use insim_extra::ui::{Screen, id_pool::ClickIdPool};
 
     let mut h = Harness::with_bob("BL1");
-    h.start_race("BL1", None);
+    let bl1 = zinc_combo(
+        DirectorConfig::untimed("BL1".parse().unwrap()).vehicles([Vehicle::Uf1]),
+        combo_meta(
+            "bl1",
+            vec![combo_entry(
+                "uf1",
+                LadderEntry::unrestricted(Vehicle::Uf1),
+                None,
+            )],
+        ),
+    );
+    h.start_race("BL1", Some(&bl1));
     h.spawn_bob(Vehicle::Uf1);
     let draw = |h: &Harness| {
         let mut screen = Screen::new(BOB_UCID);
         let mut pool = ClickIdPool::new();
         let packets = screen.render(&mut pool, h.now, |ui| {
-            Service::view(&h.zinc, BOB_UCID, ui, &make_cx(&h.world, h.now, None))
+            Service::view(&h.zinc, BOB_UCID, ui, &make_cx(&h.world, h.now, Some(&bl1)))
         });
         (screen, pool, packets)
     };
@@ -2745,7 +2865,10 @@ fn help_buttons_execute_commands_and_replace_the_dialog() {
         if command_name == "uidebug" {
             assert!(h.zinc.state().ui_preview(BOB_UCID));
         }
-        let stale = h.update(Input::Msg(Msg::HelpCommand(BOB_UCID, "rotate")), None);
+        let stale = h.update(
+            Input::Msg(Msg::HelpCommand(BOB_UCID, Cmd::Rotate { combo: None })),
+            None,
+        );
         assert!(
             stale.is_empty(),
             "help clicks are ignored after navigating away"
@@ -2809,7 +2932,7 @@ fn help_admin_buttons_recheck_permissions_when_clicked() {
     }
     assert!(matches!(
         h.zinc.state().dialog(BOB_UCID),
-        Some(OpenDialog::Help(_))
+        Some(OpenDialog::Help)
     ));
     let _ = h.world.apply(&connection(true).into());
     for msg in screen.handle(

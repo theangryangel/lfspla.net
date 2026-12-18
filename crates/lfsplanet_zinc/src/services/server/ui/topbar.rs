@@ -198,14 +198,11 @@ fn secondary_items(zinc: &Zinc, driver: &Driver) -> [String; 3] {
 /// so status is always shown first and half of the time overall.
 fn pick_slide(
     status: &str,
-    secondary: &[String],
+    secondary: &[String; 3],
     zinc: &Zinc,
     cx: &Context<'_>,
     ui: &mut Ui<'_, Msg>,
 ) -> String {
-    if secondary.is_empty() {
-        return status.to_owned();
-    }
     let epoch = zinc.ui_epoch().unwrap_or_else(|| cx.now());
     let elapsed = cx.now().saturating_duration_since(epoch).as_secs();
     let step = elapsed / ROTATE_SECS;

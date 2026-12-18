@@ -33,7 +33,7 @@ pub(crate) fn view(
         .with_child(topbar::render(zinc, ucid, cx, ui))
         .with_child(prompts::render(zinc, ucid, cx, ui));
     let dialog = match zinc.dialog(ucid) {
-        Some(OpenDialog::Help(_)) => Some(help::render(
+        Some(OpenDialog::Help) => Some(help::render(
             ucid,
             ucid.local()
                 || cx

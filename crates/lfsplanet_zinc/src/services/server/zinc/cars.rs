@@ -95,11 +95,7 @@ impl Zinc {
 
     pub(super) fn cars_navigate(&mut self, ucid: ConnectionId, action: CarsOut, cx: &Context<'_>) {
         match action {
-            CarsOut::Close => {
-                if matches!(self.dialog(ucid), Some(OpenDialog::Cars(_))) {
-                    let _ = self.dialogs.remove(&ucid);
-                }
-            }
+            CarsOut::Close => {}
             CarsOut::Back => {
                 if let Some(OpenDialog::Cars(slot)) = self.dialogs.get_mut(&ucid) {
                     slot.class = None;
@@ -132,41 +128,21 @@ impl Zinc {
 
     pub(crate) fn cars_page(&self, ucid: ConnectionId, cx: &Context<'_>) -> Option<CarsPage> {
         let navigation = self.cars_navigation(ucid)?;
-        let driver = *self.connected.get(&ucid)?;
-        let meta = self.active_combo_meta(cx);
-        let entries: Vec<_> = if let Some(meta) = meta.filter(|meta| !meta.entries.is_empty()) {
-            meta.entries
-                .iter()
-                .map(|entry| (&entry.entry, Some(entry.zinc_vehicle_id.as_str())))
-                .collect()
-        } else {
-            self.ladder
-                .entries()
-                .map(|(_, entry)| (entry, None))
-                .collect()
-        };
-        let venue_sr = meta.and_then(|meta| meta.min_safety_rating);
-        let loaners = meta.map_or_else(Vec::new, |meta| self.loaner_entries(driver, meta));
+        let driver = self.loaded_driver(ucid)?;
+        let meta = self.active_combo_meta(cx)?;
+        let loaners = self.loaner_entries(driver, meta);
         let mut classes = BTreeMap::<_, Vec<_>>::new();
-        for &(entry, id) in &entries {
-            let is_loaner = id.is_some_and(|id| is_loaner_id(&loaners, id));
+        for entry in &meta.entries {
+            let is_loaner = is_loaner_id(&loaners, &entry.zinc_vehicle_id);
             classes
-                .entry(class_name(entry))
+                .entry(class_name(&entry.entry))
                 .or_default()
-                .push(self.car_row(driver, entry, venue_sr, is_loaner));
+                .push(self.car_row(driver, &entry.entry, meta.min_safety_rating, is_loaner));
         }
-        let (content, page, pages) = navigation.content(classes, || {
-            self.other_drivers_by_class(ucid, cx, meta, &entries)
-        });
+        let (content, page, pages) =
+            navigation.content(classes, || self.other_drivers_by_class(ucid, cx, meta));
         Some(CarsPage {
-            venue: meta.map_or_else(
-                || {
-                    cx.world()
-                        .track()
-                        .map_or_else(|| "Current venue".into(), |track| track.to_string())
-                },
-                |meta| meta.display_name.clone(),
-            ),
+            venue: meta.display_name.clone(),
             licence: format!(
                 "{} pts, SR {}",
                 driver.points,
@@ -182,27 +158,21 @@ impl Zinc {
         &self,
         viewer: ConnectionId,
         cx: &Context<'_>,
-        meta: Option<&ZincComboMeta>,
-        entries: &[(&'a LadderEntry, Option<&str>)],
+        meta: &'a ZincComboMeta,
     ) -> HashMap<&'a str, usize> {
-        let venue_sr = meta.and_then(|meta| meta.min_safety_rating);
         let mut counts = HashMap::new();
         let mut eligible_classes = HashSet::new();
-        for conn in cx
-            .world()
-            .connections()
-            .filter(|conn| conn.ucid != viewer && !self.loading_drivers.contains(&conn.ucid))
-        {
-            let Some(&driver) = self.connected.get(&conn.ucid) else {
+        for conn in cx.world().connections().filter(|conn| conn.ucid != viewer) {
+            let Some(driver) = self.loaded_driver(conn.ucid) else {
                 continue;
             };
-            let loaners = meta.map_or_else(Vec::new, |meta| self.loaner_entries(driver, meta));
-            for &(entry, id) in entries {
-                let class = class_name(entry);
-                let is_loaner = id.is_some_and(|id| is_loaner_id(&loaners, id));
+            let loaners = self.loaner_entries(driver, meta);
+            for entry in &meta.entries {
+                let class = class_name(&entry.entry);
+                let is_loaner = is_loaner_id(&loaners, &entry.zinc_vehicle_id);
                 if !eligible_classes.contains(class)
                     && self
-                        .entry_access(driver, entry, venue_sr, is_loaner)
+                        .entry_access(driver, &entry.entry, meta.min_safety_rating, is_loaner)
                         .is_allowed()
                 {
                     let _ = eligible_classes.insert(class);

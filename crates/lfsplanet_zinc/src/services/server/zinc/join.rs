@@ -11,7 +11,7 @@ use insim_extra::{
 };
 
 use super::{
-    GarageStep, Msg, Zinc,
+    DriverState, GarageStep, Msg, Zinc,
     licence::{Driver, LadderEntry, MTC_MAX_BYTES, fit_chat, format_handicap},
 };
 use crate::{
@@ -138,9 +138,9 @@ impl Zinc {
         driver: Driver,
         car: Vehicle,
         handicap: Handicap,
-        meta: Option<&ZincComboMeta>,
+        meta: &ZincComboMeta,
     ) -> Option<String> {
-        if let Some(min) = meta.and_then(|m| m.min_safety_rating)
+        if let Some(min) = meta.min_safety_rating
             && driver.safety_rating < min
         {
             return Some(format!(
@@ -149,18 +149,15 @@ impl Zinc {
                 format_rating(driver.safety_rating)
             ));
         }
-        let min = if let Some(entry) = meta.and_then(|m| m.resolve_entry(car, Some(handicap))) {
-            let required =
-                self.entry_min_safety_rating(&entry.entry, meta.and_then(|m| m.min_safety_rating));
-            (driver.safety_rating < required).then_some(required)?
-        } else {
-            driver.safety_required_for(&self.ladder, car, handicap)?
-        };
-        Some(format!(
-            "^1{car} requires SR ^3{}^1 - your SR is ^3{}",
-            format_rating(min),
-            format_rating(driver.safety_rating)
-        ))
+        let entry = meta.resolve_entry(car, Some(handicap))?;
+        let required = self.entry_min_safety_rating(&entry.entry, meta.min_safety_rating);
+        (driver.safety_rating < required).then(|| {
+            format!(
+                "^1{car} requires SR ^3{}^1 - your SR is ^3{}",
+                format_rating(required),
+                format_rating(driver.safety_rating)
+            )
+        })
     }
 
     fn car_unlocked(&self, driver: Driver, entry: &LadderEntry, sr: i16) -> bool {
@@ -199,7 +196,7 @@ impl Zinc {
         uname: &str,
         setup: &PendingJoin,
         driver: Driver,
-        combo_meta: Option<&ZincComboMeta>,
+        meta: &ZincComboMeta,
     ) -> Effects<Msg> {
         let car = setup.vehicle;
         let actual_handicap = setup.handicap;
@@ -208,93 +205,62 @@ impl Zinc {
             tracing::info!(uname, %car, %why, "join refused");
             reject(ucid, why)
         };
-        if let Some(why) =
-            combo_meta.and_then(|meta| Self::venue_setup_hint(car, actual_handicap, meta))
-        {
+        if let Some(why) = Self::venue_setup_hint(car, actual_handicap, meta) {
             return refuse(why);
         }
-        if let Some(why) = self.safety_hint(driver, car, actual_handicap, combo_meta) {
+        if let Some(why) = self.safety_hint(driver, car, actual_handicap, meta) {
             return refuse(why);
         }
+        if let Some(why) = self.tyre_violation(car, actual_handicap, tyres, meta) {
+            return refuse(why);
+        }
+        let Some(resolved) = meta.resolve_entry(car, Some(actual_handicap)) else {
+            return refuse(format!(
+                "^1{car} is not allowed on this venue. Type ^3!cars ^1for allowed cars."
+            ));
+        };
 
-        if let Some(why) =
-            self.tyre_violation(car, actual_handicap, tyres, Some(driver), combo_meta)
-        {
-            return refuse(why);
-        }
-
-        if let Some(meta) = combo_meta.filter(|meta| !meta.entries.is_empty())
-            && let Some(resolved) = meta.resolve_entry(car, Some(actual_handicap))
-        {
-            let loaners = self.loaner_entries(driver, meta);
-            let is_loaner = is_loaner_id(&loaners, &resolved.zinc_vehicle_id);
-            match self.entry_access(driver, &resolved.entry, meta.min_safety_rating, is_loaner) {
-                EntryAccess::Available => {
-                    return Effects::new().packet(jrr_reply(ucid, JrrAction::Spawn));
-                }
-                EntryAccess::Loaner => {
-                    tracing::info!(uname, %car, "join allowed via loaner");
-                    return Effects::new()
-                        .packet(jrr_reply(ucid, JrrAction::Spawn))
-                        .message(
-                            format!(
-                                "^3Loaner granted for {car} (no unlocked vehicles at this venue)"
-                            ),
-                            ucid,
-                        );
-                }
-                EntryAccess::LockedPoints(_)
-                | EntryAccess::LockedSafety(_)
-                | EntryAccess::Locked => {}
+        let loaners = self.loaner_entries(driver, meta);
+        let is_loaner = is_loaner_id(&loaners, &resolved.zinc_vehicle_id);
+        match self.entry_access(driver, &resolved.entry, meta.min_safety_rating, is_loaner) {
+            EntryAccess::Available => {
+                return Effects::new().packet(jrr_reply(ucid, JrrAction::Spawn));
             }
-
-            let variants: Vec<_> = meta
-                .entries
-                .iter()
-                .filter(|entry| entry.entry.vehicle == car)
-                .filter(|entry| {
-                    self.entry_access(
-                        driver,
-                        &entry.entry,
-                        meta.min_safety_rating,
-                        is_loaner_id(&loaners, &entry.zinc_vehicle_id),
-                    )
-                    .is_allowed()
-                })
-                .map(|entry| entry.entry.handicap)
-                .collect();
-            let why = if variants.is_empty() {
-                let points = self.entry_min_points(&resolved.entry).or_else(|| {
-                    meta.entries
-                        .iter()
-                        .filter(|entry| entry.entry.vehicle == car)
-                        .filter_map(|entry| self.entry_min_points(&entry.entry))
-                        .min()
-                });
-                Self::locked_car_message(car, driver.points, points)
-            } else {
-                Self::setup_rejection(car, actual_handicap, &variants, "your licence")
-            };
-            return refuse(why);
+            EntryAccess::Loaner => {
+                tracing::info!(uname, %car, "join allowed via loaner");
+                return Effects::new()
+                    .packet(jrr_reply(ucid, JrrAction::Spawn))
+                    .message(
+                        format!("^3Loaner granted for {car} (no unlocked vehicles at this venue)"),
+                        ucid,
+                    );
+            }
+            EntryAccess::LockedPoints(_) | EntryAccess::LockedSafety(_) | EntryAccess::Locked => {}
         }
 
-        if driver.can_drive(&self.ladder, car, actual_handicap) {
-            return Effects::new().packet(jrr_reply(ucid, JrrAction::Spawn));
-        }
-
-        let variants: Vec<_> = driver
-            .unlocked_entries(&self.ladder)
-            .filter(|entry| entry.vehicle == car)
-            .map(|entry| entry.handicap)
+        let variants: Vec<_> = meta
+            .entries
+            .iter()
+            .filter(|entry| entry.entry.vehicle == car)
+            .filter(|entry| {
+                self.entry_access(
+                    driver,
+                    &entry.entry,
+                    meta.min_safety_rating,
+                    is_loaner_id(&loaners, &entry.zinc_vehicle_id),
+                )
+                .is_allowed()
+            })
+            .map(|entry| entry.entry.handicap)
             .collect();
         let why = if variants.is_empty() {
-            let points = self
-                .ladder
-                .entries_for(car)
-                .filter(|(_, entry)| entry.satisfied_by(actual_handicap))
-                .map(|(points, _)| points)
-                .min()
-                .or_else(|| self.ladder.min_points_for(car));
+            let points = self.entry_min_points(&resolved.entry).or_else(|| {
+                meta.entries
+                    .iter()
+                    .filter(|entry| entry.entry.vehicle == car)
+                    .filter_map(|entry| self.entry_min_points(&entry.entry))
+                    .min()
+            });
             Self::locked_car_message(car, driver.points, points)
         } else {
             Self::setup_rejection(car, actual_handicap, &variants, "your licence")
@@ -316,7 +282,7 @@ impl Zinc {
     }
 
     fn venue_setup_hint(car: Vehicle, handicap: Handicap, meta: &ZincComboMeta) -> Option<String> {
-        if meta.entries.is_empty() || meta.resolve_entry(car, Some(handicap)).is_some() {
+        if meta.resolve_entry(car, Some(handicap)).is_some() {
             return None;
         }
         let variants: Vec<_> = meta
@@ -365,43 +331,29 @@ impl Zinc {
         &'a self,
         driver: Driver,
         car: Vehicle,
-        cx: &'a Context<'_>,
+        meta: &'a ZincComboMeta,
     ) -> Result<Vec<GarageVariant<'a>>, String> {
-        let mut variants: Vec<GarageVariant<'a>> = if let Some(meta) = self
-            .active_combo_meta(cx)
-            .filter(|meta| !meta.entries.is_empty())
-        {
-            let entries: Vec<_> = meta
-                .entries
-                .iter()
-                .filter(|e| e.entry.vehicle == car)
-                .collect();
-            if entries.is_empty() {
-                return Err(format!("^1{car} is not allowed on this venue"));
-            }
-            let loaners = self.loaner_entries(driver, meta);
-            entries
-                .into_iter()
-                .map(|entry| {
-                    let is_loaner = is_loaner_id(&loaners, &entry.zinc_vehicle_id);
-                    self.build_garage_variant(
-                        driver,
-                        &entry.entry,
-                        meta.min_safety_rating,
-                        is_loaner,
-                    )
-                })
-                .collect()
-        } else {
-            let entries: Vec<_> = self.ladder.entries_for(car).collect();
-            if entries.is_empty() {
-                return Err(format!("^1{car} is not on the ZINC licence ladder"));
-            }
-            entries
-                .into_iter()
-                .map(|(_, entry)| self.build_garage_variant(driver, entry, None, false))
-                .collect()
-        };
+        let entries: Vec<_> = meta
+            .entries
+            .iter()
+            .filter(|e| e.entry.vehicle == car)
+            .collect();
+        if entries.is_empty() {
+            return Err(format!("^1{car} is not allowed on this venue"));
+        }
+        let loaners = self.loaner_entries(driver, meta);
+        let mut variants: Vec<GarageVariant<'a>> = entries
+            .into_iter()
+            .map(|entry| GarageVariant {
+                entry: &entry.entry,
+                access: self.entry_access(
+                    driver,
+                    &entry.entry,
+                    meta.min_safety_rating,
+                    is_loaner_id(&loaners, &entry.zinc_vehicle_id),
+                ),
+            })
+            .collect();
         // Available/unlocked variants first, then deterministic by restriction/mass.
         variants.sort_by_key(|v| {
             (
@@ -411,19 +363,6 @@ impl Zinc {
             )
         });
         Ok(variants)
-    }
-
-    fn build_garage_variant<'a>(
-        &self,
-        driver: Driver,
-        entry: &'a LadderEntry,
-        venue_sr: Option<i16>,
-        is_loaner: bool,
-    ) -> GarageVariant<'a> {
-        GarageVariant {
-            entry,
-            access: self.entry_access(driver, entry, venue_sr, is_loaner),
-        }
     }
 
     fn format_garage_variant(
@@ -466,14 +405,15 @@ impl Zinc {
         if self.is_setting_up(cx) {
             return None;
         }
-        let &driver = self.connected.get(&ucid)?;
+        let meta = self.active_combo_meta(cx)?;
+        let driver = self.loaded_driver(ucid)?;
         let Some(car) = selected_vehicle(cx, ucid) else {
             return Some(GarageBar {
                 text: "^8Select a car to see required setup".into(),
                 variant_count: 0,
             });
         };
-        match self.vehicle_variants(driver, car, cx) {
+        match self.vehicle_variants(driver, car, meta) {
             Ok(variants) => {
                 let total = variants.len();
                 let clamped = index % total;
@@ -498,13 +438,16 @@ impl Zinc {
         if !self.garage_ui.contains_key(&ucid) {
             return;
         }
-        let Some(&driver) = self.connected.get(&ucid) else {
+        let Some(meta) = self.active_combo_meta(cx) else {
+            return;
+        };
+        let Some(driver) = self.loaded_driver(ucid) else {
             return;
         };
         let Some(car) = selected_vehicle(cx, ucid) else {
             return;
         };
-        let Ok(variants) = self.vehicle_variants(driver, car, cx) else {
+        let Ok(variants) = self.vehicle_variants(driver, car, meta) else {
             return;
         };
         let total = variants.len();
@@ -602,13 +545,14 @@ pub(super) fn join_request(zinc: &mut Zinc, npl: &Npl, cx: &Context<'_>) -> Effe
         reject(npl.ucid, why)
     };
 
-    if zinc.is_setting_up(cx) {
+    let Some(meta) = (!zinc.is_setting_up(cx))
+        .then(|| zinc.active_combo_meta(cx))
+        .flatten()
+    else {
         return refuse("^3Setting up, please wait...".into());
-    }
+    };
 
-    let combo_meta = zinc.active_combo_meta(cx);
-    if let Some(why) = combo_meta.and_then(|meta| Zinc::venue_setup_hint(npl.cname, handicap, meta))
-    {
+    if let Some(why) = Zinc::venue_setup_hint(npl.cname, handicap, meta) {
         return refuse(why);
     }
     let setup = PendingJoin {
@@ -620,25 +564,31 @@ pub(super) fn join_request(zinc: &mut Zinc, npl: &Npl, cx: &Context<'_>) -> Effe
         .connection(npl.ucid)
         .filter(|_| !npl.ptype.contains(PlayerType::AI))
     else {
-        if let Some(why) = zinc.tyre_violation(npl.cname, handicap, &npl.tyres, None, combo_meta) {
+        if let Some(why) = zinc.tyre_violation(npl.cname, handicap, &npl.tyres, meta) {
             return refuse(why);
         }
         return Effects::new().packet(jrr_reply(npl.ucid, JrrAction::Spawn));
     };
 
-    if let Some(&driver) = zinc.connected.get(&npl.ucid) {
-        return zinc.check_licence(npl.ucid, &conn.uname, &setup, driver, combo_meta);
+    if let Some(driver) = zinc.loaded_driver(npl.ucid) {
+        return zinc.check_licence(npl.ucid, &conn.uname, &setup, driver, meta);
     }
     if zinc.store.has_database() {
-        if let Some(why) = zinc.tyre_violation(npl.cname, handicap, &npl.tyres, None, combo_meta) {
+        if let Some(why) = zinc.tyre_violation(npl.cname, handicap, &npl.tyres, meta) {
             return refuse(why);
         }
-        let _ = zinc.pending_joins.insert(npl.ucid, setup);
-        return if zinc.loading_drivers.contains(&npl.ucid) || conn.uname.is_empty() {
+        let already_loading = zinc.is_loading_driver(npl.ucid);
+        let _ = zinc.drivers.insert(
+            npl.ucid,
+            DriverState::Loading {
+                pending_join: Some(setup),
+            },
+        );
+        return if already_loading || conn.uname.is_empty() {
             Effects::none()
         } else {
             zinc.load_connecting_driver(npl.ucid, &conn.uname, &conn.pname, true)
         };
     }
-    zinc.check_licence(npl.ucid, &conn.uname, &setup, Driver::default(), combo_meta)
+    zinc.check_licence(npl.ucid, &conn.uname, &setup, Driver::default(), meta)
 }

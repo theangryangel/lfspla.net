@@ -188,12 +188,6 @@ impl Ladder {
         )
     }
 
-    /// Lowest `points_required` needed to drive any variant of `car`, if it is
-    /// on the ladder at all.
-    pub(crate) fn min_points_for(&self, car: Vehicle) -> Option<u32> {
-        self.entries_for(car).map(|(points, _)| points).next()
-    }
-
     /// Load the licence ladder from `zinc_vehicle`, failing unless at least one
     /// starter vehicle (`points_required == 0`) is present.
     pub(crate) async fn load(database: &DatabaseConnection) -> anyhow::Result<Self> {
@@ -281,25 +275,6 @@ impl Driver {
                     .min_safety_rating
                     .is_none_or(|min| safety_rating >= min)
             })
-    }
-
-    /// Lowest SR requirement among points-earned variants that fit the selected
-    /// handicap (used when no combo metadata is active).
-    pub(crate) fn safety_required_for(
-        &self,
-        ladder: &Ladder,
-        vehicle: Vehicle,
-        handicap: Handicap,
-    ) -> Option<i16> {
-        ladder
-            .0
-            .iter()
-            .take_while(|rung| rung.points_required <= self.points)
-            .flat_map(|rung| &rung.vehicles)
-            .filter(|entry| entry.vehicle == vehicle && entry.satisfied_by(handicap))
-            .map(|entry| entry.min_safety_rating.unwrap_or(0))
-            .min()
-            .filter(|&min| self.safety_rating < min)
     }
 
     /// True if this driver has unlocked an entry for `vehicle` whose

@@ -1,7 +1,7 @@
 //! Race lifecycle, result scoring, and live incident event handlers.
 
 use insim::{
-    identifiers::ConnectionId,
+    identifiers::{ConnectionId, PlayerId},
     insim::{Con, Flg, FlgType, Mso, Obh, PenaltyInfo, PlayerType, RaceConfirmFlags, Res},
 };
 use insim_extra::{
@@ -11,7 +11,7 @@ use insim_extra::{
         World,
         event::{SessionEnded, SessionStarted, TrackChanged},
         game::SessionKind,
-        race::RaceEvent,
+        race::{FinishStatus, RaceEvent},
     },
 };
 
@@ -39,6 +39,23 @@ fn connection_by_uname<'a>(
         .map(|conn| (conn.ucid, conn.uname.as_str(), conn.pname.as_str()))
 }
 
+/// The connection of a human still racing as `plid`: in a race, and not
+/// yet finished. Yellows and collisions only count against them.
+fn racer(world: &World, plid: PlayerId) -> Option<ConnectionId> {
+    let racing = world.session().is_some_and(SessionKind::is_race)
+        && world
+            .entrant_by_plid(plid)
+            .is_some_and(|entrant| matches!(entrant.status, FinishStatus::Racing));
+    if !racing {
+        return None;
+    }
+    let player = world.player(plid)?;
+    if player.ptype.contains(PlayerType::AI) {
+        return None;
+    }
+    Some(world.connection(player.ucid)?.ucid)
+}
+
 impl Zinc {
     pub(super) fn announce_venue_if_changed(&mut self, cx: &Context<'_>) -> Effects<Msg> {
         let Some(combo) = self.active_combo(cx) else {
@@ -61,7 +78,7 @@ impl Zinc {
         notice: impl FnOnce(u32) -> String,
     ) -> Effects<Msg> {
         let before = self.driver(ucid);
-        let driver = self.connected.entry(ucid).or_default();
+        let driver = self.driver_mut(ucid);
         driver.points = driver.points.saturating_add(delta);
         let after = *driver;
 
@@ -95,10 +112,11 @@ impl Zinc {
             let Some((ucid, _, _)) = connection_by_uname(world, &award.uname) else {
                 continue;
             };
-            let driver = self.connected.entry(ucid).or_default();
+            let driver = self.driver_mut(ucid);
             let before = *driver;
             driver.safety_rating = apply_delta(driver.safety_rating, award.delta);
-            let unlocked = driver
+            let after = *driver;
+            let unlocked = after
                 .unlocked_since(before, &self.ladder)
                 .map(ToString::to_string)
                 .collect::<Vec<_>>();
@@ -108,7 +126,7 @@ impl Zinc {
                     format!(
                         "{colour}{} SR^7 (now ^6{}^7)",
                         format_delta(award.delta),
-                        format_rating(driver.safety_rating)
+                        format_rating(after.safety_rating)
                     ),
                     ucid,
                 );
@@ -164,28 +182,21 @@ impl Zinc {
 /// Record a confirmed, clean result; total points (finish + any class/podium
 /// bonus) are granted and reported together when the race finishes.
 pub(super) fn result(zinc: &mut Zinc, res: &Res, cx: &Context<'_>) -> Effects<Msg> {
-    // Keep final flags even for disqualified results that earn no points.
-    if res.reqi.0 == 0
-        && res.confirm.contains(RaceConfirmFlags::CONFIRMED)
-        && let Some(race) = &mut zinc.race
-    {
-        race.confirm_result(cx.world(), res);
-    }
-    let counts = res.reqi.0 == 0
-        && res.confirm.contains(RaceConfirmFlags::CONFIRMED)
-        && !res.confirm.intersects(DISQUALIFIED)
-        && res.resultnum != 255
-        && !res.uname.is_empty();
-    let ai = cx
-        .world()
-        .player(res.plid)
-        .is_some_and(|player| player.ptype.contains(PlayerType::AI));
-    if !counts || ai {
+    if res.reqi.0 != 0 || !res.confirm.contains(RaceConfirmFlags::CONFIRMED) {
         return Effects::none();
     }
     let Some(race) = &mut zinc.race else {
         return Effects::none();
     };
+    // Keep final flags even for disqualified results that earn no points.
+    race.confirm_result(cx.world(), res);
+    let ai = cx
+        .world()
+        .player(res.plid)
+        .is_some_and(|player| player.ptype.contains(PlayerType::AI));
+    if res.confirm.intersects(DISQUALIFIED) || res.resultnum == 255 || res.uname.is_empty() || ai {
+        return Effects::none();
+    }
     if let Some(cap) = race.exceeded_incident_cap(&res.uname) {
         let effects = connection_by_uname(cx.world(), &res.uname).map_or_else(
             Effects::none,
@@ -238,10 +249,12 @@ fn incident_feedback_effects(ucid: ConnectionId, fb: IncidentFeedback) -> Effect
 fn record_incident(
     zinc: &mut Zinc,
     world: &World,
-    ucid: ConnectionId,
-    plid: insim::identifiers::PlayerId,
+    plid: PlayerId,
     incident: Incident,
 ) -> Effects<Msg> {
+    let Some(ucid) = racer(world, plid) else {
+        return Effects::none();
+    };
     zinc.race
         .as_mut()
         .and_then(|race| race.incident(world, plid, incident))
@@ -249,16 +262,15 @@ fn record_incident(
 }
 
 pub(super) fn flagged(zinc: &mut Zinc, flg: &Flg, cx: &Context<'_>) -> Effects<Msg> {
-    let Some(ucid) = Zinc::racer(cx.world(), flg.plid) else {
+    let Some(ucid) = racer(cx.world(), flg.plid) else {
         return Effects::none();
     };
     match (flg.flag, flg.offon) {
         (FlgType::Yellow, true) => {
-            zinc.connected.entry(ucid).or_default().yellows += 1;
+            zinc.driver_mut(ucid).yellows += 1;
             record_incident(
                 zinc,
                 cx.world(),
-                ucid,
                 flg.plid,
                 Incident::new(IncidentKind::YellowFlag),
             )
@@ -290,18 +302,18 @@ pub(super) fn collided(zinc: &mut Zinc, con: &Con, cx: &Context<'_>) -> Effects<
     let speed = con.spclose.to_metres_per_sec();
     let now = cx.now();
     for (plid, other) in [(con.a.plid, con.b.plid), (con.b.plid, con.a.plid)] {
-        if let Some(ucid) = Zinc::racer(cx.world(), plid) {
+        if let Some(ucid) = racer(cx.world(), plid) {
             if let Some(race) = &mut zinc.race {
                 race.mark_blue_flag_collision(plid);
                 let (is_new, feedback) = race.record_collision(cx.world(), plid, other, speed, now);
                 if is_new {
-                    zinc.connected.entry(ucid).or_default().collisions += 1;
+                    zinc.driver_mut(ucid).collisions += 1;
                 }
                 if let Some(fb) = feedback {
                     effects = effects.and(incident_feedback_effects(ucid, fb));
                 }
             } else {
-                zinc.connected.entry(ucid).or_default().collisions += 1;
+                zinc.driver_mut(ucid).collisions += 1;
             }
         }
     }
@@ -309,13 +321,9 @@ pub(super) fn collided(zinc: &mut Zinc, con: &Con, cx: &Context<'_>) -> Effects<
 }
 
 pub(super) fn object_hit(zinc: &mut Zinc, obh: &Obh, cx: &Context<'_>) -> Effects<Msg> {
-    let Some(ucid) = Zinc::racer(cx.world(), obh.plid) else {
-        return Effects::none();
-    };
     record_incident(
         zinc,
         cx.world(),
-        ucid,
         obh.plid,
         Incident {
             closing_speed: Some(obh.spclose.to_metres_per_sec()),
@@ -414,13 +422,9 @@ pub(super) fn race_event(zinc: &mut Zinc, event: &RaceEvent, cx: &Context<'_>) -
                 PenaltyInfo::Dt | PenaltyInfo::Sg | PenaltyInfo::Seconds30 | PenaltyInfo::Seconds45
             ) =>
         {
-            let Some(ucid) = Zinc::racer(world, *plid) else {
-                return Effects::none();
-            };
             record_incident(
                 zinc,
                 world,
-                ucid,
                 *plid,
                 Incident {
                     detail: Some(serde_json::json!({ "penalty": newpen, "reason": reason })),
@@ -428,18 +432,12 @@ pub(super) fn race_event(zinc: &mut Zinc, event: &RaceEvent, cx: &Context<'_>) -
                 },
             )
         }
-        RaceEvent::TeleportedToPits { plid, .. } => {
-            let Some(ucid) = Zinc::racer(world, *plid) else {
-                return Effects::none();
-            };
-            record_incident(
-                zinc,
-                world,
-                ucid,
-                *plid,
-                Incident::new(IncidentKind::TeleportToPits),
-            )
-        }
+        RaceEvent::TeleportedToPits { plid, .. } => record_incident(
+            zinc,
+            world,
+            *plid,
+            Incident::new(IncidentKind::TeleportToPits),
+        ),
         _ => Effects::none(),
     }
 }
