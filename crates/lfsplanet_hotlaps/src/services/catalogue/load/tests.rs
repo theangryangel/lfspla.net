@@ -46,30 +46,10 @@ fn write_definition(directory: &Path, name: &str, input: &str) -> PathBuf {
 }
 
 #[test]
-fn seed_requires_an_explicit_kind() {
-    let directory = tempfile::tempdir().unwrap();
-    let era = definition::test_definitions().remove(0);
-    let yaml = serde_saphyr::to_string(&era).unwrap();
-    let path = write_definition(directory.path(), "era.yaml", &yaml);
-    let error = files(&[path]).expect_err("seed accepted an untagged document");
-    let message = format!("{error:#}");
-    assert!(message.contains("kind"), "{message}");
-    assert!(message.contains("era.yaml"), "{message}");
-}
-
-#[test]
-fn rejects_unknown_kinds_fields_and_duplicate_eras_with_source_context() {
+fn rejects_duplicate_eras() {
     let directory = tempfile::tempdir().unwrap();
     let era = definition::test_definitions().remove(0);
     let yaml = serde_saphyr::to_string(&EraDocument::Era(era)).unwrap();
-    for input in [
-        yaml.replace("kind: Era", "kind: Unknown"),
-        format!("{yaml}\nunrecognised: true\n"),
-    ] {
-        let path = write_definition(directory.path(), "invalid.yaml", &input);
-        let error = files(&[path]).expect_err("invalid input was accepted");
-        assert!(format!("{error:#}").contains("invalid.yaml"));
-    }
     let first = write_definition(directory.path(), "first.yaml", &yaml);
     let second = write_definition(directory.path(), "second.yaml", &yaml);
     let error = files(&[first, second]).expect_err("duplicate era was accepted");

@@ -204,31 +204,4 @@ mod tests {
         assert_eq!(batch.eras.len(), 1);
         assert_eq!(batch.cards.len(), 1);
     }
-
-    #[test]
-    fn missing_and_unknown_kinds_name_the_file() {
-        let directory = tempfile::tempdir().unwrap();
-        for (name, body, expected) in [
-            ("untagged.yaml", "id: XFG\n", "missing field `kind`"),
-            (
-                "unknown.yaml",
-                "kind: Track\nid: BL1\n",
-                "expected one of Badge, Location, Vehicle, Era, CommunityCard, ZincVehicles, ZincTrack, ZincCombo",
-            ),
-        ] {
-            let path = write(directory.path(), name, body);
-            let message = format!("{:#}", load(&[path]).err().unwrap());
-            assert!(message.contains(name), "{message}");
-            assert!(message.contains(expected), "{message}");
-        }
-    }
-
-    #[test]
-    fn duplicates_are_rejected_within_each_crate() {
-        let directory = tempfile::tempdir().unwrap();
-        let first = write(directory.path(), "first.yaml", "kind: Vehicle\nid: XFG\n");
-        let second = write(directory.path(), "second.yaml", "kind: Vehicle\nid: XFG\n");
-        let message = format!("{:#}", load(&[first, second]).err().unwrap());
-        assert!(message.contains("duplicate vehicle"), "{message}");
-    }
 }

@@ -941,7 +941,10 @@ fn combo_entry_access_allows_extra_restriction_for_unlocked_variant() {
         DirectorConfig::untimed("BL1".parse().unwrap()).vehicles([Vehicle::Uf1]),
         combo_meta(
             "kyoto-mini-oval",
-            vec![combo_entry("uf1b", uf1b, None), combo_entry("uf1", uf1, None)],
+            vec![
+                combo_entry("uf1b", uf1b, None),
+                combo_entry("uf1", uf1, None),
+            ],
         ),
     );
     let extra_restricted = h.update(

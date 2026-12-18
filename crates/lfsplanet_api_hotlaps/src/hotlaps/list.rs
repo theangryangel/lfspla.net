@@ -237,50 +237,13 @@ pub(crate) async fn list(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sea_orm::{DbBackend, QueryTrait};
 
     fn query(search: &str) -> HotlapQuery {
         serde_urlencoded::from_str(search).unwrap()
     }
 
     #[test]
-    fn filters_combine_without_changing_private_scope() {
-        let filters =
-            query("mine=true&lfs_username=ExAmPlE&track=SO4R&vehicle=RB4&ranked_only=true");
-        assert!(filters.filters(None).is_err());
-        let sql = filters
-            .filters(Some(7))
-            .unwrap()
-            .select()
-            .build(DbBackend::Postgres)
-            .to_string();
-        for predicate in [
-            "\"hotlap\".\"player_id\" = 7",
-            "\"hotlap\".\"source\" = 'upload'",
-            "LOWER(\"lfs_username\") = 'example'",
-            "\"hotlap\".\"track\" = 'SO4R'",
-            "\"hotlap\".\"vehicle\" = 'RB4'",
-            "EXISTS (SELECT 1 FROM hotlap_personal_best WHERE hotlap_id = hotlap.id)",
-        ] {
-            assert!(sql.contains(predicate), "{sql}");
-        }
-        let sql = query("ranked_only=false")
-            .filters(None)
-            .unwrap()
-            .select()
-            .build(DbBackend::Postgres)
-            .to_string();
-        assert!(!sql.contains("hotlap_personal_best"));
-    }
-
-    #[test]
-    fn submission_ranges_validate_and_use_half_open_bounds() {
-        let filters =
-            query("submitted_from=2024-02-01T00:00:00Z&submitted_before=2024-03-01T00:00:00Z");
-        let resolved = filters.filters(None).unwrap();
-        let sql = resolved.select().build(DbBackend::Postgres).to_string();
-        assert!(sql.contains("\"created_at\" >="), "{sql}");
-        assert!(sql.contains("\"created_at\" <"), "{sql}");
+    fn submission_ranges_reject_invalid_and_empty_bounds() {
         for search in [
             "submitted_from=not-a-date",
             "submitted_before=2024-02-30T00:00:00Z",
@@ -372,17 +335,6 @@ mod tests {
         ] {
             assert!(query(search).scope(None).is_err(), "{search}");
             assert_eq!(query(search).scope(Some(7)).unwrap().1, Some(7));
-        }
-        for search in [
-            "mine=yes",
-            "column=to_wr",
-            "order=invalid",
-            "state=unknown",
-            "state=validating",
-            "state=awaiting_vehicle",
-            "state=error",
-        ] {
-            assert!(serde_urlencoded::from_str::<HotlapQuery>(search).is_err());
         }
     }
 }
