@@ -1,11 +1,15 @@
 //! Shared summary DTOs used across API v1 domain crates.
 
 use std::borrow::Cow;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use celes::Country;
-use lfsplanet_core::models::{
-    Track as TrackRecord, TrackLocation, Vehicle as VehicleRecord, team, track,
+use lfsplanet_core::{
+    models::{
+        Track as TrackRecord, TrackLocation, Vehicle as VehicleRecord, player, team, track, vehicle,
+    },
+    track_id::TrackId,
+    vehicle_id::VehicleId,
 };
 use sea_orm::{ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter};
 use serde::Serialize;
@@ -23,6 +27,29 @@ pub struct PlayerSummary {
     pub country_code: Option<String>,
     #[schema(example = "gb-sct", required)]
     pub flag_code: Option<String>,
+}
+
+impl PlayerSummary {
+    pub async fn load_by_ids(
+        database: &impl ConnectionTrait,
+        ids: impl IntoIterator<Item = i64>,
+    ) -> Result<HashMap<i64, Self>, ApiError> {
+        let ids: Vec<i64> = ids
+            .into_iter()
+            .collect::<HashSet<_>>()
+            .into_iter()
+            .collect();
+        if ids.is_empty() {
+            return Ok(HashMap::new());
+        }
+        Ok(player::Entity::find()
+            .filter(player::Column::Id.is_in(ids))
+            .all(database)
+            .await?
+            .into_iter()
+            .map(|player| (player.id, player.into()))
+            .collect())
+    }
 }
 
 impl From<lfsplanet_core::models::Player> for PlayerSummary {
@@ -233,6 +260,45 @@ impl TrackSummary {
                 .and_then(|id| attachments.get(&id).cloned()),
         ))
     }
+
+    pub async fn load_by_ids(
+        database: &impl ConnectionTrait,
+        ids: impl IntoIterator<Item = TrackId>,
+    ) -> Result<HashMap<TrackId, Self>, ApiError> {
+        let ids: Vec<TrackId> = ids
+            .into_iter()
+            .collect::<HashSet<_>>()
+            .into_iter()
+            .collect();
+        if ids.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let tracks = track::Entity::find()
+            .filter(track::Column::Id.is_in(ids))
+            .all(database)
+            .await?;
+        if tracks.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let attachments = attachments::load(
+            database,
+            tracks
+                .iter()
+                .flat_map(|track| [track.image_attachment_id, track.outline_attachment_id])
+                .flatten(),
+        )
+        .await?;
+        let locations = TrackLocationSummary::load(database).await?;
+        tracks
+            .into_iter()
+            .map(|track| {
+                Ok((
+                    track.id,
+                    Self::from_record(track, &attachments, &locations)?,
+                ))
+            })
+            .collect()
+    }
 }
 
 /// Metadata for one canonical Live for Speed vehicle.
@@ -271,5 +337,37 @@ impl VehicleSummary {
             })
             .flatten();
         Self::new(vehicle.id, vehicle.name, vehicle.license, image)
+    }
+
+    pub async fn load_by_ids(
+        database: &impl ConnectionTrait,
+        ids: impl IntoIterator<Item = VehicleId>,
+    ) -> Result<HashMap<VehicleId, Self>, ApiError> {
+        let ids: Vec<VehicleId> = ids
+            .into_iter()
+            .collect::<HashSet<_>>()
+            .into_iter()
+            .collect();
+        if ids.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let vehicles = vehicle::Entity::find()
+            .filter(vehicle::Column::Id.is_in(ids))
+            .all(database)
+            .await?;
+        if vehicles.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let attachments = attachments::load(
+            database,
+            vehicles
+                .iter()
+                .filter_map(|vehicle| vehicle.image_attachment_id),
+        )
+        .await?;
+        Ok(vehicles
+            .into_iter()
+            .map(|vehicle| (vehicle.id, Self::from_record(vehicle, &attachments)))
+            .collect())
     }
 }

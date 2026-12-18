@@ -269,7 +269,6 @@ mod tests {
     async fn submission_dates_filter_items_and_pagination_totals(
         pool: sqlx::PgPool,
     ) -> anyhow::Result<()> {
-        use tower::ServiceExt;
         sqlx::raw_sql(lfsplanet_hotlaps::test_support::FIXTURE_SQL)
             .execute(&pool)
             .await?;
@@ -289,17 +288,12 @@ mod tests {
         );
         let app = crate::router(state);
         for (page, expected) in [(1, "2024-02-02T12:00:00Z"), (2, "2024-02-01T00:00:00Z")] {
-            let session = tower_sessions::Session::new(
-                None,
-                std::sync::Arc::new(tower_sessions::MemoryStore::default()),
-                None,
-            );
-            let response = app.clone().oneshot(axum::http::Request::builder()
-                .uri(format!("/api/v1/hotlaps?era_id=2026-09-23&submitted_from=2024-02-01T00:00:00Z&submitted_before=2024-02-03T00:00:00Z&per_page=1&page={page}"))
-                .extension(session).body(axum::body::Body::empty())?).await?;
-            assert_eq!(response.status(), StatusCode::OK);
-            let bytes = axum::body::to_bytes(response.into_body(), 1024 * 1024).await?;
-            let result: serde_json::Value = serde_json::from_slice(&bytes)?;
+            let (status, result) = crate::get_json(
+                &app,
+                &format!("/api/v1/hotlaps?era_id=2026-09-23&submitted_from=2024-02-01T00:00:00Z&submitted_before=2024-02-03T00:00:00Z&per_page=1&page={page}"),
+            )
+            .await;
+            assert_eq!(status, StatusCode::OK);
             assert_eq!(result["pagination"]["total_items"], 2);
             assert_eq!(result["items"].as_array().unwrap().len(), 1);
             assert_eq!(result["items"][0]["created_at"], expected);

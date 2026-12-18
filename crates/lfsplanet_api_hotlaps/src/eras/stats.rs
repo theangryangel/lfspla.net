@@ -93,7 +93,6 @@ pub(crate) async fn get_era_stats(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tower::ServiceExt;
 
     #[sqlx::test(migrator = "lfsplanet_core::db::MIGRATOR")]
     #[cfg_attr(not(feature = "test-database"), ignore = "requires PostgreSQL")]
@@ -110,7 +109,7 @@ mod tests {
         let path = "/api/v1/eras/2026-09-23/activity";
         let cached = app();
         assert_eq!(
-            body(&cached, path).await.1,
+            crate::get_json(&cached, path).await.1,
             serde_json::json!({"items": []})
         );
         sqlx::raw_sql(
@@ -139,18 +138,20 @@ mod tests {
         .await?;
         // Activity shares stats' one-hour cache and ignores query strings.
         assert_eq!(
-            body(&cached, &format!("{path}?irrelevant=1")).await.1,
+            crate::get_json(&cached, &format!("{path}?irrelevant=1"))
+                .await
+                .1,
             serde_json::json!({"items": []})
         );
         // Another era has its own cache entry.
         assert_eq!(
-            body(&cached, "/api/v1/eras/other-activity-era/activity")
+            crate::get_json(&cached, "/api/v1/eras/other-activity-era/activity")
                 .await
                 .1["items"][0]["validated_laps"],
             1
         );
         // A fresh router bypasses the empty response cached above.
-        let (status, result) = body(&app(), path).await;
+        let (status, result) = crate::get_json(&app(), path).await;
         assert_eq!(status, axum::http::StatusCode::OK);
         assert_eq!(
             result,
@@ -161,28 +162,12 @@ mod tests {
             ]})
         );
         assert_eq!(
-            body(&app(), "/api/v1/eras/missing/activity").await.0,
+            crate::get_json(&app(), "/api/v1/eras/missing/activity")
+                .await
+                .0,
             axum::http::StatusCode::NOT_FOUND
         );
         Ok(())
-    }
-
-    async fn body(app: &axum::Router, path: &str) -> (axum::http::StatusCode, serde_json::Value) {
-        let response = app
-            .clone()
-            .oneshot(
-                axum::http::Request::builder()
-                    .uri(path)
-                    .body(axum::body::Body::empty())
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
-        let status = response.status();
-        let bytes = axum::body::to_bytes(response.into_body(), 1024 * 1024)
-            .await
-            .unwrap();
-        (status, serde_json::from_slice(&bytes).unwrap())
     }
 
     #[sqlx::test(migrator = "lfsplanet_core::db::MIGRATOR")]
@@ -207,30 +192,34 @@ mod tests {
             sea_orm::SqlxPostgresConnector::from_sqlx_postgres_pool(pool.clone()),
         );
         let app = crate::router(state.clone());
-        let (status, totals) = body(&app, "/api/v1/eras/2026-09-23/stats").await;
+        let (status, totals) = crate::get_json(&app, "/api/v1/eras/2026-09-23/stats").await;
         assert_eq!(status, axum::http::StatusCode::OK);
         assert_eq!(
             totals,
             serde_json::json!({"validated_hotlaps": 1, "rankings": 2, "charts": 1})
         );
         assert_eq!(
-            body(&app, "/api/v1/eras/empty-era/stats").await.1,
+            crate::get_json(&app, "/api/v1/eras/empty-era/stats")
+                .await
+                .1,
             serde_json::json!({"validated_hotlaps": 0, "rankings": 0, "charts": 0})
         );
         sqlx::query("DELETE FROM hotlap").execute(&pool).await?;
         assert_eq!(
-            body(&app, "/api/v1/eras/2026-09-23/stats?irrelevant=1")
+            crate::get_json(&app, "/api/v1/eras/2026-09-23/stats?irrelevant=1")
                 .await
                 .1,
             totals
         );
         let fresh = crate::router(state);
         assert_eq!(
-            body(&fresh, "/api/v1/eras/2026-09-23/stats").await.1["validated_hotlaps"],
+            crate::get_json(&fresh, "/api/v1/eras/2026-09-23/stats")
+                .await
+                .1["validated_hotlaps"],
             0
         );
         assert_eq!(
-            body(&app, "/api/v1/eras/missing/stats").await.0,
+            crate::get_json(&app, "/api/v1/eras/missing/stats").await.0,
             axum::http::StatusCode::NOT_FOUND
         );
         Ok(())

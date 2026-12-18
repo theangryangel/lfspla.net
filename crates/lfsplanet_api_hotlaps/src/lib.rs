@@ -70,6 +70,33 @@ impl HotlapsApiState {
     }
 }
 
+#[cfg(test)]
+pub(crate) async fn get_json(
+    app: &axum::Router,
+    path: &str,
+) -> (axum::http::StatusCode, serde_json::Value) {
+    use tower::ServiceExt;
+
+    let session =
+        tower_sessions::Session::new(None, Arc::new(tower_sessions::MemoryStore::default()), None);
+    let response = app
+        .clone()
+        .oneshot(
+            axum::http::Request::builder()
+                .uri(path)
+                .extension(session)
+                .body(axum::body::Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let status = response.status();
+    let bytes = axum::body::to_bytes(response.into_body(), 1024 * 1024)
+        .await
+        .unwrap();
+    (status, serde_json::from_slice(&bytes).unwrap())
+}
+
 /// Loads all SPR and RAF attachments referenced by `hotlaps` in one query.
 pub(crate) fn load_for_hotlaps<'a, C: ConnectionTrait>(
     database: &'a C,

@@ -83,7 +83,8 @@ pub(crate) async fn list_standings(
 ) -> Result<Json<PaginatedResponse<ZincStanding>>, ApiError> {
     let offset = pagination.offset()?;
     let (rows, total) = stats::standings(&state.database, pagination.per_page, offset).await?;
-    let mut players = super::players(&state, rows.iter().map(|row| row.player_id)).await?;
+    let mut players =
+        PlayerSummary::load_by_ids(&state.database, rows.iter().map(|row| row.player_id)).await?;
     let items = rows
         .into_iter()
         .filter_map(|row| {

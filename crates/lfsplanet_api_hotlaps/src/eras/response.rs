@@ -2,18 +2,12 @@
 
 use super::{tracks::TrackSummary, vehicles::VehicleSummary};
 use crate::ApiError;
-use crate::TrackLocationSummary;
-use lfsplanet_core::models::{
-    track::{Column as TrackColumn, Entity as TrackEntity},
-    vehicle::{Column as VehicleColumn, Entity as VehicleEntity},
-};
 use lfsplanet_hotlaps::{
     era_slug::EraSlug,
     models::{Chart as ChartModel, Era},
 };
-use sea_orm::{ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter};
+use sea_orm::ConnectionTrait;
 use serde::Serialize;
-use std::collections::HashMap;
 use utoipa::ToSchema;
 
 /// An offered competition identified by its era, track and vehicle.
@@ -56,42 +50,9 @@ impl Chart {
             )));
         }
         let (tracks, vehicles) = tokio::try_join!(
-            TrackEntity::find()
-                .filter(TrackColumn::Id.is_in(charts.iter().map(|chart| chart.track_id)))
-                .all(database),
-            VehicleEntity::find()
-                .filter(VehicleColumn::Id.is_in(charts.iter().map(|chart| chart.vehicle_id)))
-                .all(database),
+            TrackSummary::load_by_ids(database, charts.iter().map(|chart| chart.track_id)),
+            VehicleSummary::load_by_ids(database, charts.iter().map(|chart| chart.vehicle_id)),
         )?;
-        let attachments = crate::attachments::load(
-            database,
-            vehicles.iter().filter_map(|v| v.image_attachment_id).chain(
-                tracks
-                    .iter()
-                    .flat_map(|track| [track.image_attachment_id, track.outline_attachment_id])
-                    .flatten(),
-            ),
-        )
-        .await?;
-        let locations = TrackLocationSummary::load(database).await?;
-        let tracks: HashMap<_, _> = tracks
-            .into_iter()
-            .map(|track| {
-                Ok((
-                    track.id,
-                    TrackSummary::from_record(track, &attachments, &locations)?,
-                ))
-            })
-            .collect::<Result<_, ApiError>>()?;
-        let vehicles: HashMap<_, _> = vehicles
-            .into_iter()
-            .map(|vehicle| {
-                (
-                    vehicle.id,
-                    VehicleSummary::from_record(vehicle, &attachments),
-                )
-            })
-            .collect();
         charts
             .iter()
             .map(|chart| {
