@@ -22,7 +22,7 @@ export namespace RankingStandingsNationRankingEntryResponse {
     export interface Item {
       contributing_charts: number;
       contributing_laps: number;
-      country_code: string;
+      country_code: LfsplanetApi.CountryCode;
       handicap_ms: LfsplanetApi.Milliseconds;
       points: number;
       position: number;
