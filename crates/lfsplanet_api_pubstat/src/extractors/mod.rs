@@ -62,7 +62,7 @@ pub(crate) struct PubstatQuery {
 impl FromRequestParts<PubstatApiState> for PubstatQuery {
     type Rejection = Error;
     async fn from_request_parts(parts: &mut Parts, state: &PubstatApiState) -> Result<Self, Error> {
-        let Query(mut request) = Query::<Self>::from_request_parts(parts, state)
+        let Query(request) = Query::<Self>::from_request_parts(parts, state)
             .await
             .map_err(|error| Error::bad_request(error.body_text()))?;
         if request.format == Format::Php {
@@ -73,20 +73,15 @@ impl FromRequestParts<PubstatApiState> for PubstatQuery {
                 "Alternate output formats require version 1.4 or higher",
             ));
         }
-        match &mut request.action {
+        match &request.action {
             Action::Hotlaps(query) => {
                 if query.racer.trim().is_empty() {
                     return Err(Error::bad_request("racer is required"));
                 }
             }
             Action::Chart(query) => {
-                if let Some(country) = query.country.as_deref() {
-                    if request.version < Version::V1_5 {
-                        return Err(Error::bad_request("country requires version 1.5"));
-                    }
-                    let country = celes::Country::from_alpha2(country)
-                        .map_err(|_| Error::bad_request("country must be an ISO alpha-2 code"))?;
-                    query.country = Some(country.alpha2.to_owned());
+                if query.country.is_some() && request.version < Version::V1_5 {
+                    return Err(Error::bad_request("country requires version 1.5"));
                 }
             }
             Action::WorldRecords(query) => {

@@ -17,6 +17,8 @@ fn catalogue_entry(code: &str) -> Option<&'static (&'static str, &'static str)> 
 
 /// A valid, lowercase FlagCDN code.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[cfg_attr(feature = "openapi", schema(value_type = String))]
 #[serde(transparent)]
 pub struct FlagCode(&'static str);
 

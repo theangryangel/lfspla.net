@@ -143,7 +143,12 @@ async fn action_specific_extractors_accept_legacy_queries() {
     ) -> String {
         let action = match action {
             Action::Hotlaps(query) => format!("hl {}", query.racer),
-            Action::Chart(query) => format!("ch {} {} {:?}", query.track, query.car, query.country),
+            Action::Chart(query) => format!(
+                "ch {} {} {:?}",
+                query.track,
+                query.car,
+                query.country.map(|country| country.as_str())
+            ),
             Action::WorldRecords(query) => format!(
                 "wr {:?} {:?}",
                 query.track.map(|track| track.to_string()),

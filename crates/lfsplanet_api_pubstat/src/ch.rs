@@ -26,7 +26,7 @@ pub(super) async fn get(
             track: Some(query.track),
             car: Some(query.car),
             steering: query.control.map(Into::into),
-            country: query.country.as_deref(),
+            country: query.country,
             ..Filters::default()
         },
     )

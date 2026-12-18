@@ -1,6 +1,7 @@
 //! Current chart achievements derived for one ranking era.
 
 use crate::models::Era;
+use lfsplanet_core::country::CountryCode;
 use sea_orm::{ConnectionTrait, DbBackend, FromQueryResult, Statement};
 
 /// Counts each player's current first, second, and third places across all
@@ -29,7 +30,7 @@ pub struct WorldRecordHolder {
 #[derive(Debug, Clone, PartialEq, Eq, FromQueryResult)]
 pub struct NationWorldRecordHolder {
     pub position: i64,
-    pub country_code: String,
+    pub country_code: CountryCode,
     pub world_records: i64,
 }
 

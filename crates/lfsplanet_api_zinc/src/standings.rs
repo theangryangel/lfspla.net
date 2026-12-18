@@ -122,7 +122,7 @@ pub(crate) async fn list_nation_standings(
         .into_iter()
         .map(|row| ZincNationStanding {
             position: row.position,
-            country: CodeNameSummary::from_country_code(row.country_code),
+            country: row.country_code.into(),
             points: row.points,
             drivers: row.drivers,
             races: row.races,

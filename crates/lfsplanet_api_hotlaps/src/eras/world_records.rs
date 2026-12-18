@@ -8,6 +8,7 @@ use axum::{
     Json,
     extract::{Query, State},
 };
+use lfsplanet_core::country::CountryCode;
 use lfsplanet_hotlaps::models::era::rank_world_record_holders;
 use serde::Serialize;
 use utoipa::ToSchema;
@@ -23,7 +24,7 @@ pub(crate) struct WorldRecordHolderResponse {
 #[derive(Debug, Serialize, ToSchema)]
 pub(crate) struct NationWorldRecordHolderResponse {
     position: i64,
-    country_code: String,
+    country_code: CountryCode,
     world_records: i64,
 }
 

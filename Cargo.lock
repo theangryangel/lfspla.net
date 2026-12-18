@@ -2378,10 +2378,10 @@ name = "lfsplanet_api_core"
 version = "0.1.0"
 dependencies = [
  "axum",
- "celes",
  "hex",
  "insim_core",
  "lfsplanet_core",
+ "lfsplanet_country_ext",
  "oauth2",
  "object_store",
  "rand 0.10.4",
@@ -2436,7 +2436,6 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "axum",
- "celes",
  "flate2",
  "insim_core",
  "lfsplanet_api_core",
@@ -2511,6 +2510,7 @@ dependencies = [
  "sea-orm",
  "serde",
  "serde_json",
+ "utoipa",
 ]
 
 [[package]]

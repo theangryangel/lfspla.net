@@ -1,6 +1,6 @@
 //! Rankings offered by an era, and their standings.
 
-use lfsplanet_core::milliseconds::Milliseconds;
+use lfsplanet_core::{country::CountryCode, milliseconds::Milliseconds};
 
 use super::response::Chart;
 use crate::hotlaps::response::Hotlap;
@@ -112,7 +112,7 @@ pub(crate) struct RankingStandings<T> {
 #[derive(Debug, Serialize, ToSchema)]
 pub(crate) struct NationRankingEntryResponse {
     position: i64,
-    country_code: String,
+    country_code: CountryCode,
     points: i64,
     handicap_ms: Milliseconds,
     contributing_laps: i64,
@@ -349,8 +349,8 @@ pub(crate) async fn players(
                         id: row.player_id,
                         lfs_username: row.lfs_username,
                         display_name: row.display_name,
-                        country_code: row.country_code.map(|code| code.as_str().to_owned()),
-                        flag_code: row.flag_code.map(|code| code.as_str().to_owned()),
+                        country_code: row.country_code,
+                        flag_code: row.flag_code,
                     },
                     completed_charts: row.completed_charts,
                     total_charts,
@@ -392,7 +392,7 @@ pub(crate) async fn nations(
             .into_iter()
             .map(|row| NationRankingEntryResponse {
                 position: row.position,
-                country_code: row.country_code.as_str().to_owned(),
+                country_code: row.country_code,
                 points: row.points,
                 handicap_ms: row.handicap_ms,
                 contributing_laps: row.contributing_laps,

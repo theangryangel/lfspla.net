@@ -1,6 +1,7 @@
 //! Typed action queries. Serde owns scalar parsing; only Pubstat track IDs
 //! and abbreviated controller names need protocol-specific adaptation.
 use insim_core::{track::Track, vehicle::Vehicle};
+use lfsplanet_core::country::CountryCode;
 use lfsplanet_hotlaps::models::hotlap::SteeringInput;
 use lfsplanet_pubstat_types::track::TrackPubstatExt;
 use serde::{Deserialize, Deserializer, de::Error};
@@ -16,7 +17,7 @@ pub(crate) struct ChartQuery {
     pub track: Track,
     pub car: Vehicle,
     pub control: Option<Control>,
-    pub country: Option<String>,
+    pub country: Option<CountryCode>,
 }
 
 #[derive(Deserialize)]

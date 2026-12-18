@@ -9,10 +9,12 @@ bench = false
 doctest = false
 
 [features]
+openapi = ["dep:utoipa"]
 sea-orm = ["dep:sea-orm"]
 
 [dependencies]
 sea-orm = { workspace = true, optional = true }
+utoipa = { workspace = true, optional = true }
 celes = "3.0.0"
 serde = { workspace = true, features = ["derive"] }
 

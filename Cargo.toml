@@ -70,7 +70,7 @@ lfsplanet_api_hotlaps = { path = "crates/lfsplanet_api_hotlaps" }
 lfsplanet_api_pubstat = { path = "crates/lfsplanet_api_pubstat" }
 lfsplanet_api_zinc = { path = "crates/lfsplanet_api_zinc" }
 lfsplanet_core = { path = "crates/lfsplanet_core" }
-lfsplanet_country_ext = { path = "crates/lfsplanet_country_ext", features = ["sea-orm"] }
+lfsplanet_country_ext = { path = "crates/lfsplanet_country_ext", features = ["openapi", "sea-orm"] }
 lfsplanet_game_version_req = { path = "crates/lfsplanet_game_version_req", features = ["sea-orm"] }
 lfsplanet_hotlaps = { path = "crates/lfsplanet_hotlaps" }
 lfsplanet_jobs = { path = "crates/lfsplanet_jobs" }

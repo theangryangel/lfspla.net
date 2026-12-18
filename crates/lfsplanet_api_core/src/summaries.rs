@@ -3,14 +3,15 @@
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 
-use celes::Country;
 use lfsplanet_core::{
+    country::CountryCode,
     models::{
         Track as TrackRecord, TrackLocation, Vehicle as VehicleRecord, player, team, track, vehicle,
     },
     track_id::TrackId,
     vehicle_id::VehicleId,
 };
+use lfsplanet_country_ext::FlagCode;
 use sea_orm::{ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter};
 use serde::Serialize;
 use utoipa::ToSchema;
@@ -24,9 +25,9 @@ pub struct PlayerSummary {
     pub lfs_username: String,
     pub display_name: String,
     #[schema(example = "GB", required)]
-    pub country_code: Option<String>,
+    pub country_code: Option<CountryCode>,
     #[schema(example = "gb-sct", required)]
-    pub flag_code: Option<String>,
+    pub flag_code: Option<FlagCode>,
 }
 
 impl PlayerSummary {
@@ -56,12 +57,10 @@ impl From<lfsplanet_core::models::Player> for PlayerSummary {
     fn from(player: lfsplanet_core::models::Player) -> Self {
         Self {
             id: player.id,
-            flag_code: player.flag_code.map(|code| code.as_str().to_owned()),
+            flag_code: player.flag_code,
             lfs_username: player.lfs_username,
             display_name: player.display_name,
-            country_code: player
-                .country_code
-                .map(|country_code| country_code.as_str().to_owned()),
+            country_code: player.country_code,
         }
     }
 }
@@ -81,18 +80,17 @@ impl CodeNameSummary {
         }
     }
 
-    pub fn from_country_code(code: String) -> Self {
-        match Country::from_alpha2(&code) {
-            Ok(country) => Self::new(country.alpha2, country.long_name),
-            Err(_) => Self::new(code.clone(), code),
-        }
-    }
-
     /// Matches the country code or name literally.
     pub fn matches(&self, search: &str) -> bool {
         search.is_empty()
             || self.code.to_lowercase().contains(search)
             || self.name.to_lowercase().contains(search)
+    }
+}
+
+impl From<CountryCode> for CodeNameSummary {
+    fn from(code: CountryCode) -> Self {
+        Self::new(code.0.alpha2, code.0.long_name)
     }
 }
 
