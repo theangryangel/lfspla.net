@@ -24,7 +24,7 @@ use sea_orm::{
     QueryOrder, Statement,
 };
 
-use super::zinc::licence::LadderEntry;
+use super::zinc::licence::{Ladder, LadderEntry};
 use crate::{
     models::{combo, combo_vehicle, track as zinc_track, vehicle as zinc_vehicle},
     safety::SafetyMode,
@@ -175,13 +175,13 @@ impl DbRotation {
         }
     }
 
-    /// Pick and load the next combo in rotation.
+    /// Pick and load the next combo in rotation along with the current licence ladder.
     pub(crate) async fn next_combo(
         &self,
         current_combo_id: Option<String>,
         current_site: Option<String>,
         player_count: i32,
-    ) -> anyhow::Result<ZincCombo> {
+    ) -> anyhow::Result<(ZincCombo, Ladder)> {
         let chosen_id =
             pick_next_combo_id(&self.database, current_combo_id, current_site, player_count)
                 .await
@@ -191,18 +191,31 @@ impl DbRotation {
             .await
             .context("failed to load selected zinc combo from database")?
             .ok_or_else(|| anyhow!("selected combo '{chosen_id}' no longer exists"))?;
-        loaded.to_zinc_combo(self.practice_duration, self.restart_after)
+        let ladder = Ladder::load(&self.database)
+            .await
+            .context("failed to reload zinc licence ladder from database")?;
+        Ok((
+            loaded.to_zinc_combo(self.practice_duration, self.restart_after)?,
+            ladder,
+        ))
     }
 
-    /// Load a specific combo by id/slug for an admin `!rotate <id>`.
-    pub(crate) async fn load_combo(&self, id: &str) -> anyhow::Result<ZincCombo> {
+    /// Load a specific combo by id/slug for an admin `!rotate <id>` along with
+    /// the current licence ladder.
+    pub(crate) async fn load_combo(&self, id: &str) -> anyhow::Result<(ZincCombo, Ladder)> {
         let slug = id.trim().to_ascii_lowercase();
         ensure!(!slug.is_empty(), "specify a combo id, e.g. !rotate bl1");
         let loaded = load_by_id(&self.database, &slug)
             .await
             .context("failed to load zinc combo from database")?
             .ok_or_else(|| anyhow!("unknown combo '{slug}'"))?;
-        loaded.to_zinc_combo(self.practice_duration, self.restart_after)
+        let ladder = Ladder::load(&self.database)
+            .await
+            .context("failed to reload zinc licence ladder from database")?;
+        Ok((
+            loaded.to_zinc_combo(self.practice_duration, self.restart_after)?,
+            ladder,
+        ))
     }
 
     /// Verify at startup that at least one rotatable combo exists and converts
@@ -564,7 +577,7 @@ mod database_tests {
         catalogue::apply(&tx, &[vehicles], &[track], &[combo]).await?;
         tx.commit().await?;
         let rotation = DbRotation::new(database, Duration::from_secs(30), Duration::from_secs(120));
-        let rotated = rotation
+        let (rotated, ladder) = rotation
             .next_combo(None, None, 0)
             .await
             .expect("seeded combo rotates");
@@ -576,7 +589,6 @@ mod database_tests {
             ["RoadNormal", "RoadSuper"]
         );
         assert_eq!(meta.entries[0].entry.name.as_deref(), Some("UF 1000"));
-        let ladder = super::super::zinc::licence::Ladder::load(&rotation.database).await?;
         assert_eq!(
             ladder
                 .entries_for(Vehicle::Uf1)

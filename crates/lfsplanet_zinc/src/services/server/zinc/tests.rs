@@ -1198,12 +1198,13 @@ fn director_rotation_and_error_retries() {
     );
     assert!(mid.director_commands().next().is_none());
 
-    // RotateLoaded(Ok) applies the new combo; manual errors don't retry, automatic errors do.
+    // RotateLoaded(Ok) applies the new combo and ladder; manual errors don't retry, automatic errors do.
     let cx = make_cx(&h.world, h.now, None);
+    let updated_ladder = Ladder::from_entries([(0, LadderEntry::unrestricted(Vehicle::Lx4))]);
     let ok = h.zinc.update(
         Input::Msg(Msg::RotateLoaded {
             ucid: None,
-            result: Ok(next),
+            result: Ok((next, updated_ladder)),
         }),
         &cx,
     );
@@ -1213,6 +1214,13 @@ fn director_rotation_and_error_retries() {
     assert_eq!(
         h.zinc.state().active_combo.as_ref().unwrap().config.track,
         "SO1".parse().unwrap()
+    );
+    assert!(
+        h.zinc
+            .state()
+            .ladder()
+            .entries_for(Vehicle::Lx4)
+            .any(|(points, _)| points == 0)
     );
 
     let manual_err = h.zinc.update(
