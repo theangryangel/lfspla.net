@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import EraLapBrowser from '#lib/components/app/EraLapBrowser.svelte';
+	import DateTime from '#lib/components/app/DateTime.svelte';
 	import DataSplit from '#lib/components/app/DataSplit.svelte';
 	import TableFrame from '#lib/components/app/TableFrame.svelte';
 	import * as Table from '#lib/components/ui/table/index.js';
@@ -10,6 +11,11 @@
 	import type { PageProps } from './$types';
 	let { data }: PageProps = $props();
 	const base = $derived(`/hotlaps/${encodeURIComponent(data.era.id)}`);
+	const opensInFuture = $derived(
+		!data.era.open &&
+			!!data.era.opens_at &&
+			new Date(data.era.opens_at).getTime() > Date.now(),
+	);
 	const views = [
 		{ key: 'drivers', label: 'Personal' },
 		{ key: 'nations', label: 'Nations' },
@@ -30,6 +36,14 @@
 		<p class="text-sm text-muted-foreground">
 			{#if data.era.open}Replays recorded with LFS {data.era.version_requirement}.
 			{:else}Records from LFS {data.era.version_requirement}. Closed for uploads.{/if}
+			{#if data.era.opens_at}
+				{opensInFuture ? 'Opens' : 'Opened'}
+				<DateTime value={data.era.opens_at} format="date" />.
+			{/if}
+			{#if data.era.closes_at}
+				{data.era.open || opensInFuture ? 'Closes' : 'Closed'}
+				<DateTime value={data.era.closes_at} format="date" />.
+			{/if}
 		</p>
 	</header>
 	{#if data.era.description}

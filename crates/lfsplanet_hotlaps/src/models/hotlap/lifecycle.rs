@@ -240,7 +240,7 @@ LIMIT 1
         // in-transaction count is the authoritative queue-limit check.
         let admitted = match era_for(&transaction, new.era_id).await? {
             Some(era) => {
-                if !era.open {
+                if !era.is_open() {
                     return Err(InsertError::EraClosed);
                 }
                 if !era.accepts_replay_version(new.game_version) {

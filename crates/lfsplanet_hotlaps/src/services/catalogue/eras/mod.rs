@@ -48,27 +48,6 @@ pub async fn delete(database: &DatabaseConnection, id: &EraSlug) -> anyhow::Resu
     Ok(())
 }
 
-pub async fn set_open(
-    database: &DatabaseConnection,
-    id: &EraSlug,
-    open: bool,
-) -> anyhow::Result<bool> {
-    let transaction = database.begin().await?;
-    db::lock_catalogue_write(&transaction).await?;
-    let model = Era::find_by_slug(&transaction, id)
-        .await?
-        .with_context(|| format!("era {id:?} was not found"))?;
-    if model.open == open {
-        transaction.rollback().await?;
-        return Ok(false);
-    }
-    let mut active = model.into_active_model();
-    active.open = Set(open);
-    active.update(&transaction).await?;
-    transaction.commit().await?;
-    Ok(true)
-}
-
 #[allow(clippy::too_many_lines)]
 pub(super) async fn persist(
     transaction: &DatabaseTransaction,
@@ -88,7 +67,8 @@ pub(super) async fn persist(
         active.description = Set(description);
         active.installation_id = Set(desired.installation_id.clone());
         active.version_requirement = Set(version_requirement);
-        active.open = Set(desired.open);
+        active.opens_at = Set(desired.opens_at);
+        active.closes_at = Set(desired.closes_at);
         active.update(transaction).await?
     } else {
         EraMutation {
@@ -98,7 +78,8 @@ pub(super) async fn persist(
             description: Set(description),
             installation_id: Set(desired.installation_id.clone()),
             version_requirement: Set(version_requirement),
-            open: Set(desired.open),
+            opens_at: Set(desired.opens_at),
+            closes_at: Set(desired.closes_at),
         }
         .insert(transaction)
         .await?

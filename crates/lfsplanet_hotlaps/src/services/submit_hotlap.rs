@@ -233,7 +233,7 @@ mod tests {
         sqlx::raw_sql(
             "UPDATE hotlap SET state = 'valid', lap_time_ms = 30000,
                 hlvc_result_code = 1, finished_at = now();
-            UPDATE era SET open = true;
+            UPDATE era SET opens_at = NOW();
             INSERT INTO player (lfs_username, display_name) VALUES ('new-driver', 'New Driver');",
         )
         .execute(&pool)

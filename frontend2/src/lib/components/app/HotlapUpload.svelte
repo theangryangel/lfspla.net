@@ -344,8 +344,14 @@
 			<Dialog.Header>
 				<Dialog.Title>Upload replays to {target.title}</Dialog.Title>
 				<Dialog.Description>
-					The era accepts replays recorded with LFS {target.version_requirement}.
-					Each one is published once its vehicle is resolved and HLVC has
+					This era accepts replays recorded with LFS {target.version_requirement}
+					on curated track and vehicle combinations. Check available combinations
+					in the
+					<a
+						href={`/hotlaps/${encodeURIComponent(target.id)}/charts`}
+						class="text-primary underline underline-offset-4"
+						onclick={() => (open = false)}>charts</a
+					>. Each replay is published once its vehicle is resolved and HLVC has
 					validated it.
 				</Dialog.Description>
 			</Dialog.Header>

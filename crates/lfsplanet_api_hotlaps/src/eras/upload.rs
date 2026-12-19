@@ -120,7 +120,7 @@ pub(crate) async fn upload(
     }
     // Refused before the body is read: an archived era cannot take a replay
     // however good it is, so there is no reason to transfer one.
-    if !era.open {
+    if !era.is_open() {
         return Err(era_closed(&era));
     }
 

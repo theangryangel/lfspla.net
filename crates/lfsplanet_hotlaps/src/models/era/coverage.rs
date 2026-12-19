@@ -43,8 +43,8 @@ mod tests {
         let database = sea_orm::SqlxPostgresConnector::from_sqlx_postgres_pool(pool.clone());
         let insert = async |slug: &str, requirement: &str| {
             sqlx::query(
-                "INSERT INTO era (slug, title, installation_id, version_requirement, open) \
-                 VALUES ($1, $1, '0.7', $2, false)",
+                "INSERT INTO era (slug, title, installation_id, version_requirement) \
+                 VALUES ($1, $1, '0.7', $2)",
             )
             .bind(slug)
             .bind(requirement)

@@ -6,7 +6,7 @@ description: >-
   longer validate in 0.8D+. Lap times are unaffected, so existing records
   remain and the charts continue without a reset.
 installation: "0.8"
-open: true
+opens_at: "2026-08-26T00:00:00Z"
 version: ">=0.8C,<0.9"
 rankings:
   - id: test
@@ -148,6 +148,10 @@ rankings:
         - AS6R
         - AS7
         - AS7R
+        - AS8
+        - AS8R
+        - AS9
+        - AS9R
         - BL1
         - BL1R
         - BL2
@@ -166,6 +170,14 @@ rankings:
         - KY2R
         - KY3
         - KY3R
+        - KY4
+        - KY4R
+        - Ky5
+        - KY5R
+        - Ky6
+        - KY6R
+        - Ky7
+        - KY7R
         - RO1
         - RO2
         - RO3
@@ -193,6 +205,10 @@ rankings:
         - WE1R
         - WE2
         - WE2R
+        - WE6
+        - WE6R
+        - WE7
+        - WE7R
         - BL3
         - BL3R
         - FE5
@@ -203,6 +219,8 @@ rankings:
         - WE4R
         - WE5
         - WE5R
+        - Ky8
+        - KY8R
       vehicles:
         - XFG
         - XRG
@@ -230,7 +248,7 @@ rankings:
         - tracks: [WE4, WE4R]
           vehicles:
             [XRG, FBM, XRT, RB4, FXO, RAC, FZ5, FOX, FO8, FXR, XRR, FZR, BF1]
-        - tracks: [WE5, WE5R]
+        - tracks: [WE5, WE5R, Ky8, KY8R]
           vehicles: [FO8, FXR, XRR, FZR, BF1]
   - id: car-uf1
     title: UF 1000 Rank

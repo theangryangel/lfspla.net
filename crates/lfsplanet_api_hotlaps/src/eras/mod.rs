@@ -28,6 +28,12 @@ pub(crate) struct EraSummary {
     title: String,
     description: Option<String>,
     open: bool,
+    #[serde(with = "time::serde::rfc3339::option")]
+    #[schema(value_type = Option<String>, format = DateTime, required)]
+    opens_at: Option<time::OffsetDateTime>,
+    #[serde(with = "time::serde::rfc3339::option")]
+    #[schema(value_type = Option<String>, format = DateTime, required)]
+    closes_at: Option<time::OffsetDateTime>,
     version_requirement: String,
     rankings: Vec<RankingSummary>,
 }
@@ -70,9 +76,10 @@ pub(crate) async fn list(
         .await
         .map_err(ApiError::database)?;
 
+    let now = time::OffsetDateTime::now_utc();
     Ok(Json(ListResponse::from(
         eras.into_iter()
-            .map(|(era, rankings)| era_summary(era, rankings))
+            .map(|(era, rankings)| era_summary(era, rankings, now))
             .collect::<Vec<_>>(),
     )))
 }
@@ -99,19 +106,27 @@ pub(crate) async fn detail(
         .await
         .map_err(ApiError::database)?;
 
-    Ok(Json(era_summary(era, rankings)))
+    Ok(Json(era_summary(
+        era,
+        rankings,
+        time::OffsetDateTime::now_utc(),
+    )))
 }
 
 /// Builds the era navigation payload shared by the list and detail endpoints.
 fn era_summary(
     era: lfsplanet_hotlaps::models::Era,
     rankings: Vec<lfsplanet_hotlaps::models::Ranking>,
+    now: time::OffsetDateTime,
 ) -> EraSummary {
+    let open = era.is_open_at(now);
     EraSummary {
         id: era.slug,
         title: era.title,
         description: era.description,
-        open: era.open,
+        open,
+        opens_at: era.opens_at,
+        closes_at: era.closes_at,
         version_requirement: era.version_requirement.to_string(),
         rankings: rankings.into_iter().map(Into::into).collect(),
     }

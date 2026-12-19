@@ -193,7 +193,7 @@ async fn automatic_badges_keep_ranking_completion_podium_and_newbie_eligibility(
     .await?;
     // Activity includes global and matching-era badges on every upload, even
     // when a driver appears more than once; awards from other eras stay out.
-    let other_era: i64 = sqlx::query_scalar("INSERT INTO era (slug, title, installation_id, version_requirement, open) VALUES ('other-badge-era', 'Other era', '0.7', '>=0.7A', false) RETURNING id")
+    let other_era: i64 = sqlx::query_scalar("INSERT INTO era (slug, title, installation_id, version_requirement) VALUES ('other-badge-era', 'Other era', '0.7', '>=0.7A') RETURNING id")
         .fetch_one(&pool).await?;
     let transaction = database.begin().await?;
     Model::replace_era(

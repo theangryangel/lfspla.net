@@ -10,8 +10,6 @@ lfsplanet seed assets/eras/*.yaml
 lfsplanet hotlaps era list
 lfsplanet hotlaps era export 2007-12-21 > era.yaml
 lfsplanet seed era.yaml --yes # --yes required when modifying an existing era
-lfsplanet hotlaps era open 2007-12-21
-lfsplanet hotlaps era close 2007-12-21
 lfsplanet hotlaps era delete 2007-12-21 --yes
 ```
 
