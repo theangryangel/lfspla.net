@@ -9,17 +9,17 @@ use super::{SourceCombo, SourceTrack, SourceVehicles};
 use crate::{
     combo_config::{StartSetting, TimeSetting},
     race_length::RaceLength,
-    safety::{SafetyMode, f64_to_hundredths},
+    safety::SafetyMode,
 };
 
-/// ZINC's licence ladder, tagged `kind: ZincVehicles`.
+/// ZINC's vehicle catalogue, tagged `kind: ZincVehicles`.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct ZincVehiclesDefinition {
     pub classes: Vec<ZincVehicleClassEntry>,
 }
 
-/// One vehicle class on ZINC's licence ladder (e.g. `Starter`, `TB3`, `TBO`, `GT2`).
+/// One ZINC vehicle class (e.g. `Beginner`, `TB3`, `TBO`, `GT2`).
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct ZincVehicleClassEntry {
@@ -29,7 +29,7 @@ pub struct ZincVehicleClassEntry {
     pub vehicles: Vec<ZincVehicleEntry>,
 }
 
-/// One vehicle on ZINC's licence ladder.
+/// One ZINC vehicle variant.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct ZincVehicleEntry {
@@ -41,8 +41,6 @@ pub struct ZincVehicleEntry {
     /// vehicle's name when omitted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
-    #[serde(default)]
-    pub points_required: u32,
     /// Added mass handicap in kg (`0..=200`).
     #[serde(default)]
     pub h_mass: u8,
@@ -53,10 +51,6 @@ pub struct ZincVehicleEntry {
     /// Uses InSim names, e.g. `[R2, R3]` or `[RoadSuper]`.
     #[serde(default, skip_serializing_if = "crate::tyres::TyreChoices::is_empty")]
     pub tyres: crate::tyres::TyreChoices,
-    /// Optional minimum safety rating (`0.00..=4.99`) required to drive this
-    /// vehicle, enforced on each join request alongside points and handicaps.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub min_safety_rating: Option<f64>,
 }
 
 impl ZincVehicleEntry {
@@ -132,9 +126,6 @@ pub struct ZincComboDefinition {
     /// Optional override of the `zinc_track`'s safety rating policy.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub safety: Option<SafetyMode>,
-    /// Optional minimum safety rating (`0.00..=4.99`) enforced on join for this combo.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub min_safety_rating: Option<f64>,
     /// Optional minimum connected player count required for automatic rotation.
     /// Omitted means no minimum; manual `!rotate <id>` always bypasses it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -194,7 +185,7 @@ impl ZincVehiclesDefinition {
         let check = || -> anyhow::Result<()> {
             ensure!(
                 !self.classes.is_empty(),
-                "classes list is empty: add at least one class with a starter vehicle"
+                "classes list is empty: add at least one vehicle class"
             );
             ensure!(
                 i16::try_from(self.classes.len()).is_ok(),
@@ -202,7 +193,6 @@ impl ZincVehiclesDefinition {
             );
             let mut seen_classes = HashSet::new();
             let mut seen_vehicles = HashSet::new();
-            let mut has_starter = false;
             for class in &self.classes {
                 let class_name = class.name.trim();
                 ensure!(
@@ -228,10 +218,6 @@ impl ZincVehiclesDefinition {
                         "zinc vehicle id {id:?} must contain 1 to 80 lowercase letters, digits or hyphens"
                     );
                     ensure!(
-                        i32::try_from(entry.points_required).is_ok(),
-                        "points_required for {id} exceeds i32::MAX"
-                    );
-                    ensure!(
                         entry.h_mass <= Handicap::MAX_MASS,
                         "h_mass for {id} must be between 0 and {} kg, got {}",
                         Handicap::MAX_MASS,
@@ -243,23 +229,12 @@ impl ZincVehiclesDefinition {
                         Handicap::MAX_INTAKE_RESTRICTION,
                         entry.h_tres
                     );
-                    if let Some(min_sr) = entry.min_safety_rating {
-                        let _ = f64_to_hundredths(min_sr)
-                            .map_err(|err| anyhow!("min_safety_rating for {id}: {err}"))?;
-                    }
                     ensure!(
                         seen_vehicles.insert(id.clone()),
                         "duplicate zinc vehicle {id} in zinc vehicles"
                     );
-                    if entry.points_required == 0 {
-                        has_starter = true;
-                    }
                 }
             }
-            ensure!(
-                has_starter,
-                "zinc vehicles needs at least one starter vehicle with points_required: 0"
-            );
             Ok(())
         };
         check().with_context(|| format!("invalid zinc vehicles in {}", source.display()))
@@ -314,10 +289,6 @@ impl ZincComboDefinition {
                 for time in times {
                     time.validate()?;
                 }
-            }
-            if let Some(min_sr) = self.min_safety_rating {
-                let _ =
-                    f64_to_hundredths(min_sr).map_err(|err| anyhow!("min_safety_rating: {err}"))?;
             }
             if let Some(min_players) = self.min_players {
                 ensure!(min_players >= 1, "min_players must be at least 1");

@@ -1,7 +1,5 @@
 <script lang="ts">
 	import DriverProfileHeader from '#lib/components/app/DriverProfileHeader.svelte';
-	import ZincLicenceVehicles from '#lib/components/app/zinc/ZincLicenceVehicles.svelte';
-	import ZincLicenceSummary from '#lib/components/app/zinc/ZincLicenceSummary.svelte';
 	import ZincSummary from '#lib/components/app/zinc/ZincSummary.svelte';
 	import ZincRecentRaces from '#lib/components/app/zinc/ZincRecentRaces.svelte';
 	import Empty from '#lib/components/app/Empty.svelte';
@@ -9,10 +7,6 @@
 
 	let { data }: PageProps = $props();
 	const totals = $derived(data.zinc.totals);
-	const driver = $derived({
-		points: totals?.points ?? 0,
-		safetyRating: totals?.safety_rating ?? 2.5,
-	});
 	const highlights = $derived([
 		{
 			label: 'ZINC ranking',
@@ -20,8 +14,8 @@
 			variant: 'yellow' as const,
 		},
 		{
-			label: 'Licence points',
-			value: driver.points.toLocaleString(),
+			label: 'ZINC points',
+			value: (totals?.points ?? 0).toLocaleString(),
 			variant: 'neutral' as const,
 		},
 	]);
@@ -32,15 +26,11 @@
 	id="main"
 	class="mx-auto grid w-full min-w-0 max-w-screen-2xl flex-1 items-start gap-8 p-4 md:p-6 lg:grid-cols-[minmax(0,1fr)_18rem] xl:gap-10"
 >
-	<aside
-		aria-label="Driver licence and record"
-		class="min-w-0 space-y-8 lg:order-2"
-	>
-		<ZincLicenceSummary classes={data.classes} {driver} linkToLadder />
+	<aside aria-label="Driver race record" class="min-w-0 space-y-8 lg:order-2">
 		{#if totals}
 			<section aria-labelledby="record-title" class="space-y-3">
 				<h2 id="record-title" class="racing-section-title">Race record</h2>
-				<ZincSummary record={data.zinc} {totals} showSafetyRating={false} />
+				<ZincSummary record={data.zinc} {totals} showSafetyRating />
 				<a
 					href="/zinc/standings"
 					class="inline-block text-sm text-primary hover:underline"
@@ -51,11 +41,7 @@
 		{/if}
 	</aside>
 	<div class="min-w-0 space-y-8 lg:order-1">
-		<ZincLicenceVehicles classes={data.classes} {driver} availableOnly />
-		<section
-			aria-labelledby="recent-races-title"
-			class="min-w-0 space-y-3 border-t pt-6"
-		>
+		<section aria-labelledby="recent-races-title" class="min-w-0 space-y-3">
 			<h2 id="recent-races-title" class="racing-section-title">Recent races</h2>
 			{#if data.zinc.recent_races.length}
 				<ZincRecentRaces races={data.zinc.recent_races} />

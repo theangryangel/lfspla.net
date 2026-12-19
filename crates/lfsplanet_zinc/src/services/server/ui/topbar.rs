@@ -20,13 +20,10 @@ use insim_extra::{
 
 use super::super::{
     rotation::ZincCombo,
-    zinc::{
-        GarageStep, Msg, Zinc,
-        licence::{Driver, Ladder},
-    },
+    zinc::{GarageStep, Msg, Zinc},
 };
 use super::{BUTTON_HEIGHT, dialog::text_capacity, prompts};
-use crate::{models::vehicle::vehicle_label, safety::format_rating};
+use crate::safety::format_rating;
 
 /// Space reserved on the far top-right for LFS's native lap/position counter.
 pub(crate) const RIGHT_INSET: u16 = 25;
@@ -78,7 +75,7 @@ pub(crate) fn render(
         plural(driver.points),
         format_rating(driver.safety_rating),
     );
-    let secondary = secondary_items(zinc, &driver);
+    let secondary = secondary_items();
     let text = pick_slide(&primary, &secondary, zinc, cx, ui);
     if in_lobby
         && matches!(cx.director().phase, DirectorPhase::Ready { .. })
@@ -209,20 +206,15 @@ fn session_label(cx: &Context<'_>) -> String {
     }
 }
 
-fn secondary_items(zinc: &Zinc, driver: &Driver) -> [String; 3] {
-    let capacity = text_capacity(WIDTH);
-    [
-        next_unlock_summary(zinc.ladder(), driver, capacity),
-        "^8Type ^3!help ^8for commands".to_owned(),
-        "^8Visit ^7lfspla^3.net".to_owned(),
-    ]
+fn secondary_items() -> [&'static str; 2] {
+    ["^8Type ^3!help ^8for commands", "^8Visit ^7lfspla^3.net"]
 }
 
 /// Interleave `status` on every even step and `secondary` items on odd steps
 /// so status is always shown first and half of the time overall.
 fn pick_slide(
     status: &str,
-    secondary: &[String; 3],
+    secondary: &[&str],
     zinc: &Zinc,
     cx: &Context<'_>,
     ui: &mut Ui<'_, Msg>,
@@ -235,27 +227,8 @@ fn pick_slide(
         status.to_owned()
     } else {
         let index = usize::try_from(step / 2).unwrap_or(0) % secondary.len();
-        secondary[index].clone()
+        secondary[index].to_owned()
     }
-}
-
-fn next_unlock_summary(ladder: &Ladder, driver: &Driver, capacity: usize) -> String {
-    let Some(rung) = driver.next_rung(ladder) else {
-        return "^2All cars unlocked".to_owned();
-    };
-    let needed = rung.points_required.saturating_sub(driver.points);
-    let prefix = format!("Next (+{needed}pts): ");
-    let suffix = if rung.vehicles.len() > 1 {
-        format!(" +{}", rung.vehicles.len() - 1)
-    } else {
-        String::new()
-    };
-    let car = rung.vehicles.first().map_or_else(
-        || "next car".to_owned(),
-        |entry| vehicle_label(entry.vehicle, entry.name.as_deref()),
-    );
-    let budget = capacity.saturating_sub(prefix.len() + suffix.len());
-    format!("^8{prefix}^3{}{suffix}", fit_chars(&car, budget))
 }
 
 fn fit_chars(text: &str, max_chars: usize) -> String {

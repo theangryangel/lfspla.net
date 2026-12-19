@@ -3,13 +3,9 @@ import type { PageLoad } from "./$types";
 
 export const load: PageLoad = async ({ fetch, params }) => {
   const api = createApi(fetch);
-  const [zinc, catalogue] = await Promise.all([
-    api.zinc.getZincDriver({ lfs_username: params.driver }),
-    api.zinc.listZincVehicles(),
-  ]);
+  const zinc = await api.zinc.getZincDriver({ lfs_username: params.driver });
   return {
     zinc,
-    classes: catalogue.items,
     title: `${zinc.player.display_name} | ZINC`,
   };
 };

@@ -38,8 +38,8 @@
 					<div class="max-w-lg">
 						<h3 class="racing-section-title text-white">LFSpla.net ZINC</h3>
 						<p class="mt-2 text-sm text-white/75">
-							Pick-up racing with persistent progression. Earn points, unlock
-							vehicles and build your racing record.
+							Persistent pick-up racing across rotating venues. Earn points and
+							Safety Rating, and build your racing record.
 						</p>
 						<span
 							class="mt-3 inline-block text-sm font-semibold text-brand-yellow underline-offset-4 group-hover:underline"

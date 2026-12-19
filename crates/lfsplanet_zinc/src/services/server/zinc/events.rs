@@ -72,33 +72,12 @@ impl Zinc {
     fn grant_points(
         &mut self,
         ucid: ConnectionId,
-        uname: &str,
-        pname: &str,
         delta: u32,
         notice: impl FnOnce(u32) -> String,
     ) -> Effects<Msg> {
-        let before = self.driver(ucid);
         let driver = self.driver_mut(ucid);
         driver.points = driver.points.saturating_add(delta);
-        let after = *driver;
-
-        let effects = Effects::new().message(notice(after.points), ucid);
-        let unlocked: Vec<String> = after
-            .unlocked_since(before, &self.ladder)
-            .map(ToString::to_string)
-            .collect();
-        if unlocked.is_empty() {
-            return effects;
-        }
-        tracing::info!(uname, cars = %unlocked.join(" "), "licence upgraded");
-        let name = if pname.is_empty() { uname } else { pname };
-        effects.message(
-            format!(
-                "^3Licence up! ^7{name} ^7can now drive ^3{}",
-                unlocked.join("; ")
-            ),
-            ConnectionId::ALL,
-        )
+        Effects::new().message(notice(driver.points), ucid)
     }
 
     pub(super) fn finish_race(&mut self, world: &World) -> Effects<Msg> {
@@ -113,33 +92,21 @@ impl Zinc {
                 continue;
             };
             let driver = self.driver_mut(ucid);
-            let before = *driver;
             driver.safety_rating = apply_delta(driver.safety_rating, award.delta);
-            let after = *driver;
-            let unlocked = after
-                .unlocked_since(before, &self.ladder)
-                .map(ToString::to_string)
-                .collect::<Vec<_>>();
             if award.delta != 0 {
                 let colour = if award.delta > 0 { "^2" } else { "^1" };
                 effects = effects.message(
                     format!(
                         "{colour}{} SR^7 (now ^6{}^7)",
                         format_delta(award.delta),
-                        format_rating(after.safety_rating)
+                        format_rating(driver.safety_rating)
                     ),
-                    ucid,
-                );
-            }
-            if !unlocked.is_empty() {
-                effects = effects.message(
-                    format!("^3Cars now available: ^7{}", unlocked.join("; ")),
                     ucid,
                 );
             }
         }
         for award in finished.point_awards {
-            let Some((ucid, uname, pname)) = connection_by_uname(world, &award.uname) else {
+            let Some((ucid, _, _)) = connection_by_uname(world, &award.uname) else {
                 tracing::info!(
                     uname = %award.uname,
                     points = award.total,
@@ -147,7 +114,7 @@ impl Zinc {
                 );
                 continue;
             };
-            let point_effects = self.grant_points(ucid, uname, pname, award.total, |points| {
+            let point_effects = self.grant_points(ucid, award.total, |points| {
                 tracing::info!(
                     uname = %award.uname,
                     total = award.total,
@@ -465,12 +432,9 @@ fn format_venue_announcement(combo: &ZincCombo) -> String {
         .author
         .as_deref()
         .map_or_default(|a| format!(" ^8by {a}"));
-    let min_sr = meta
-        .min_safety_rating
-        .map_or_default(|min| format!(", min SR ^3{}", format_rating(min)));
     fit_chat(
         format!(
-            "^3Venue: ^7{}{author} ^7- SR: {safety}^7{min_sr} (^3!cars^7)",
+            "^3Venue: ^7{}{author} ^7- SR: {safety}^7 (^3!cars^7)",
             combo.display_name(),
         ),
         MTC_MAX_BYTES,

@@ -18,7 +18,7 @@
 				page.url.pathname.startsWith('/zinc/combos/'),
 		},
 		{
-			label: 'Licences',
+			label: 'Vehicles',
 			href: '/zinc/vehicles',
 			current:
 				page.url.pathname === '/zinc/vehicles' ||

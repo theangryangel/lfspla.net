@@ -1,28 +1,30 @@
-//! ZINC catalogue endpoints: the vehicle unlock ladder and active race rotation.
+//! ZINC catalogue endpoints: vehicle classes and active race rotation.
 
 use std::collections::{HashMap, HashSet};
 
 use axum::{
     Json,
-    extract::{Path, State},
+    extract::{Path, Query, State},
 };
 use lfsplanet_core::track_id::TrackId;
 use lfsplanet_zinc::{
     models::{
-        combo, combo_vehicle, stats, track as zinc_track, vehicle as zinc_vehicle,
+        combo::{self, ComboFilter, ComboOrder},
+        combo_vehicle, stats, track as zinc_track, vehicle as zinc_vehicle,
         vehicle_class as zinc_vehicle_class,
     },
     race_length::RaceLength,
-    safety::{SafetyMode, hundredths_to_f64},
+    safety::SafetyMode,
 };
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder};
-use serde::Serialize;
-use utoipa::ToSchema;
+use sea_orm::{ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter, QueryOrder, QuerySelect};
+use serde::{Deserialize, Serialize};
+use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::{router::OpenApiRouter, routes};
 
 use super::{ZincApiState, ZincCircuit, ZincFastestLap, ZincRaceLength};
 use lfsplanet_api_core::{
-    ApiError, ErrorResponse, ListResponse, PlayerSummary, TrackSummary, VehicleSummary,
+    ApiError, ErrorResponse, ListResponse, PaginatedResponse, PaginationQuery, PlayerSummary,
+    TrackSummary, VehicleSummary,
 };
 
 pub(super) fn router() -> OpenApiRouter<ZincApiState> {
@@ -32,40 +34,35 @@ pub(super) fn router() -> OpenApiRouter<ZincApiState> {
         .routes(routes!(get_combo))
 }
 
-/// A vehicle on ZINC's unlock ladder, with optional performance restrictions.
+/// A ZINC vehicle variant, with optional performance and tyre restrictions.
 #[derive(Debug, Clone, Serialize, ToSchema)]
-pub(crate) struct ZincLadderVehicle {
+pub(crate) struct ZincCatalogueVehicle {
     /// ZINC's slug identifier (e.g. `xfg`, `fxo3`, `fz2`).
     id: String,
     /// Display name for this entry (ZINC override if set, otherwise the base vehicle's name).
     name: String,
-    /// Vehicle class label (e.g. `Starter`, `TB3`, `TBO`, `GT2`, `GTR`), if assigned.
+    /// Vehicle class label (e.g. `Beginner`, `Entry`, `TB3`, `TBO`, `GT2`, `GTR`), if assigned.
     #[schema(required)]
     class: Option<String>,
     /// Base Live for Speed vehicle (code, name, license, image).
     vehicle: VehicleSummary,
-    /// Points required to unlock this vehicle (`0` = starter).
-    points_required: i32,
     /// Added ballast in kilograms (`0`-`200`).
     h_mass: i16,
     /// Intake air restriction percentage (`0`-`50`).
     h_tres: i16,
     /// Permitted tyre compounds on every wheel; empty means unrestricted.
     tyres: Vec<String>,
-    /// Optional minimum safety rating (`0.00`-`4.99`) configured for this vehicle.
-    #[schema(required)]
-    min_safety_rating: Option<f64>,
 }
 
-/// A vehicle class on ZINC's unlock ladder (e.g. `Starter`, `TB3`, `TBO`, `GT2`).
+/// A ZINC vehicle class (e.g. `Beginner`, `Entry`, `TB3`, `TBO`, `GT2`).
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub(crate) struct ZincVehicleClass {
     name: String,
     #[schema(required)]
     description: Option<String>,
     sort_order: i16,
-    /// Vehicles in this class, ordered by points required then name.
-    vehicles: Vec<ZincLadderVehicle>,
+    /// Vehicles in this class, ordered by name.
+    vehicles: Vec<ZincCatalogueVehicle>,
 }
 
 /// A race combo in ZINC's server rotation.
@@ -84,14 +81,11 @@ pub(crate) struct ZincCombo {
     weight: f64,
     /// Effective safety rating policy for this combo (`standard`, `relaxed`, or `suspended`).
     safety_mode: SafetyMode,
-    /// Optional minimum safety rating (`0.00`-`4.99`) configured for this combo.
-    #[schema(required)]
-    min_safety_rating: Option<f64>,
     /// Optional minimum connected player count required for automatic rotation.
     #[schema(required)]
     min_players: Option<i16>,
-    /// Allowed vehicles on this combo, ordered by points required, class, then name.
-    vehicles: Vec<ZincLadderVehicle>,
+    /// Allowed vehicles on this combo, ordered by class then name.
+    vehicles: Vec<ZincCatalogueVehicle>,
     /// Overall fastest lap recorded on this combo's circuit in one of its allowed vehicles, if any.
     #[schema(required)]
     fastest_lap: Option<ZincFastestLap>,
@@ -111,7 +105,7 @@ pub(crate) struct ZincComboResponse {
     operation_id = "list_zinc_vehicles",
     tag = "zinc",
     responses(
-        (status = 200, description = "Vehicle classes and entries on ZINC's unlock ladder", body = ListResponse<ZincVehicleClass>)
+        (status = 200, description = "ZINC vehicle classes and entries", body = ListResponse<ZincVehicleClass>)
     )
 )]
 pub(crate) async fn list_vehicles(
@@ -123,19 +117,15 @@ pub(crate) async fn list_vehicles(
         .all(&state.database)
         .await?;
 
-    let mut vehicles = load_ladder_vehicles(&state, None).await?;
+    let mut vehicles = load_catalogue_vehicles(&state, None).await?;
     vehicles.sort_by(|a, b| {
-        a.points_required
-            .cmp(&b.points_required)
-            .then_with(|| {
-                a.name
-                    .to_ascii_lowercase()
-                    .cmp(&b.name.to_ascii_lowercase())
-            })
+        a.name
+            .to_ascii_lowercase()
+            .cmp(&b.name.to_ascii_lowercase())
             .then_with(|| a.id.cmp(&b.id))
     });
 
-    let mut by_class: HashMap<String, Vec<ZincLadderVehicle>> = HashMap::new();
+    let mut by_class: HashMap<String, Vec<ZincCatalogueVehicle>> = HashMap::new();
     for vehicle in vehicles {
         let key = vehicle
             .class
@@ -179,24 +169,51 @@ pub(crate) async fn list_vehicles(
     Ok(Json(ListResponse::from(classes)))
 }
 
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub(crate) struct ComboQuery {
+    /// Case-insensitive search across circuit name, track code, location, layout, author, or combo id.
+    q: Option<String>,
+    /// Restrict to combos whose base track belongs to this location code (e.g. `BL`).
+    location: Option<String>,
+    /// Restrict to combos that include at least one vehicle in this class (e.g. `TB3`).
+    class: Option<String>,
+    /// Restrict to combos allowing this ZINC vehicle id or base vehicle code (e.g. `fxo3` or `FXO`).
+    vehicle: Option<String>,
+}
+
 #[utoipa::path(
     get,
     path = "/api/v1/zinc/combos",
     operation_id = "list_zinc_combos",
     tag = "zinc",
+    params(ComboQuery, PaginationQuery),
     responses(
-        (status = 200, description = "Enabled race combos in ZINC's rotation", body = ListResponse<ZincCombo>)
+        (status = 200, description = "Enabled race combos in ZINC's rotation", body = PaginatedResponse<ZincCombo>),
+        (status = 400, description = "Invalid pagination", body = ErrorResponse)
     )
 )]
 pub(crate) async fn list_combos(
+    Query(query): Query<ComboQuery>,
+    Query(pagination): Query<PaginationQuery>,
     State(state): State<ZincApiState>,
-) -> Result<Json<ListResponse<ZincCombo>>, ApiError> {
-    let combos = combo::Entity::find()
-        .filter(combo::Column::Enabled.eq(true))
+) -> Result<Json<PaginatedResponse<ZincCombo>>, ApiError> {
+    let offset = pagination.offset()?;
+    let combos_query = combo::Entity::find()
+        .enabled()
+        .matching(query.q.as_deref().unwrap_or(""))
+        .in_location(query.location.as_deref().unwrap_or(""))
+        .with_class(query.class.as_deref().unwrap_or(""))
+        .with_vehicle(query.vehicle.as_deref().unwrap_or(""));
+    let total_items = combos_query.clone().count(&state.database).await?;
+    let combos = combos_query
+        .in_catalogue_order()
+        .offset(offset)
+        .limit(pagination.per_page)
         .all(&state.database)
         .await?;
     if combos.is_empty() {
-        return Ok(Json(ListResponse::from(Vec::new())));
+        return Ok(Json(pagination.response(Vec::new(), total_items)));
     }
 
     let hydrated = hydrate_combos(&state, combos).await?;
@@ -234,7 +251,7 @@ pub(crate) async fn list_combos(
     )
     .await?;
 
-    let mut items: Vec<ZincCombo> = hydrated
+    let items: Vec<ZincCombo> = hydrated
         .into_iter()
         .zip(best_per_combo)
         .map(|((_, mut combo), best)| {
@@ -243,14 +260,7 @@ pub(crate) async fn list_combos(
         })
         .collect();
 
-    items.sort_by(|a, b| {
-        a.circuit
-            .name
-            .to_ascii_lowercase()
-            .cmp(&b.circuit.name.to_ascii_lowercase())
-            .then_with(|| a.id.cmp(&b.id))
-    });
-    Ok(Json(ListResponse::from(items)))
+    Ok(Json(pagination.response(items, total_items)))
 }
 
 #[utoipa::path(
@@ -328,16 +338,16 @@ async fn hydrate_combos(
         .iter()
         .map(|row| row.zinc_vehicle_id.clone())
         .collect();
-    let ladder_by_id: HashMap<String, ZincLadderVehicle> =
-        load_ladder_vehicles(state, Some(&needed_vehicle_ids))
+    let vehicles_by_id: HashMap<String, ZincCatalogueVehicle> =
+        load_catalogue_vehicles(state, Some(&needed_vehicle_ids))
             .await?
             .into_iter()
             .map(|v| (v.id.clone(), v))
             .collect();
 
-    let mut vehicles_by_combo: HashMap<String, Vec<ZincLadderVehicle>> = HashMap::new();
+    let mut vehicles_by_combo: HashMap<String, Vec<ZincCatalogueVehicle>> = HashMap::new();
     for entry in combo_vehicles {
-        if let Some(vehicle) = ladder_by_id.get(&entry.zinc_vehicle_id).cloned() {
+        if let Some(vehicle) = vehicles_by_id.get(&entry.zinc_vehicle_id).cloned() {
             vehicles_by_combo
                 .entry(entry.combo_id)
                 .or_default()
@@ -355,14 +365,10 @@ async fn hydrate_combos(
         };
         let mut vehicles = vehicles_by_combo.remove(&row.id).unwrap_or_default();
         vehicles.sort_by(|a, b| {
-            a.points_required
-                .cmp(&b.points_required)
-                .then_with(|| {
-                    a.class
-                        .as_deref()
-                        .unwrap_or("")
-                        .cmp(b.class.as_deref().unwrap_or(""))
-                })
+            a.class
+                .as_deref()
+                .unwrap_or("")
+                .cmp(b.class.as_deref().unwrap_or(""))
                 .then_with(|| {
                     a.name
                         .to_ascii_lowercase()
@@ -374,7 +380,6 @@ async fn hydrate_combos(
         let length =
             RaceLength::from_columns(&row.race_length_kind, Some(row.race_length)).map(Into::into);
         let safety_mode = row.effective_safety_mode(zt);
-        let min_safety_rating = row.min_safety_rating.map(hundredths_to_f64);
         let circuit_name = zt
             .name
             .clone()
@@ -398,7 +403,6 @@ async fn hydrate_combos(
                 races: row.races,
                 weight: row.weight,
                 safety_mode,
-                min_safety_rating,
                 min_players: row.min_players,
                 vehicles,
                 fastest_lap: None,
@@ -409,10 +413,10 @@ async fn hydrate_combos(
     Ok(items)
 }
 
-async fn load_ladder_vehicles(
+async fn load_catalogue_vehicles(
     state: &ZincApiState,
     filter_ids: Option<&HashSet<String>>,
-) -> Result<Vec<ZincLadderVehicle>, ApiError> {
+) -> Result<Vec<ZincCatalogueVehicle>, ApiError> {
     let rows = match filter_ids {
         Some(ids) if ids.is_empty() => return Ok(Vec::new()),
         Some(ids) => {
@@ -434,16 +438,14 @@ async fn load_ladder_vehicles(
         .into_iter()
         .filter_map(|row| {
             let vehicle = summaries.get(&row.vehicle_id)?;
-            Some(ZincLadderVehicle {
+            Some(ZincCatalogueVehicle {
                 id: row.id,
                 name: row.name.unwrap_or_else(|| vehicle.name.clone()),
                 class: row.class,
                 vehicle: vehicle.clone(),
-                points_required: row.points_required,
                 h_mass: row.h_mass,
                 h_tres: row.h_tres,
                 tyres: row.tyres.names().into_iter().map(str::to_owned).collect(),
-                min_safety_rating: row.min_safety_rating.map(hundredths_to_f64),
             })
         })
         .collect())

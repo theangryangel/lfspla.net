@@ -13,12 +13,9 @@ pub(crate) fn render(ucid: ConnectionId, admin: bool, has_motd: bool) -> Node<Ms
     for (cmd, label) in [
         (
             Cmd::Cars,
-            "!cars / !track - Available cars and setup requirements",
+            "!cars / !track - Venue vehicles and setup requirements",
         ),
-        (
-            Cmd::Rank,
-            "!rank / !stats - Your points, safety rating and unlocks",
-        ),
+        (Cmd::Rank, "!rank / !stats - Your points and safety rating"),
         (Cmd::Top, "!top - Leaderboard"),
     ] {
         dialog = dialog.choice(label, Msg::HelpCommand(ucid, cmd));

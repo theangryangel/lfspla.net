@@ -1,0 +1,5 @@
+kind: ZincCombo
+track: so1
+length: { laps: 5 }
+races: 2
+classes: [TB3]

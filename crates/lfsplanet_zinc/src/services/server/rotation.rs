@@ -8,7 +8,9 @@
 //!
 //! From the eligible pool (excluding the active combo and, when possible, the
 //! same LFS track site), the least-recently-played half (with never-played
-//! combos first) is drawn by `weight`.
+//! combos first) is drawn by `weight`, scaled down by a soft class-recency
+//! decay across the last four distinct combos so back-to-back same-class
+//! streaks stay rare without outright banning repeats.
 
 use std::{
     collections::{HashMap, HashSet},
@@ -24,7 +26,7 @@ use sea_orm::{
     QueryOrder, Statement,
 };
 
-use super::zinc::licence::{Ladder, LadderEntry};
+use super::zinc::licence::VehicleEntry;
 use crate::{
     models::{combo, combo_vehicle, track as zinc_track, vehicle as zinc_vehicle},
     safety::SafetyMode,
@@ -37,7 +39,7 @@ pub(crate) const AUTO_END_SETTLE: Duration = Duration::from_secs(10);
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ZincComboEntry {
     pub(crate) zinc_vehicle_id: String,
-    pub(crate) entry: LadderEntry,
+    pub(crate) entry: VehicleEntry,
 }
 
 impl ZincComboEntry {
@@ -54,7 +56,6 @@ pub(crate) struct ZincComboMeta {
     pub(crate) display_name: String,
     pub(crate) author: Option<String>,
     pub(crate) safety_mode: SafetyMode,
-    pub(crate) min_safety_rating: Option<i16>,
     pub(crate) entries: Vec<ZincComboEntry>,
 }
 
@@ -147,7 +148,6 @@ impl LoadedCombo {
             display_name,
             author: self.track.author.clone(),
             safety_mode: self.combo.effective_safety_mode(&self.track),
-            min_safety_rating: self.combo.min_safety_rating,
             entries: self.entries.clone(),
         };
         Ok(ZincCombo { config, meta })
@@ -175,13 +175,13 @@ impl DbRotation {
         }
     }
 
-    /// Pick and load the next combo in rotation along with the current licence ladder.
+    /// Pick and load the next combo in rotation.
     pub(crate) async fn next_combo(
         &self,
         current_combo_id: Option<String>,
         current_site: Option<String>,
         player_count: i32,
-    ) -> anyhow::Result<(ZincCombo, Ladder)> {
+    ) -> anyhow::Result<ZincCombo> {
         let chosen_id =
             pick_next_combo_id(&self.database, current_combo_id, current_site, player_count)
                 .await
@@ -191,31 +191,18 @@ impl DbRotation {
             .await
             .context("failed to load selected zinc combo from database")?
             .ok_or_else(|| anyhow!("selected combo '{chosen_id}' no longer exists"))?;
-        let ladder = Ladder::load(&self.database)
-            .await
-            .context("failed to reload zinc licence ladder from database")?;
-        Ok((
-            loaded.to_zinc_combo(self.practice_duration, self.restart_after)?,
-            ladder,
-        ))
+        loaded.to_zinc_combo(self.practice_duration, self.restart_after)
     }
 
-    /// Load a specific combo by id/slug for an admin `!rotate <id>` along with
-    /// the current licence ladder.
-    pub(crate) async fn load_combo(&self, id: &str) -> anyhow::Result<(ZincCombo, Ladder)> {
+    /// Load a specific combo by id/slug for an admin `!rotate <id>`.
+    pub(crate) async fn load_combo(&self, id: &str) -> anyhow::Result<ZincCombo> {
         let slug = id.trim().to_ascii_lowercase();
         ensure!(!slug.is_empty(), "specify a combo id, e.g. !rotate bl1");
         let loaded = load_by_id(&self.database, &slug)
             .await
             .context("failed to load zinc combo from database")?
             .ok_or_else(|| anyhow!("unknown combo '{slug}'"))?;
-        let ladder = Ladder::load(&self.database)
-            .await
-            .context("failed to reload zinc licence ladder from database")?;
-        Ok((
-            loaded.to_zinc_combo(self.practice_duration, self.restart_after)?,
-            ladder,
-        ))
+        loaded.to_zinc_combo(self.practice_duration, self.restart_after)
     }
 
     /// Verify at startup that at least one rotatable combo exists and converts
@@ -238,6 +225,97 @@ struct PickedCombo {
     id: String,
 }
 
+const PICK_NEXT_COMBO_SQL: &str = "WITH candidates AS ( \
+     SELECT c.id, LEFT(t.track_id, 2) AS site, c.weight, c.min_players, \
+            MAX(r.ended_at) AS last_played \
+     FROM zinc_combo c \
+     JOIN zinc_track t ON t.id = c.zinc_track_id \
+     LEFT JOIN zinc_round r ON r.combo_id = c.id \
+     WHERE c.enabled = TRUE AND c.weight > 0 \
+     GROUP BY c.id, t.track_id, c.weight, c.min_players \
+ ), \
+ recent AS ( \
+     SELECT id, site FROM candidates \
+     WHERE last_played IS NOT NULL \
+     ORDER BY last_played DESC LIMIT 1 \
+ ), \
+ recent_combos AS ( \
+     SELECT combo_id, \
+            ROW_NUMBER() OVER (ORDER BY sort_rank ASC, last_ended DESC NULLS LAST) AS lag \
+     FROM ( \
+         SELECT combo_id, \
+                MIN(sort_rank) AS sort_rank, \
+                MAX(ended_at) AS last_ended \
+         FROM ( \
+             SELECT $1::text AS combo_id, 0 AS sort_rank, NULL::timestamptz AS ended_at \
+             WHERE $1::text IS NOT NULL \
+             UNION ALL \
+             SELECT r.combo_id, 1 AS sort_rank, r.ended_at \
+             FROM zinc_round r \
+             WHERE r.combo_id IS NOT NULL \
+         ) raw_history \
+         GROUP BY combo_id \
+     ) deduped \
+     ORDER BY sort_rank ASC, last_ended DESC NULLS LAST \
+     LIMIT 4 \
+ ), \
+ combo_classes AS ( \
+     SELECT DISTINCT cv.combo_id, v.class \
+     FROM zinc_combo_vehicle cv \
+     JOIN zinc_vehicle v ON v.id = cv.zinc_vehicle_id \
+     WHERE v.class IS NOT NULL \
+ ), \
+ class_penalties AS ( \
+     SELECT c.id, \
+            COALESCE( \
+                EXP(SUM(LN( \
+                    CASE rc.lag \
+                        WHEN 1 THEN 0.15::double precision \
+                        WHEN 2 THEN 0.35::double precision \
+                        WHEN 3 THEN 0.60::double precision \
+                        WHEN 4 THEN 0.80::double precision \
+                        ELSE 1.0::double precision \
+                    END \
+                ))), \
+                1.0::double precision \
+            ) AS class_decay \
+     FROM candidates c \
+     LEFT JOIN recent_combos rc ON EXISTS ( \
+         SELECT 1 \
+         FROM combo_classes cc1 \
+         JOIN combo_classes cc2 ON cc2.class = cc1.class \
+         WHERE cc1.combo_id = c.id AND cc2.combo_id = rc.combo_id \
+     ) \
+     GROUP BY c.id \
+ ), \
+ eligible AS ( \
+     SELECT c.id, c.weight, cp.class_decay, c.last_played, \
+            CASE WHEN COALESCE(c.min_players::integer, 0) <= $3 \
+                 THEN 0 ELSE c.min_players::integer END AS player_tier, \
+            COALESCE(c.id = COALESCE($1::text, r.id), FALSE) AS same_combo, \
+            COALESCE(c.site = COALESCE($2::text, r.site), FALSE) AS same_site \
+     FROM candidates c \
+     JOIN class_penalties cp ON cp.id = c.id \
+     LEFT JOIN recent r ON TRUE \
+ ), \
+ ranked AS ( \
+     SELECT id, weight, class_decay, last_played, \
+            ROW_NUMBER() OVER (ORDER BY last_played ASC NULLS FIRST, random()) AS rn, \
+            COUNT(*) OVER () AS total \
+     FROM eligible \
+     WHERE (player_tier, same_combo, same_site) = ( \
+         SELECT player_tier, same_combo, same_site \
+         FROM eligible \
+         ORDER BY player_tier, same_combo, same_site \
+         LIMIT 1 \
+     ) \
+ ) \
+ SELECT id \
+ FROM ranked \
+ WHERE rn <= (total + 1) / 2 OR last_played IS NULL \
+ ORDER BY -LN(GREATEST(random(), 1e-12)) / (weight * class_decay) \
+ LIMIT 1";
+
 async fn pick_next_combo_id(
     database: &DatabaseConnection,
     current_combo_id: Option<String>,
@@ -246,46 +324,7 @@ async fn pick_next_combo_id(
 ) -> anyhow::Result<Option<String>> {
     let row = PickedCombo::find_by_statement(Statement::from_sql_and_values(
         DbBackend::Postgres,
-        "WITH candidates AS ( \
-             SELECT c.id, LEFT(t.track_id, 2) AS site, c.weight, c.min_players, \
-                    MAX(r.ended_at) AS last_played \
-             FROM zinc_combo c \
-             JOIN zinc_track t ON t.id = c.zinc_track_id \
-             LEFT JOIN zinc_round r ON r.combo_id = c.id \
-             WHERE c.enabled = TRUE AND c.weight > 0 \
-             GROUP BY c.id, t.track_id, c.weight, c.min_players \
-         ), \
-         recent AS ( \
-             SELECT id, site FROM candidates \
-             WHERE last_played IS NOT NULL \
-             ORDER BY last_played DESC LIMIT 1 \
-         ), \
-         eligible AS ( \
-             SELECT c.id, c.weight, c.last_played, \
-                    CASE WHEN COALESCE(c.min_players::integer, 0) <= $3 \
-                         THEN 0 ELSE c.min_players::integer END AS player_tier, \
-                    COALESCE(c.id = COALESCE($1::text, r.id), FALSE) AS same_combo, \
-                    COALESCE(c.site = COALESCE($2::text, r.site), FALSE) AS same_site \
-             FROM candidates c \
-             LEFT JOIN recent r ON TRUE \
-         ), \
-         ranked AS ( \
-             SELECT id, weight, last_played, \
-                    ROW_NUMBER() OVER (ORDER BY last_played ASC NULLS FIRST, random()) AS rn, \
-                    COUNT(*) OVER () AS total \
-             FROM eligible \
-             WHERE (player_tier, same_combo, same_site) = ( \
-                 SELECT player_tier, same_combo, same_site \
-                 FROM eligible \
-                 ORDER BY player_tier, same_combo, same_site \
-                 LIMIT 1 \
-             ) \
-         ) \
-         SELECT id \
-         FROM ranked \
-         WHERE rn <= (total + 1) / 2 OR last_played IS NULL \
-         ORDER BY -LN(GREATEST(random(), 1e-12)) / weight \
-         LIMIT 1",
+        PICK_NEXT_COMBO_SQL,
         [
             current_combo_id.into(),
             current_site.into(),
@@ -384,13 +423,12 @@ async fn hydrate_combos(
                 .or_default()
                 .push(ZincComboEntry {
                     zinc_vehicle_id: zv.id.clone(),
-                    entry: LadderEntry {
+                    entry: VehicleEntry {
                         vehicle: zv.vehicle_id.0,
                         name: zv.display_name(names.get(&zv.vehicle_id).map(String::as_str)),
                         class: zv.class.clone(),
                         handicap: zv.handicap(),
                         tyres: zv.tyres.clone(),
-                        min_safety_rating: zv.min_safety_rating,
                     },
                 });
         }
@@ -433,11 +471,11 @@ mod tests {
     ) -> ZincComboEntry {
         ZincComboEntry {
             zinc_vehicle_id: id.into(),
-            entry: LadderEntry {
+            entry: VehicleEntry {
                 vehicle,
                 class: class.map(str::to_owned),
                 handicap,
-                ..LadderEntry::unrestricted(vehicle)
+                ..VehicleEntry::unrestricted(vehicle)
             },
         }
     }
@@ -456,7 +494,6 @@ mod tests {
                 races: 1,
                 times: None,
                 safety_mode: None,
-                min_safety_rating: None,
                 min_players: None,
                 enabled: true,
                 weight: 1.0,
@@ -500,7 +537,6 @@ mod tests {
     #[test]
     fn resolve_entry_matches_single_and_multi_variant_vehicles() {
         let meta = ZincComboMeta {
-            min_safety_rating: None,
             combo_id: "aston-cadet".into(),
             display_name: "Aston Cadet".into(),
             author: None,
@@ -553,14 +589,16 @@ mod database_tests {
 
     #[sqlx::test(migrator = "lfsplanet_core::db::MIGRATOR")]
     #[cfg_attr(not(feature = "test-database"), ignore = "requires PostgreSQL")]
-    async fn rotation_carries_seeded_safety_requirements(pool: sqlx::PgPool) -> anyhow::Result<()> {
+    async fn rotation_carries_seeded_vehicle_setup_and_tyres(
+        pool: sqlx::PgPool,
+    ) -> anyhow::Result<()> {
         let database = SqlxPostgresConnector::from_sqlx_postgres_pool(pool);
         lfsplanet_core::catalogue::fixtures::tracks(&database).await?;
         lfsplanet_core::catalogue::fixtures::vehicles(&database).await?;
         let vehicles = catalogue::SourceVehicles {
             source: "vehicles.yaml".into(),
             definition: serde_saphyr::from_str(
-                "classes:\n  - name: Starter\n    vehicles:\n      - vehicle: UF1\n        min_safety_rating: 3.0\n        tyres: [RoadNormal, RoadSuper]\n",
+                "classes:\n  - name: Starter\n    vehicles:\n      - vehicle: UF1\n        tyres: [RoadNormal, RoadSuper]\n",
             )?,
         };
         let track = catalogue::SourceTrack {
@@ -570,35 +608,23 @@ mod database_tests {
         let combo = catalogue::SourceCombo {
             source: "so1.yaml".into(),
             definition: serde_saphyr::from_str(
-                "track: so1\nlength: { laps: 3 }\nvehicles: [uf1]\nmin_safety_rating: 2.75\n",
+                "track: so1\nlength: { laps: 3 }\nvehicles: [uf1]\n",
             )?,
         };
         let tx = database.begin().await?;
         catalogue::apply(&tx, &[vehicles], &[track], &[combo]).await?;
         tx.commit().await?;
         let rotation = DbRotation::new(database, Duration::from_secs(30), Duration::from_secs(120));
-        let (rotated, ladder) = rotation
+        let rotated = rotation
             .next_combo(None, None, 0)
             .await
             .expect("seeded combo rotates");
         let meta = &rotated.meta;
-        assert_eq!(meta.min_safety_rating, Some(275));
-        assert_eq!(meta.entries[0].entry.min_safety_rating, Some(300));
         assert_eq!(
             meta.entries[0].entry.tyres.names(),
             ["RoadNormal", "RoadSuper"]
         );
         assert_eq!(meta.entries[0].entry.name.as_deref(), Some("UF 1000"));
-        assert_eq!(
-            ladder
-                .entries_for(Vehicle::Uf1)
-                .next()
-                .unwrap()
-                .1
-                .name
-                .as_deref(),
-            Some("UF 1000")
-        );
         Ok(())
     }
 
@@ -681,6 +707,76 @@ mod database_tests {
             assert!(matches!(picked.as_deref(), Some("as1" | "as3" | "fe1")));
         }
 
+        Ok(())
+    }
+
+    #[sqlx::test(migrator = "lfsplanet_core::db::MIGRATOR")]
+    #[cfg_attr(not(feature = "test-database"), ignore = "requires PostgreSQL")]
+    async fn pick_next_combo_softly_avoids_repeating_recent_class(
+        pool: sqlx::PgPool,
+    ) -> anyhow::Result<()> {
+        let database = SqlxPostgresConnector::from_sqlx_postgres_pool(pool);
+        lfsplanet_core::catalogue::fixtures::tracks(&database).await?;
+        lfsplanet_core::catalogue::fixtures::vehicles(&database).await?;
+        let vehicles = catalogue::SourceVehicles {
+            source: "vehicles.yaml".into(),
+            definition: serde_saphyr::from_str(
+                "classes:\n  - name: TBO\n    vehicles:\n      - vehicle: XRT\n  - name: GTR\n    vehicles:\n      - vehicle: FZR\n",
+            )?,
+        };
+        let tracks = [
+            ("as1.yaml", "track: AS1\n"),
+            ("bl1.yaml", "track: BL1\n"),
+            ("fe1.yaml", "track: FE1\n"),
+        ]
+        .into_iter()
+        .map(|(source, yaml)| -> anyhow::Result<_> {
+            Ok(catalogue::SourceTrack {
+                source: source.into(),
+                definition: serde_saphyr::from_str(yaml)?,
+            })
+        })
+        .collect::<anyhow::Result<Vec<_>>>()?;
+        let combos = [
+            (
+                "as1-tbo.yaml",
+                "track: as1\nlength: { laps: 3 }\nclasses: [TBO]\n",
+            ),
+            (
+                "bl1-tbo.yaml",
+                "track: bl1\nlength: { laps: 3 }\nclasses: [TBO]\n",
+            ),
+            (
+                "fe1-gtr.yaml",
+                "track: fe1\nlength: { laps: 3 }\nclasses: [GTR]\n",
+            ),
+        ]
+        .into_iter()
+        .map(|(source, yaml)| -> anyhow::Result<_> {
+            Ok(catalogue::SourceCombo {
+                source: source.into(),
+                definition: serde_saphyr::from_str(yaml)?,
+            })
+        })
+        .collect::<anyhow::Result<Vec<_>>>()?;
+        let tx = database.begin().await?;
+        catalogue::apply(&tx, &[vehicles], &tracks, &combos).await?;
+        tx.commit().await?;
+
+        // Coming off as1-tbo, fe1-gtr (weight 1.0) should heavily outdraw
+        // bl1-tbo (weight 0.15), while bl1-tbo remains possible (not banned).
+        let mut gtr_picks = 0_u32;
+        for _ in 0..200 {
+            let picked =
+                pick_next_combo_id(&database, Some("as1-tbo".into()), Some("AS".into()), 4).await?;
+            if picked.as_deref() == Some("fe1-gtr") {
+                gtr_picks += 1;
+            }
+        }
+        assert!(
+            gtr_picks > 140,
+            "expected fresh GTR class to dominate over repeated TBO, got {gtr_picks}/200"
+        );
         Ok(())
     }
 }

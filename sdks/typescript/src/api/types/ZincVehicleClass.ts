@@ -3,12 +3,12 @@
 import * as LfsplanetApi from "../index.js";
 
 /**
- * A vehicle class on ZINC's unlock ladder (e.g. `Starter`, `TB3`, `TBO`, `GT2`).
+ * A ZINC vehicle class (e.g. `Beginner`, `Entry`, `TB3`, `TBO`, `GT2`).
  */
 export interface ZincVehicleClass {
   description: string | null;
   name: string;
   sort_order: number;
-  /** Vehicles in this class, ordered by points required then name. */
-  vehicles: LfsplanetApi.ZincLadderVehicle[];
+  /** Vehicles in this class, ordered by name. */
+  vehicles: LfsplanetApi.ZincCatalogueVehicle[];
 }

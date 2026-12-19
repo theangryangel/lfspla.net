@@ -3,8 +3,8 @@
 //!
 //! Driver records, `!rank` and `!top` are loaded on demand from PostgreSQL so
 //! ZINC only holds currently connected players in memory. Finished races are
-//! written whole via [`store::Store`]. The licence ladder and combo rotation
-//! are loaded from PostgreSQL (seeded via `lfsplanet seed`).
+//! written whole via [`store::Store`]. The combo rotation is loaded from
+//! PostgreSQL (seeded via `lfsplanet seed`).
 
 mod announcer;
 mod motd;
@@ -34,8 +34,8 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 /// How long to let queued races finish writing after LFS disconnects.
 const WRITER_DRAIN_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// Load the seeded ladder and combos, connect to LFS, and run ZINC until the
-/// connection closes.
+/// Verify seeded combos, connect to LFS, and run ZINC until the connection
+/// closes.
 pub async fn run(
     settings: &ZincSettings,
     database: &DatabaseConnection,
@@ -46,7 +46,6 @@ pub async fn run(
         .as_ref()
         .map(announcer::Announcer::new)
         .transpose()?;
-    let ladder = zinc::licence::Ladder::load(database).await?;
     let rotation = rotation::DbRotation::new(
         database.clone(),
         settings.practice_duration(),
@@ -71,9 +70,9 @@ pub async fn run(
         iname: "zinc".into(),
         prefix: '!',
         admin: settings.admin_password.clone().unwrap_or_default(),
-        // LFS asks ZINC before anyone takes the track, so it can check their
-        // licence. LFS waits for the answer, so joins stall if ZINC stops
-        // answering.
+        // LFS asks ZINC before anyone takes the track, so it can verify the
+        // combo's allowed vehicle, setup handicaps, and tyres. LFS waits for
+        // the answer, so joins stall if ZINC stops answering.
         // CON reports contact between cars, and OBH objects hit.
         flags: IsiFlags::REQ_JOIN | IsiFlags::CON | IsiFlags::OBH,
         ..Isi::default()
@@ -85,10 +84,9 @@ pub async fn run(
     tracing::info!(address, "connected to InSim");
 
     let mut host = Host::spawn(session);
-    // No car restrictions here: the ZINC service licenses each driver's cars.
     let _zinc = host
         .start(zinc::router(
-            zinc::Zinc::new(ladder)
+            zinc::Zinc::new()
                 .with_store(store)
                 .with_rotation(rotation)
                 .with_motd(settings.motd.as_ref().map(motd::Motd::new)),

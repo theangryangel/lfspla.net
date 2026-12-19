@@ -3,11 +3,20 @@
 
 use anyhow::{Context, anyhow};
 use insim_extra::director::{AllowedVehicle, DirectorConfig, Layout};
+use lfsplanet_core::{
+    db::escaped_like::EscapedLike,
+    models::track::{self as core_track, location as core_location},
+};
 use rand::seq::IndexedRandom;
-use sea_orm::entity::prelude::*;
+use sea_orm::{
+    ColumnTrait, Condition, EntityTrait, ExprTrait, Order, QueryFilter, QueryOrder, QuerySelect,
+    QueryTrait, Select,
+    entity::prelude::*,
+    sea_query::{Expr, Func, JoinType, Query, extension::postgres::PgExpr},
+};
 use serde::Deserialize;
 
-use super::track as zinc_track;
+use super::{combo_vehicle, track as zinc_track, vehicle as zinc_vehicle};
 use crate::{
     combo_config::{StartSetting, TimeSetting},
     race_length::RaceLength,
@@ -29,13 +38,205 @@ pub struct Model {
     pub races: i32,
     pub times: Option<Json>,
     pub safety_mode: Option<SafetyMode>,
-    pub min_safety_rating: Option<i16>,
     pub min_players: Option<i16>,
     pub enabled: bool,
     pub weight: f64,
 }
 
 impl ActiveModelBehavior for ActiveModel {}
+
+/// Database filters for ZINC combo queries.
+pub trait ComboFilter: QueryFilter + Sized {
+    /// Only combos enabled for rotation and listing.
+    #[must_use]
+    fn enabled(self) -> Self {
+        self.filter(Column::Enabled.eq(true))
+    }
+
+    /// Case-insensitive search across combo id, curated circuit name, layout,
+    /// author, track code, base track name, and track location name.
+    #[must_use]
+    fn matching(self, query: &str) -> Self {
+        let query = query.trim();
+        if query.is_empty() {
+            return self;
+        }
+        let pattern = EscapedLike::contains(query);
+        let matching_tracks = Query::select()
+            .column((zinc_track::Entity, zinc_track::Column::Id))
+            .from(zinc_track::Entity)
+            .join(
+                JoinType::InnerJoin,
+                core_track::Entity,
+                Expr::col((core_track::Entity, core_track::Column::Id))
+                    .equals((zinc_track::Entity, zinc_track::Column::TrackId)),
+            )
+            .join(
+                JoinType::InnerJoin,
+                core_location::Entity,
+                Expr::col((core_location::Entity, core_location::Column::Id))
+                    .equals((core_track::Entity, core_track::Column::Location)),
+            )
+            .cond_where(
+                Condition::any()
+                    .add(
+                        Expr::col((zinc_track::Entity, zinc_track::Column::Name))
+                            .ilike(pattern.clone()),
+                    )
+                    .add(
+                        Expr::col((zinc_track::Entity, zinc_track::Column::Layout))
+                            .ilike(pattern.clone()),
+                    )
+                    .add(
+                        Expr::col((zinc_track::Entity, zinc_track::Column::Author))
+                            .ilike(pattern.clone()),
+                    )
+                    .add(
+                        Expr::col((core_track::Entity, core_track::Column::Id))
+                            .ilike(pattern.clone()),
+                    )
+                    .add(
+                        Expr::col((core_track::Entity, core_track::Column::Name))
+                            .ilike(pattern.clone()),
+                    )
+                    .add(
+                        Expr::col((core_location::Entity, core_location::Column::Name))
+                            .ilike(pattern.clone()),
+                    ),
+            )
+            .to_owned();
+        self.filter(
+            Condition::any()
+                .add(Expr::col(Column::Id).ilike(pattern))
+                .add(Expr::col(Column::ZincTrackId).in_subquery(matching_tracks)),
+        )
+    }
+
+    /// Restrict to combos whose base track belongs to `location` (location code, e.g. `BL`).
+    #[must_use]
+    fn in_location(self, location: &str) -> Self {
+        let location = location.trim().to_ascii_uppercase();
+        if location.is_empty() {
+            return self;
+        }
+        let matching_tracks = Query::select()
+            .column((zinc_track::Entity, zinc_track::Column::Id))
+            .from(zinc_track::Entity)
+            .join(
+                JoinType::InnerJoin,
+                core_track::Entity,
+                Expr::col((core_track::Entity, core_track::Column::Id))
+                    .equals((zinc_track::Entity, zinc_track::Column::TrackId)),
+            )
+            .and_where(Expr::col((core_track::Entity, core_track::Column::Location)).eq(location))
+            .to_owned();
+        self.filter(Column::ZincTrackId.in_subquery(matching_tracks))
+    }
+
+    /// Restrict to combos that include at least one vehicle in `class` (case-insensitive).
+    #[must_use]
+    fn with_class(self, class: &str) -> Self {
+        let class = class.trim().to_ascii_lowercase();
+        if class.is_empty() {
+            return self;
+        }
+        let matching_combos = combo_vehicle::Entity::find()
+            .select_only()
+            .column(combo_vehicle::Column::ComboId)
+            .join(
+                JoinType::InnerJoin,
+                combo_vehicle::Entity::belongs_to(zinc_vehicle::Entity)
+                    .from(combo_vehicle::Column::ZincVehicleId)
+                    .to(zinc_vehicle::Column::Id)
+                    .into(),
+            )
+            .filter(
+                Expr::expr(Func::lower(Expr::col((
+                    zinc_vehicle::Entity,
+                    zinc_vehicle::Column::Class,
+                ))))
+                .eq(class),
+            )
+            .into_query();
+        self.filter(Column::Id.in_subquery(matching_combos))
+    }
+
+    /// Restrict to combos that allow `vehicle` (matching either `zinc_vehicle.id`
+    /// or base `zinc_vehicle.vehicle_id`, case-insensitive).
+    #[must_use]
+    fn with_vehicle(self, vehicle: &str) -> Self {
+        let vehicle = vehicle.trim().to_ascii_lowercase();
+        if vehicle.is_empty() {
+            return self;
+        }
+        let matching_combos = combo_vehicle::Entity::find()
+            .select_only()
+            .column(combo_vehicle::Column::ComboId)
+            .join(
+                JoinType::InnerJoin,
+                combo_vehicle::Entity::belongs_to(zinc_vehicle::Entity)
+                    .from(combo_vehicle::Column::ZincVehicleId)
+                    .to(zinc_vehicle::Column::Id)
+                    .into(),
+            )
+            .filter(
+                Condition::any()
+                    .add(
+                        Expr::expr(Func::lower(Expr::col((
+                            zinc_vehicle::Entity,
+                            zinc_vehicle::Column::Id,
+                        ))))
+                        .eq(vehicle.clone()),
+                    )
+                    .add(
+                        Expr::expr(Func::lower(Expr::col((
+                            zinc_vehicle::Entity,
+                            zinc_vehicle::Column::VehicleId,
+                        ))))
+                        .eq(vehicle),
+                    ),
+            )
+            .into_query();
+        self.filter(Column::Id.in_subquery(matching_combos))
+    }
+}
+
+impl ComboFilter for Select<Entity> {}
+
+/// Canonical presentation ordering for ZINC combo catalogue queries.
+pub trait ComboOrder: QueryOrder + Sized {
+    /// Case-insensitive circuit name order, with combo id as a stable tie-break.
+    #[must_use]
+    fn in_catalogue_order(self) -> Self {
+        let circuit_name = Query::select()
+            .expr(Func::coalesce([
+                Expr::col((zinc_track::Entity, zinc_track::Column::Name)),
+                Expr::col((core_track::Entity, core_track::Column::Name)),
+            ]))
+            .from(zinc_track::Entity)
+            .join(
+                JoinType::InnerJoin,
+                core_track::Entity,
+                Expr::col((core_track::Entity, core_track::Column::Id))
+                    .equals((zinc_track::Entity, zinc_track::Column::TrackId)),
+            )
+            .and_where(
+                Expr::col((zinc_track::Entity, zinc_track::Column::Id))
+                    .equals((Entity, Column::ZincTrackId)),
+            )
+            .to_owned();
+        self.order_by(
+            Func::lower(Func::coalesce([
+                Expr::SubQuery(None, Box::new(circuit_name.into())),
+                Expr::val(""),
+            ])),
+            Order::Asc,
+        )
+        .order_by_asc(Column::Id)
+    }
+}
+
+impl ComboOrder for Select<Entity> {}
 
 impl Model {
     /// Effective safety policy for this combo, falling back to `track`.

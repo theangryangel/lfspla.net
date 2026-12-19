@@ -1,0 +1,5 @@
+kind: ZincCombo
+track: we6
+length: { laps: 6 }
+races: 2
+vehicles: [lx4]

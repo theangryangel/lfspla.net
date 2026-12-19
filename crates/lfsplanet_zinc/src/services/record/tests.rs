@@ -1,7 +1,7 @@
 use sea_orm::{ColumnTrait, QueryFilter, QueryOrder, SqlxPostgresConnector};
 
 use super::*;
-use crate::services::server::{store::Store, zinc::licence::test_ladder};
+use crate::services::server::store::Store;
 
 async fn database(pool: sqlx::PgPool) -> anyhow::Result<DatabaseConnection> {
     let database = SqlxPostgresConnector::from_sqlx_postgres_pool(pool);
@@ -121,12 +121,12 @@ async fn a_race_is_written_whole(pool: sqlx::PgPool) -> anyhow::Result<()> {
         (amy_driver.points, amy_driver.yellows, amy_driver.collisions),
         (1, 0, 1)
     );
-    let bob_rank = store.load_rank("bob", &test_ladder()).await?;
+    let bob_rank = store.load_rank("bob").await?;
     assert_eq!(
         (bob_rank.position, bob_rank.of, bob_rank.points),
         (Some(1), 2, 2)
     );
-    let cat_rank = store.load_rank("cat", &test_ladder()).await?;
+    let cat_rank = store.load_rank("cat").await?;
     assert_eq!((cat_rank.position, cat_rank.of), (None, 2));
     let top = store.load_top(0, 8).await?;
     assert_eq!(top.entries.len(), 2);

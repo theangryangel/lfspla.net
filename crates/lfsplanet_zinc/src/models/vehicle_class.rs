@@ -1,4 +1,4 @@
-//! A vehicle class on ZINC's licence ladder (e.g. `Starter`, `TB3`, `TBO`, `GT2`).
+//! A ZINC vehicle class (e.g. `Beginner`, `Entry`, `TB3`, `TBO`, `GT2`).
 
 use sea_orm::entity::prelude::*;
 

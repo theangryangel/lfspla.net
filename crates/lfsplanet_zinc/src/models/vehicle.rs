@@ -1,6 +1,5 @@
-//! A vehicle on ZINC's licence ladder: a base LFS vehicle with its own ZINC
-//! id, optional display name, handicap restrictions, and the points needed to
-//! unlock it.
+//! A ZINC vehicle variant: a base LFS vehicle with its own ZINC id, optional
+//! display name, class, handicap restrictions, and tyre choices.
 
 use std::collections::HashMap;
 
@@ -19,11 +18,9 @@ pub struct Model {
     pub vehicle_id: VehicleId,
     pub name: Option<String>,
     pub class: Option<String>,
-    pub points_required: i32,
     pub h_mass: i16,
     pub h_tres: i16,
     pub tyres: crate::tyres::TyreChoices,
-    pub min_safety_rating: Option<i16>,
 }
 
 impl ActiveModelBehavior for ActiveModel {}
@@ -51,7 +48,7 @@ impl Model {
     }
 }
 
-/// Load names once with the ladder or rotation, keeping database reads off packet handlers.
+/// Load names once with the combo rotation, keeping database reads off packet handlers.
 pub(crate) async fn catalogue_names(
     database: &DatabaseConnection,
     ids: impl IntoIterator<Item = VehicleId>,

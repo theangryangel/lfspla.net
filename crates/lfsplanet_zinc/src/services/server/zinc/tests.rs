@@ -18,10 +18,7 @@ use insim_extra::{
 };
 use tokio::sync::mpsc::UnboundedReceiver;
 
-use super::{
-    licence::{LadderEntry, test_ladder},
-    *,
-};
+use super::{licence::VehicleEntry, *};
 use crate::{
     models::entry::EntryStatus,
     race_length::RaceLength,
@@ -44,10 +41,10 @@ struct Harness {
 }
 
 impl Harness {
-    fn new(ladder: Ladder) -> Self {
+    fn new() -> Self {
         let (store, records) = Store::recording();
         Self {
-            zinc: router(Zinc::new(ladder).with_store(store)),
+            zinc: router(Zinc::new().with_store(store)),
             world: World::new(),
             records,
             now: Instant::now(),
@@ -55,7 +52,7 @@ impl Harness {
     }
 
     fn with_bob(track: &str) -> Self {
-        let mut h = Self::new(test_ladder());
+        let mut h = Self::new();
         let _ = h.feed(Sta {
             track: track.parse().unwrap(),
             ..Default::default()
@@ -118,10 +115,6 @@ impl Harness {
 
     fn driver(&self) -> Driver {
         self.zinc.state().driver(BOB_UCID)
-    }
-
-    fn set_sr(&mut self, rating: i16) {
-        self.zinc.state_mut().driver_mut(BOB_UCID).safety_rating = rating;
     }
 
     fn update(&mut self, input: Input<Msg>, combo: Option<&ZincCombo>) -> Effects<Msg> {
@@ -202,7 +195,7 @@ fn assert_rejects(effects: &Effects<Msg>) {
     );
 }
 
-fn combo_entry(id: &str, mut entry: LadderEntry, class: Option<&str>) -> ZincComboEntry {
+fn combo_entry(id: &str, mut entry: VehicleEntry, class: Option<&str>) -> ZincComboEntry {
     if class.is_some() {
         entry.class = class.map(str::to_owned);
     }
@@ -218,7 +211,6 @@ fn combo_meta(id: &str, entries: Vec<ZincComboEntry>) -> ZincComboMeta {
         display_name: id.into(),
         author: None,
         safety_mode: SafetyMode::Standard,
-        min_safety_rating: None,
         entries,
     }
 }
@@ -243,7 +235,7 @@ fn speced_bob(effects: &Effects<Msg>) -> bool {
 }
 
 #[test]
-fn clean_results_award_points_and_unlock_rungs() {
+fn clean_results_award_points() {
     let mut h = Harness::with_bob("BL1");
     h.spawn_bob(Vehicle::Uf1);
 
@@ -286,23 +278,6 @@ fn clean_results_award_points_and_unlock_rungs() {
     assert_eq!(h.driver().points, 0);
     h.end_to_practice("BL1");
     assert_eq!(h.driver().points, 1);
-
-    // Climb the rest of the ladder.
-    for _ in 0..4 {
-        h.start_race("BL1", None);
-        h.spawn_bob(Vehicle::Uf1);
-        let _ = h.feed(Fin {
-            plid: BOB_PLID,
-            ..Default::default()
-        });
-        let _ = h.feed(res(RaceConfirmFlags::empty()));
-        h.end_to_practice("BL1");
-    }
-    assert_eq!(h.driver().points, 5);
-    assert!(
-        h.driver()
-            .can_drive(&test_ladder(), Vehicle::Lx4, Handicap::NONE)
-    );
 }
 
 #[test]
@@ -364,7 +339,7 @@ fn incidents_count_only_while_racing_merge_bursts_and_forfeit_points_at_cap() {
 }
 
 #[test]
-fn joins_enforce_licence_venue_cars_and_pending_loads() {
+fn joins_enforce_venue_cars_and_mismatched_tracks() {
     let mut h = Harness::with_bob("BL1");
     let bl1 = zinc_combo(
         DirectorConfig::untimed("BL1".parse().unwrap()).vehicles([
@@ -375,16 +350,17 @@ fn joins_enforce_licence_venue_cars_and_pending_loads() {
         combo_meta(
             "bl1",
             vec![
-                combo_entry("uf1", LadderEntry::unrestricted(Vehicle::Uf1), None),
-                combo_entry("xrg", LadderEntry::unrestricted(Vehicle::Xrg), None),
-                combo_entry("fxo", LadderEntry::unrestricted(Vehicle::Fxo), None),
+                combo_entry("uf1", VehicleEntry::unrestricted(Vehicle::Uf1), None),
+                combo_entry("xrg", VehicleEntry::unrestricted(Vehicle::Xrg), None),
+                combo_entry("fxo", VehicleEntry::unrestricted(Vehicle::Fxo), None),
             ],
         ),
     );
 
-    // Starters allowed; locked cars rejected; AI & unknown connections allowed.
+    // Any configured combo vehicle is allowed regardless of points; unconfigured cars rejected.
     assert_spawns(&h.join_req(2, Vehicle::Uf1, Some(&bl1)));
-    assert_rejects(&h.join_req(2, Vehicle::Xrg, Some(&bl1)));
+    assert_spawns(&h.join_req(2, Vehicle::Xrg, Some(&bl1)));
+    assert_rejects(&h.join_req(2, Vehicle::Mod(0x1D_FF72), Some(&bl1)));
 
     let ai = Npl {
         ucid: BOB_UCID,
@@ -396,40 +372,14 @@ fn joins_enforce_licence_venue_cars_and_pending_loads() {
     assert_spawns(&h.update(Input::Packet(ai.clone().into()), Some(&bl1)));
     assert_spawns(&h.join_req(9, Vehicle::Fxo, Some(&bl1)));
 
-    // Pending join is resolved once the driver's DB load completes.
-    let _ = h.zinc.state_mut().drivers.insert(
-        BOB_UCID,
-        DriverState::Loading {
-            pending_join: Some(PendingJoin {
-                vehicle: Vehicle::Xrg,
-                handicap: Handicap::NONE,
-                tyres: Default::default(),
-            }),
-        },
-    );
-    let loaded = h.update(
-        Input::Msg(Msg::DriverLoaded {
-            ucid: BOB_UCID,
-            uname: "bob".into(),
-            existing: false,
-            result: Ok(Driver {
-                points: 3,
-                ..Driver::default()
-            }),
-        }),
-        Some(&bl1),
-    );
-    assert_spawns(&loaded);
-    assert!(h.zinc.state().loaded_driver(BOB_UCID).is_some());
-
-    // Combo car restrictions override licence (and block AI), and mismatched tracks reject joins.
+    // Combo car restrictions block unconfigured vehicles (including AI) and mismatched tracks.
     let bl3 = zinc_combo(
         DirectorConfig::untimed("BL3".parse().unwrap()).vehicles([Vehicle::Uf1, Vehicle::Xrg]),
         combo_meta(
             "bl3",
             vec![
-                combo_entry("uf1", LadderEntry::unrestricted(Vehicle::Uf1), None),
-                combo_entry("xrg", LadderEntry::unrestricted(Vehicle::Xrg), None),
+                combo_entry("uf1", VehicleEntry::unrestricted(Vehicle::Uf1), None),
+                combo_entry("xrg", VehicleEntry::unrestricted(Vehicle::Xrg), None),
             ],
         ),
     );
@@ -437,7 +387,6 @@ fn joins_enforce_licence_venue_cars_and_pending_loads() {
         track: bl3.config.track,
         ..Default::default()
     });
-    h.zinc.state_mut().set_connected(BOB_UCID, 5);
     assert_rejects(&h.join_req(2, Vehicle::Mod(0x1D_FF72), Some(&bl3)));
     assert_rejects(&h.update(Input::Packet(ai.into()), Some(&bl3)));
     assert_spawns(&h.join_req(2, Vehicle::Xrg, Some(&bl3)));
@@ -446,27 +395,18 @@ fn joins_enforce_licence_venue_cars_and_pending_loads() {
         track: "FE1".parse().unwrap(),
         ..Default::default()
     });
-    assert_rejects(&h.join_req(2, Vehicle::Mod(0x1D_FF72), Some(&bl3)));
+    assert_rejects(&h.join_req(2, Vehicle::Xrg, Some(&bl3)));
 }
 
 #[test]
 fn handicap_variants_enforce_setup() {
-    let fxo3 = LadderEntry {
+    let fxo3 = VehicleEntry {
         handicap: Handicap::new(0, 25),
-        ..LadderEntry::unrestricted(Vehicle::Fxo)
+        ..VehicleEntry::unrestricted(Vehicle::Fxo)
     };
-    let fxo = LadderEntry::unrestricted(Vehicle::Fxo);
-    let mut h = Harness::new(Ladder::from_entries([(0, fxo3.clone()), (10, fxo.clone())]));
+    let fxo = VehicleEntry::unrestricted(Vehicle::Fxo);
+    let mut h = Harness::with_bob("AS1");
     let as1: Track = "AS1".parse().unwrap();
-    let _ = h.feed(Sta {
-        track: as1,
-        ..Default::default()
-    });
-    let _ = h.feed(Ncn {
-        ucid: BOB_UCID,
-        uname: "bob".into(),
-        ..Default::default()
-    });
 
     let multi = zinc_combo(
         DirectorConfig::untimed(as1).vehicles([Vehicle::Fxo]),
@@ -486,98 +426,72 @@ fn handicap_variants_enforce_setup() {
         ),
     );
 
-    // 0-pt driver must run 25% intake on multi-variant combo.
-    assert_rejects(&h.join_req(2, Vehicle::Fxo, Some(&multi)));
     let restricted = Npl {
         ucid: BOB_UCID,
         cname: Vehicle::Fxo,
         h_tres: 25,
         ..Default::default()
     };
+    // Multi-variant combo allows both unrestricted and restricted setups.
+    assert_spawns(&h.join_req(2, Vehicle::Fxo, Some(&multi)));
     assert_spawns(&h.update(Input::Packet(restricted.clone().into()), Some(&multi)));
 
-    // Even with 10 pts, a single-variant combo still enforces the 25% intake floor.
-    h.zinc.state_mut().set_connected(BOB_UCID, 10);
-    assert_spawns(&h.join_req(2, Vehicle::Fxo, Some(&multi)));
+    // Single-variant restricted combo enforces the 25% intake floor (and allows stricter).
     assert_rejects(&h.join_req(2, Vehicle::Fxo, Some(&single)));
     assert_spawns(&h.update(Input::Packet(restricted.into()), Some(&single)));
+    let stricter = Npl {
+        ucid: BOB_UCID,
+        cname: Vehicle::Fxo,
+        h_tres: 30,
+        ..Default::default()
+    };
+    assert_spawns(&h.update(Input::Packet(stricter.into()), Some(&single)));
 }
 
 #[test]
-fn safety_rating_gates_vehicles_combos_and_variants() {
+fn cars_dialog_skips_class_picker_for_single_class_combos() {
     let mut h = Harness::with_bob("BL1");
-    let gated_xfg = LadderEntry {
-        min_safety_rating: Some(300),
-        ..LadderEntry::unrestricted(Vehicle::Xfg)
-    };
-    let gated_fxo3 = LadderEntry {
-        handicap: Handicap::new(0, 25),
-        min_safety_rating: Some(300),
-        ..LadderEntry::unrestricted(Vehicle::Fxo)
-    };
-    h.zinc.state_mut().ladder = Ladder::from_entries([
-        (0, LadderEntry::unrestricted(Vehicle::Uf1)),
-        (0, LadderEntry::unrestricted(Vehicle::Fxo)),
-        (0, gated_fxo3.clone()),
-        (2, gated_xfg.clone()),
-    ]);
-    let xfg_combo = zinc_combo(
-        DirectorConfig::untimed("BL1".parse().unwrap()).vehicles([Vehicle::Uf1, Vehicle::Xfg]),
+    let single = zinc_combo(
+        DirectorConfig::untimed("BL1".parse().unwrap()).vehicles([Vehicle::Uf1]),
         combo_meta(
-            "xfg-sr",
+            "bl1-beginner",
+            vec![combo_entry(
+                "uf1b",
+                VehicleEntry::unrestricted(Vehicle::Uf1),
+                Some("Beginner"),
+            )],
+        ),
+    );
+    let _ = h.chat_cmd(BOB_UCID, "!cars");
+    h.zinc.state_mut().active_combo = Some(single.clone());
+    let cx = make_cx(&h.world, h.now, Some(&single));
+    let page = h.zinc.state().cars_page(BOB_UCID, &cx).unwrap();
+    assert!(matches!(
+        page.content,
+        ui::cars::CarsContent::Vehicles {
+            show_back: false,
+            ..
+        }
+    ));
+
+    let multi = zinc_combo(
+        DirectorConfig::untimed("BL1".parse().unwrap()).vehicles([Vehicle::Uf1, Vehicle::Xrg]),
+        combo_meta(
+            "bl1-multi",
             vec![
-                combo_entry("uf1", LadderEntry::unrestricted(Vehicle::Uf1), None),
-                combo_entry("xfg", gated_xfg, None),
+                combo_entry(
+                    "uf1b",
+                    VehicleEntry::unrestricted(Vehicle::Uf1),
+                    Some("Beginner"),
+                ),
+                combo_entry("xrg", VehicleEntry::unrestricted(Vehicle::Xrg), Some("TB3")),
             ],
         ),
     );
-
-    // Vehicle SR floor gates joins without losing points, and SR alone never bypasses points.
-    h.zinc.state_mut().set_connected(BOB_UCID, 2);
-    h.set_sr(299);
-    assert_rejects(&h.join_req(2, Vehicle::Xfg, Some(&xfg_combo)));
-    h.set_sr(300);
-    assert_spawns(&h.join_req(2, Vehicle::Xfg, Some(&xfg_combo)));
-    h.zinc.state_mut().set_connected(BOB_UCID, 1);
-    h.set_sr(499);
-    assert_rejects(&h.join_req(2, Vehicle::Xfg, Some(&xfg_combo)));
-
-    // Combo SR floor applies even in Suspended safety mode.
-    let combo = zinc_combo(
-        DirectorConfig::untimed("BL1".parse().unwrap()).vehicles([Vehicle::Uf1]),
-        ZincComboMeta {
-            safety_mode: SafetyMode::Suspended,
-            min_safety_rating: Some(350),
-            ..combo_meta(
-                "sr-gated",
-                vec![combo_entry(
-                    "uf1",
-                    LadderEntry::unrestricted(Vehicle::Uf1),
-                    None,
-                )],
-            )
-        },
-    );
-    h.set_sr(349);
-    assert_rejects(&h.join_req(2, Vehicle::Uf1, Some(&combo)));
-    h.set_sr(350);
-    assert_spawns(&h.join_req(2, Vehicle::Uf1, Some(&combo)));
-
-    // Active restricted variant's SR floor cannot be bypassed by an unrestricted variant of FXO.
-    let variant_combo = zinc_combo(
-        DirectorConfig::untimed("BL1".parse().unwrap()).vehicles([Vehicle::Fxo]),
-        combo_meta("variants", vec![combo_entry("fxo3", gated_fxo3, None)]),
-    );
-    h.set_sr(299);
-    let fxo3_req = Npl {
-        ucid: BOB_UCID,
-        cname: Vehicle::Fxo,
-        h_tres: 25,
-        ..Default::default()
-    };
-    assert_rejects(&h.update(Input::Packet(fxo3_req.clone().into()), Some(&variant_combo)));
-    h.set_sr(300);
-    assert_spawns(&h.update(Input::Packet(fxo3_req.into()), Some(&variant_combo)));
+    h.zinc.state_mut().active_combo = Some(multi.clone());
+    let cx = make_cx(&h.world, h.now, Some(&multi));
+    let page = h.zinc.state().cars_page(BOB_UCID, &cx).unwrap();
+    assert!(matches!(page.content, ui::cars::CarsContent::Classes(ref c) if c.len() == 2));
 }
 
 #[test]
@@ -585,7 +499,7 @@ fn tyre_restrictions_enforced_on_join_pit_and_session_start() {
     use TyreCompound::{Hybrid, NoChange, RoadNormal, RoadSuper};
 
     let mut h = Harness::with_bob("BL1");
-    let mut entry = LadderEntry::unrestricted(Vehicle::Xfg);
+    let mut entry = VehicleEntry::unrestricted(Vehicle::Xfg);
     entry.tyres = TyreChoices(vec![RoadNormal, RoadSuper]);
     let combo = zinc_combo(
         DirectorConfig::untimed("BL1".parse().unwrap()).vehicles([Vehicle::Xfg]),
@@ -751,9 +665,9 @@ fn race_recording_tracks_results_layout_variants_and_departed_drivers() {
             "park-life",
             vec![combo_entry(
                 "fxo3",
-                LadderEntry {
+                VehicleEntry {
                     handicap: Handicap::new(0, 25),
-                    ..LadderEntry::unrestricted(Vehicle::Fxo)
+                    ..VehicleEntry::unrestricted(Vehicle::Fxo)
                 },
                 None,
             )],
@@ -860,149 +774,6 @@ fn xp_rate_command_and_podium_scaling() {
 }
 
 #[test]
-fn combo_entry_access_rejects_unconfigured_ladder_variants() {
-    let uf1 = LadderEntry::unrestricted(Vehicle::Uf1);
-    let fxo3 = LadderEntry {
-        handicap: Handicap::new(0, 31),
-        ..LadderEntry::unrestricted(Vehicle::Fxo)
-    };
-    let ronys_fxo = LadderEntry {
-        handicap: Handicap::new(0, 5),
-        ..LadderEntry::unrestricted(Vehicle::Fxo)
-    };
-    let fxo = LadderEntry::unrestricted(Vehicle::Fxo);
-    let mut h = Harness::new(Ladder::from_entries([
-        (0, uf1.clone()),
-        (50, fxo3),
-        (100, ronys_fxo.clone()),
-        (120, fxo.clone()),
-    ]));
-    let _ = h.feed(Sta {
-        track: "BL1".parse().unwrap(),
-        ..Default::default()
-    });
-    let _ = h.feed(Ncn {
-        ucid: BOB_UCID,
-        uname: "bob".into(),
-        ..Default::default()
-    });
-    // Driver owns uf1 and fxo3 (60 pts), but NOT ronys-fxo (100) or fxo (120).
-    h.zinc.state_mut().set_connected(BOB_UCID, 60);
-
-    let combo = zinc_combo(
-        DirectorConfig::untimed("BL1".parse().unwrap()).vehicles([Vehicle::Uf1, Vehicle::Fxo]),
-        combo_meta(
-            "scawens-rt",
-            vec![
-                combo_entry("uf1", uf1, None),
-                combo_entry("ronys-fxo", ronys_fxo, None),
-                combo_entry("fxo", fxo, None),
-            ],
-        ),
-    );
-
-    assert_rejects(&h.join_req(BOB_UCID.0, Vehicle::Fxo, Some(&combo)));
-    // Trying to sneak fxo3 (31% intake) onto a combo that doesn't include it is also rejected.
-    let restricted_join = h.update(
-        Input::Packet(
-            Npl {
-                ucid: BOB_UCID,
-                nump: 0,
-                cname: Vehicle::Fxo,
-                h_tres: 31,
-                ..Default::default()
-            }
-            .into(),
-        ),
-        Some(&combo),
-    );
-    assert_rejects(&restricted_join);
-}
-
-#[test]
-fn combo_entry_access_allows_extra_restriction_for_unlocked_variant() {
-    let uf1b = LadderEntry {
-        handicap: Handicap::new(0, 20),
-        ..LadderEntry::unrestricted(Vehicle::Uf1)
-    };
-    let uf1 = LadderEntry::unrestricted(Vehicle::Uf1);
-    let mut h = Harness::new(Ladder::from_entries([(0, uf1b.clone()), (3, uf1.clone())]));
-    let _ = h.feed(Sta {
-        track: "BL1".parse().unwrap(),
-        ..Default::default()
-    });
-    let _ = h.feed(Ncn {
-        ucid: BOB_UCID,
-        uname: "bob".into(),
-        ..Default::default()
-    });
-
-    let mixed = zinc_combo(
-        DirectorConfig::untimed("BL1".parse().unwrap()).vehicles([Vehicle::Uf1]),
-        combo_meta(
-            "kyoto-mini-oval",
-            vec![
-                combo_entry("uf1b", uf1b, None),
-                combo_entry("uf1", uf1, None),
-            ],
-        ),
-    );
-    let extra_restricted = h.update(
-        Input::Packet(
-            Npl {
-                ucid: BOB_UCID,
-                nump: 0,
-                cname: Vehicle::Uf1,
-                h_tres: 25,
-                ..Default::default()
-            }
-            .into(),
-        ),
-        Some(&mixed),
-    );
-    assert_spawns(&extra_restricted);
-    assert_rejects(&h.join_req(BOB_UCID.0, Vehicle::Uf1, Some(&mixed)));
-}
-
-#[test]
-fn loaner_grants_lowest_requirement_vehicles_when_driver_has_none() {
-    let mut h = Harness::with_bob("KY1");
-    let fxo = LadderEntry::unrestricted(Vehicle::Fxo);
-    let rb4 = LadderEntry::unrestricted(Vehicle::Rb4);
-    let xrt = LadderEntry::unrestricted(Vehicle::Xrt);
-    h.zinc.state_mut().ladder = Ladder::from_entries([
-        (0, LadderEntry::unrestricted(Vehicle::Uf1)),
-        (120, fxo.clone()),
-        (120, rb4.clone()),
-        (160, xrt.clone()),
-    ]);
-    let combo = zinc_combo(
-        DirectorConfig::untimed("KY1".parse().unwrap()).vehicles([
-            Vehicle::Fxo,
-            Vehicle::Rb4,
-            Vehicle::Xrt,
-        ]),
-        combo_meta(
-            "tbo-only",
-            vec![
-                combo_entry("fxo", fxo, Some("TBO")),
-                combo_entry("rb4", rb4, Some("TBO")),
-                combo_entry("xrt", xrt, Some("TBO")),
-            ],
-        ),
-    );
-
-    // At 0 pts, Bob has no qualifying vehicles at this venue: tied lowest (FXO, RB4) are loaners.
-    assert_spawns(&h.join_req(BOB_UCID.0, Vehicle::Fxo, Some(&combo)));
-    assert_spawns(&h.join_req(BOB_UCID.0, Vehicle::Rb4, Some(&combo)));
-    assert_rejects(&h.join_req(BOB_UCID.0, Vehicle::Xrt, Some(&combo)));
-
-    // Once Bob unlocks FXO/RB4 (120 pts), joins still succeed normally.
-    h.zinc.state_mut().set_connected(BOB_UCID, 120);
-    assert_spawns(&h.join_req(BOB_UCID.0, Vehicle::Fxo, Some(&combo)));
-}
-
-#[test]
 fn join_request_rejected_while_director_is_setting_up() {
     let mut h = Harness::with_bob("KY1X");
     let combo = zinc_combo(
@@ -1011,7 +782,7 @@ fn join_request_rejected_while_director_is_setting_up() {
             "ky1x",
             vec![combo_entry(
                 "uf1",
-                LadderEntry::unrestricted(Vehicle::Uf1),
+                VehicleEntry::unrestricted(Vehicle::Uf1),
                 None,
             )],
         ),
@@ -1055,9 +826,9 @@ fn startup_players_loaded_hydrates_setups_and_enforces_tyres() {
             "bl1",
             vec![combo_entry(
                 "uf1",
-                LadderEntry {
+                VehicleEntry {
                     tyres: TyreChoices(vec![TyreCompound::RoadNormal]),
-                    ..LadderEntry::unrestricted(Vehicle::Uf1)
+                    ..VehicleEntry::unrestricted(Vehicle::Uf1)
                 },
                 None,
             )],
@@ -1198,13 +969,12 @@ fn director_rotation_and_error_retries() {
     );
     assert!(mid.director_commands().next().is_none());
 
-    // RotateLoaded(Ok) applies the new combo and ladder; manual errors don't retry, automatic errors do.
+    // RotateLoaded(Ok) applies the new combo; manual errors don't retry, automatic errors do.
     let cx = make_cx(&h.world, h.now, None);
-    let updated_ladder = Ladder::from_entries([(0, LadderEntry::unrestricted(Vehicle::Lx4))]);
     let ok = h.zinc.update(
         Input::Msg(Msg::RotateLoaded {
             ucid: None,
-            result: Ok((next, updated_ladder)),
+            result: Ok(Box::new(next)),
         }),
         &cx,
     );
@@ -1214,13 +984,6 @@ fn director_rotation_and_error_retries() {
     assert_eq!(
         h.zinc.state().active_combo.as_ref().unwrap().config.track,
         "SO1".parse().unwrap()
-    );
-    assert!(
-        h.zinc
-            .state()
-            .ladder()
-            .entries_for(Vehicle::Lx4)
-            .any(|(points, _)| points == 0)
     );
 
     let manual_err = h.zinc.update(
