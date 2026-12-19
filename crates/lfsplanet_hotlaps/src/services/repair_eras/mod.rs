@@ -147,7 +147,8 @@ mod tests {
                 description: era.description,
                 installation_id: era.installation_id,
                 version_requirement: era.version_requirement,
-                open: era.open,
+                opens_at: era.opens_at,
+                closes_at: era.closes_at,
             })
             .collect::<Vec<_>>();
         assert_eq!(

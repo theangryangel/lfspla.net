@@ -218,13 +218,14 @@ async fn create_era(database: &sea_orm::DatabaseTransaction) -> anyhow::Result<E
     database
         .execute_raw(Statement::from_string(
             DbBackend::Postgres,
-            "INSERT INTO era (slug, title, version_requirement, installation_id, open)
-             VALUES ('demo', 'Demo', '=0.0A', 'demo', FALSE)
+            "INSERT INTO era (slug, title, version_requirement, installation_id, opens_at, closes_at)
+             VALUES ('demo', 'Demo', '=0.0A', 'demo', NULL, NULL)
              ON CONFLICT (slug) DO UPDATE SET
                 title = EXCLUDED.title,
                 version_requirement = EXCLUDED.version_requirement,
                 installation_id = EXCLUDED.installation_id,
-                open = EXCLUDED.open"
+                opens_at = EXCLUDED.opens_at,
+                closes_at = EXCLUDED.closes_at"
                 .to_owned(),
         ))
         .await?;

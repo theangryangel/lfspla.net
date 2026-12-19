@@ -28,7 +28,10 @@ pub(super) async fn run(args: &Args, scope: &RebadgeScope) -> anyhow::Result<()>
     let selected = if scope.all {
         eras.iter().collect::<Vec<_>>()
     } else if scope.open {
-        eras.iter().filter(|era| era.open).collect::<Vec<_>>()
+        let now = time::OffsetDateTime::now_utc();
+        eras.iter()
+            .filter(|era| era.is_open_at(now))
+            .collect::<Vec<_>>()
     } else {
         let mut seen = HashSet::with_capacity(scope.eras.len());
         let mut selected = Vec::with_capacity(scope.eras.len());

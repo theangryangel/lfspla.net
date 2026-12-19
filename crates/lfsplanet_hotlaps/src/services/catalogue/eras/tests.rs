@@ -56,7 +56,7 @@ async fn rejected_review_preserves_the_catalogue_and_releases_its_lock(
     apply(&database, std::slice::from_ref(&original), |_| Ok(())).await?;
     let mut desired = original.clone();
     desired.title = "Changed physics".to_owned();
-    desired.open = !desired.open;
+    desired.opens_at = None;
     let refused = apply(&database, std::slice::from_ref(&desired), |changes| {
         assert_eq!(changes[0].existing.as_ref(), Some(&original));
         anyhow::bail!("review declined")

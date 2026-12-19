@@ -34,8 +34,18 @@ pub struct EraDefinition {
     pub description: Option<String>,
     #[serde(rename = "installation")]
     pub installation_id: InstallationId,
-    #[serde(default)]
-    pub open: bool,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        with = "time::serde::rfc3339::option"
+    )]
+    pub opens_at: Option<time::OffsetDateTime>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        with = "time::serde::rfc3339::option"
+    )]
+    pub closes_at: Option<time::OffsetDateTime>,
     #[serde(rename = "version")]
     #[validate(custom(function = "crate::models::era::definition::validate_version_requirement"))]
     pub version_requirement: GameVersionReq,
@@ -280,7 +290,8 @@ fn definition_from_rows(
         title: model.title,
         description: model.description,
         installation_id: model.installation_id,
-        open: model.open,
+        opens_at: model.opens_at,
+        closes_at: model.closes_at,
         version_requirement: model.version_requirement,
         rankings,
     })
@@ -352,7 +363,8 @@ pub fn test_definitions() -> Vec<EraDefinition> {
         title: title.to_owned(),
         description: None,
         installation_id: "0.7".parse().unwrap(),
-        open,
+        opens_at: open.then_some(time::OffsetDateTime::UNIX_EPOCH),
+        closes_at: None,
         version_requirement: version_requirement.parse().expect("valid test requirement"),
         rankings: vec![RankingDefinition {
             id: RankingSlug::try_from("test".to_owned()).expect("valid test ranking slug"),
@@ -385,11 +397,22 @@ pub fn combination_keys(era: &EraDefinition) -> HashSet<(String, String)> {
 
 fn validate_era_definition(file: &EraDefinition) -> Result<(), ValidationError> {
     let result = (|| -> anyhow::Result<()> {
+        validate_open_window(file)?;
         validate_rankings(file)?;
         Ok(())
     })();
 
     result.map_err(|error| validation_error("invalid_era_definition", error.to_string()))
+}
+
+fn validate_open_window(file: &EraDefinition) -> anyhow::Result<()> {
+    match (file.opens_at, file.closes_at) {
+        (None, Some(_)) => anyhow::bail!("closes_at requires opens_at"),
+        (Some(opens_at), Some(closes_at)) if opens_at >= closes_at => {
+            anyhow::bail!("opens_at must be earlier than closes_at");
+        }
+        _ => Ok(()),
+    }
 }
 
 fn validate_rankings(file: &EraDefinition) -> anyhow::Result<()> {
@@ -525,5 +548,42 @@ pub fn normalise_file(file: &mut EraDefinition) {
                 completion.id = completion.id.trim().to_owned();
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn open_window_validation() {
+        let t0 = time::OffsetDateTime::from_unix_timestamp(1_000).unwrap();
+        let t1 = time::OffsetDateTime::from_unix_timestamp(2_000).unwrap();
+
+        let mut era = test_definitions().remove(0);
+
+        era.opens_at = None;
+        era.closes_at = None;
+        assert!(era.validate().is_ok());
+
+        era.opens_at = Some(t0);
+        era.closes_at = None;
+        assert!(era.validate().is_ok());
+
+        era.opens_at = Some(t0);
+        era.closes_at = Some(t1);
+        assert!(era.validate().is_ok());
+
+        era.opens_at = None;
+        era.closes_at = Some(t1);
+        assert!(era.validate().is_err());
+
+        era.opens_at = Some(t1);
+        era.closes_at = Some(t1);
+        assert!(era.validate().is_err());
+
+        era.opens_at = Some(t1);
+        era.closes_at = Some(t0);
+        assert!(era.validate().is_err());
     }
 }

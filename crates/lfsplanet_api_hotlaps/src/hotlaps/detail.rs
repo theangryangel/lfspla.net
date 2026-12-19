@@ -162,7 +162,8 @@ mod tests {
             description: None,
             installation_id: "0.7".parse().unwrap(),
             version_requirement: ">=0.5Y,<0.8".parse().unwrap(),
-            open: false,
+            opens_at: None,
+            closes_at: None,
         };
         let attachments = std::collections::HashMap::from([
             (

@@ -21,16 +21,6 @@ pub(crate) enum EraCommand {
         #[arg(long)]
         yes: bool,
     },
-    /// Open an era for hotlap uploads.
-    Open {
-        /// Stable era identifier.
-        id: EraSlug,
-    },
-    /// Close an era to new hotlap uploads.
-    Close {
-        /// Stable era identifier.
-        id: EraSlug,
-    },
 }
 
 use lfsplanet_hotlaps::{models::era::definition, services::catalogue::eras};
@@ -50,8 +40,6 @@ pub(crate) async fn run(args: &Args, action: &EraCommand) -> anyhow::Result<()> 
         EraCommand::List => list(&database).await,
         EraCommand::Export { id } => export(&database, id).await,
         EraCommand::Delete { id, yes } => delete(&database, id, *yes).await,
-        EraCommand::Open { id } => set_open(&database, id, true).await,
-        EraCommand::Close { id } => set_open(&database, id, false).await,
     }
 }
 
@@ -64,11 +52,16 @@ async fn list(database: &DatabaseConnection) -> anyhow::Result<()> {
         println!("No eras configured.");
         return Ok(());
     }
+    let now = time::OffsetDateTime::now_utc();
     for era in eras {
         println!(
             "{}\t{}\t{}\t{}\t{}",
             era.slug,
-            if era.open { "open" } else { "closed" },
+            if era.is_open_at(now) {
+                "open"
+            } else {
+                "closed"
+            },
             era.version_requirement,
             era.installation_id,
             era.title
@@ -95,17 +88,5 @@ async fn delete(database: &DatabaseConnection, id: &EraSlug, yes: bool) -> anyho
     }
     eras::delete(database, id).await?;
     println!("Era {id} deleted.");
-    Ok(())
-}
-
-async fn set_open(database: &DatabaseConnection, id: &EraSlug, open: bool) -> anyhow::Result<()> {
-    if !eras::set_open(database, id, open).await? {
-        println!(
-            "Era {id} is already {}.",
-            if open { "open" } else { "closed" }
-        );
-        return Ok(());
-    }
-    println!("Era {id} {}.", if open { "opened" } else { "closed" });
     Ok(())
 }

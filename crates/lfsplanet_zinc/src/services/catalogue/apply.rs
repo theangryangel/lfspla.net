@@ -50,7 +50,7 @@ pub async fn apply(
         }
     }
 
-    let vehicles_by_class = check_zinc_references(transaction, combos).await?;
+    let vehicles_by_class = check_zinc_references(transaction, combos, &stale_vehicles).await?;
 
     for source_combo in combos {
         let id = source_combo.definition.resolved_id(&source_combo.source)?;
@@ -150,6 +150,7 @@ async fn check_core_references(
 async fn check_zinc_references(
     transaction: &DatabaseTransaction,
     combos: &[SourceCombo],
+    stale_vehicles: &[String],
 ) -> anyhow::Result<BTreeMap<String, Vec<String>>> {
     if combos.is_empty() {
         return Ok(BTreeMap::new());
@@ -167,11 +168,17 @@ async fn check_zinc_references(
         .await?;
     let missing_tracks = missing_from(&referenced_tracks, found_tracks);
 
-    let all_zinc_vehicles = zinc_vehicle::Entity::find().all(transaction).await?;
+    let stale_set: HashSet<&str> = stale_vehicles.iter().map(String::as_str).collect();
+    let active_zinc_vehicles: Vec<_> = zinc_vehicle::Entity::find()
+        .all(transaction)
+        .await?
+        .into_iter()
+        .filter(|v| !stale_set.contains(v.id.as_str()))
+        .collect();
     let known_vehicle_ids: BTreeSet<String> =
-        all_zinc_vehicles.iter().map(|v| v.id.clone()).collect();
+        active_zinc_vehicles.iter().map(|v| v.id.clone()).collect();
     let mut vehicles_by_class: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    for v in &all_zinc_vehicles {
+    for v in &active_zinc_vehicles {
         if let Some(class) = &v.class {
             vehicles_by_class
                 .entry(class.trim().to_lowercase())

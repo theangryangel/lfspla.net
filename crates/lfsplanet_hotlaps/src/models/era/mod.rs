@@ -41,7 +41,10 @@ pub struct Model {
     pub installation_id: InstallationId,
     /// LFS replay versions this physics era covers.
     pub version_requirement: GameVersionReq,
-    pub open: bool,
+    /// UTC instant when this era opens for hotlap uploads (`None` means closed).
+    pub opens_at: Option<TimeDateTimeWithTimeZone>,
+    /// Optional UTC instant when this era closes for hotlap uploads (exclusive).
+    pub closes_at: Option<TimeDateTimeWithTimeZone>,
     #[sea_orm(has_many)]
     pub rankings: HasMany<crate::models::ranking::Entity>,
     #[sea_orm(has_many)]
@@ -62,6 +65,17 @@ impl Model {
             .filter(Column::Slug.eq(slug.clone()))
             .one(database)
             .await
+    }
+
+    /// Whether this era is open for hotlap uploads at the given instant.
+    pub fn is_open_at(&self, now: time::OffsetDateTime) -> bool {
+        self.opens_at.is_some_and(|opens| now >= opens)
+            && self.closes_at.is_none_or(|closes| now < closes)
+    }
+
+    /// Whether this era is currently open for hotlap uploads.
+    pub fn is_open(&self) -> bool {
+        self.is_open_at(time::OffsetDateTime::now_utc())
     }
 
     /// Whether this era covers a replay version.
@@ -164,3 +178,48 @@ impl Model {
     }
 }
 impl ActiveModelBehavior for ActiveModel {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn era_with_window(
+        opens_at: Option<time::OffsetDateTime>,
+        closes_at: Option<time::OffsetDateTime>,
+    ) -> Model {
+        Model {
+            id: 1,
+            slug: "2026-08-26".parse().unwrap(),
+            title: "Test".to_owned(),
+            description: None,
+            installation_id: "0.8".parse().unwrap(),
+            version_requirement: ">=0.8C,<0.9".parse().unwrap(),
+            opens_at,
+            closes_at,
+        }
+    }
+
+    #[test]
+    fn open_window_semantics() {
+        let t0 = time::OffsetDateTime::from_unix_timestamp(1_000).unwrap();
+        let t1 = time::OffsetDateTime::from_unix_timestamp(2_000).unwrap();
+        let t2 = time::OffsetDateTime::from_unix_timestamp(3_000).unwrap();
+
+        // Both None -> closed.
+        let closed = era_with_window(None, None);
+        assert!(!closed.is_open_at(t0));
+
+        // Open indefinitely from t1.
+        let open_ended = era_with_window(Some(t1), None);
+        assert!(!open_ended.is_open_at(t0));
+        assert!(open_ended.is_open_at(t1));
+        assert!(open_ended.is_open_at(t2));
+
+        // Half-open [t0, t2).
+        let bounded = era_with_window(Some(t0), Some(t2));
+        assert!(!bounded.is_open_at(t0 - time::Duration::SECOND));
+        assert!(bounded.is_open_at(t0));
+        assert!(bounded.is_open_at(t1));
+        assert!(!bounded.is_open_at(t2));
+    }
+}

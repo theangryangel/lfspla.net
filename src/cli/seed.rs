@@ -150,8 +150,17 @@ fn describe_change(existing: Option<&EraDefinition>, desired: &EraDefinition) {
             existing.installation_id, desired.installation_id
         );
     }
-    if existing.open != desired.open {
-        println!("  open: {} -> {}", existing.open, desired.open);
+    if existing.opens_at != desired.opens_at {
+        println!(
+            "  opens_at: {:?} -> {:?}",
+            existing.opens_at, desired.opens_at
+        );
+    }
+    if existing.closes_at != desired.closes_at {
+        println!(
+            "  closes_at: {:?} -> {:?}",
+            existing.closes_at, desired.closes_at
+        );
     }
     let before = combination_keys(existing);
     let after = combination_keys(desired);

@@ -163,7 +163,7 @@ FROM selected JOIN player ON player.id = selected.player_id"
                     JOIN chart eligible ON eligible.id = membership.chart_id
                     JOIN era ON era.id = eligible.era_id
                     JOIN vehicle ON vehicle.id = eligible.vehicle_id
-                    WHERE membership.chart_id = candidates.chart_id AND era.open AND vehicle.available)
+                    WHERE membership.chart_id = candidates.chart_id AND era.is_open AND vehicle.available)
                 {exclusion}
                 ORDER BY md5(candidates.chart_id::TEXT || CURRENT_DATE::TEXT), candidates.chart_id LIMIT 1
             )");
@@ -347,7 +347,7 @@ mod tests {
         sqlx::raw_sql(crate::test_support::FIXTURE_SQL)
             .execute(pool)
             .await?;
-        sqlx::query("UPDATE era SET open = TRUE")
+        sqlx::query("UPDATE era SET opens_at = NOW(), closes_at = NULL")
             .execute(pool)
             .await?;
         let database = sea_orm::SqlxPostgresConnector::from_sqlx_postgres_pool(pool.clone());
@@ -472,7 +472,7 @@ SELECT ranking.era_id, ranking.id, 1, chart.id FROM ranking JOIN chart ON chart.
                 .unwrap()
                 .chart_id
         );
-        sqlx::query("UPDATE era SET open = FALSE")
+        sqlx::query("UPDATE era SET opens_at = NULL, closes_at = NULL")
             .execute(&pool)
             .await?;
         let closed = SiteStats::load(&database).await?;
