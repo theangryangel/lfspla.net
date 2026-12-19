@@ -24,14 +24,13 @@ fn format_actual_tyres(tyres: &[TyreCompound; 4]) -> String {
 
 impl Zinc {
     pub(super) fn tyre_violation(
-        &self,
         car: Vehicle,
         handicap: Handicap,
         tyres: &[TyreCompound; 4],
         meta: &ZincComboMeta,
     ) -> Option<String> {
         let entry = meta.resolve_entry(car, Some(handicap))?;
-        let allowed = self.ladder.effective_tyres(&entry.entry);
+        let allowed = &entry.entry.tyres;
         if allowed.allows(tyres) {
             return None;
         }
@@ -54,7 +53,7 @@ impl Zinc {
         let Some(conn) = cx.world().connection(ucid) else {
             return Effects::none();
         };
-        let Some(why) = self.tyre_violation(
+        let Some(why) = Self::tyre_violation(
             npl.cname,
             Handicap::new(npl.h_mass, npl.h_tres),
             &npl.tyres,

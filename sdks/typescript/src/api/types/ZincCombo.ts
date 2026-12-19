@@ -12,15 +12,13 @@ export interface ZincCombo {
   length: LfsplanetApi.ZincRaceLength | null;
   /** Optional minimum connected player count required for automatic rotation. */
   min_players: number | null;
-  /** Optional minimum safety rating (`0.00`-`4.99`) configured for this combo. */
-  min_safety_rating: number | null;
   must_pit: boolean;
   races: number;
   /** Effective safety rating policy for this combo (`standard`, `relaxed`, or `suspended`). */
   safety_mode: LfsplanetApi.SafetyMode;
   start_order: string;
-  /** Allowed vehicles on this combo, ordered by points required, class, then name. */
-  vehicles: LfsplanetApi.ZincLadderVehicle[];
+  /** Allowed vehicles on this combo, ordered by class then name. */
+  vehicles: LfsplanetApi.ZincCatalogueVehicle[];
   /** Relative rotation weight (`0` = manual `!rotate` only, `1` = normal). */
   weight: number;
   wind: number;

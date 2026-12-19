@@ -1,7 +1,5 @@
 <script lang="ts">
 	import BackLink from '#lib/components/app/BackLink.svelte';
-	import CheckIcon from '@lucide/svelte/icons/check';
-	import LockIcon from '@lucide/svelte/icons/lock';
 	import ZincHeader from '#lib/components/app/zinc/ZincHeader.svelte';
 	import ZincSeriesBar from '#lib/components/app/zinc/ZincSeriesBar.svelte';
 	import DateTime from '#lib/components/app/DateTime.svelte';
@@ -19,9 +17,6 @@
 		handicapLabels,
 		raceLength,
 		rotationWeightLabel,
-		safetyRating,
-		zincLoanerVehicleIds,
-		zincVehicleAvailable,
 		safetyModeLabel,
 		startOrderLabel,
 		windLabel,
@@ -32,16 +27,6 @@
 
 	let selectedClass = $state<string | null>(null);
 
-	const myDriver = $derived(data.zincMyDriver);
-	const loanerIds = $derived(
-		myDriver != null
-			? zincLoanerVehicleIds(
-					data.combo.vehicles,
-					myDriver,
-					data.combo.min_safety_rating,
-				)
-			: new Set<string>(),
-	);
 	const wind = $derived(windLabel(data.combo.wind));
 	const safetyLabel = $derived(safetyModeLabel(data.combo.safety_mode));
 
@@ -150,11 +135,6 @@
 							{wind}
 						</Badge>
 					{/if}
-					{#if data.combo.min_safety_rating != null}
-						<Badge variant="outline">
-							Minimum SR {safetyRating(data.combo.min_safety_rating)}
-						</Badge>
-					{/if}
 					{#if data.combo.min_players != null}
 						<Badge variant="outline">
 							Min {data.combo.min_players}
@@ -182,12 +162,6 @@
 				</div>
 			</div>
 		</div>
-		{#if myDriver && data.combo.min_safety_rating != null && myDriver.safetyRating < data.combo.min_safety_rating}
-			<p class="pb-2 text-sm text-muted-foreground">
-				You need SR {safetyRating(data.combo.min_safety_rating)} to join this venue.
-				Your current SR is {safetyRating(myDriver.safetyRating)}.
-			</p>
-		{/if}
 	</PageIdentity>
 
 	<div class="mx-auto w-full max-w-screen-2xl space-y-6 p-4 md:p-6">
@@ -235,7 +209,6 @@
 								{#if hasClasses}
 									<Table.Head class="hidden sm:table-cell">Class</Table.Head>
 								{/if}
-								<Table.Head class="hidden lg:table-cell">Unlock</Table.Head>
 								<Table.Head class="text-right">Fastest lap</Table.Head>
 								<Table.Head class="w-1/3">Driver</Table.Head>
 								<Table.Head class="hidden md:table-cell">Set</Table.Head>
@@ -244,43 +217,15 @@
 						<Table.Body>
 							{#each visibleVehicles as item (item.id)}
 								{@const handicaps = handicapLabels(item)}
-								{@const unlocked =
-									myDriver != null &&
-									zincVehicleAvailable(
-										item,
-										myDriver,
-										data.combo.min_safety_rating,
-									)}
-								{@const loaner = !unlocked && loanerIds.has(item.id)}
-								{@const locked = myDriver != null && !unlocked && !loaner}
 								{@const lap = fastestByVehicle.get(item.id)}
 								{@const isFastest =
 									lap != null && lap.best_lap_ms === fastestVisibleMs}
-								<Table.Row class={locked ? 'opacity-70' : undefined}>
+								<Table.Row>
 									<Table.Cell class="py-3 whitespace-normal">
 										<div class="flex flex-wrap items-center gap-1.5">
-											{#if locked}
-												<LockIcon
-													class="size-3.5 shrink-0 text-muted-foreground"
-													aria-hidden="true"
-												/>
-											{/if}
 											<span class="font-semibold text-foreground">
 												{item.name}
 											</span>
-											{#if loaner}
-												<Badge
-													variant="outline"
-													class="border-emerald-500/40 bg-emerald-500/10 text-[10px] text-emerald-800 dark:border-emerald-400/40 dark:bg-emerald-400/10 dark:text-emerald-200"
-												>
-													Loaner
-												</Badge>
-											{/if}
-											{#if item.min_safety_rating != null}
-												<span class="text-xs text-muted-foreground">
-													Minimum SR {safetyRating(item.min_safety_rating)}
-												</span>
-											{/if}
 											{#if item.name !== item.vehicle.name}
 												<span class="font-mono text-xs text-muted-foreground">
 													{item.vehicle.code}
@@ -310,26 +255,6 @@
 											{/if}
 										</Table.Cell>
 									{/if}
-
-									<Table.Cell
-										class="hidden whitespace-nowrap text-xs lg:table-cell"
-									>
-										<span
-											class="inline-flex items-center gap-1 font-mono text-foreground"
-										>
-											{#if unlocked}
-												<CheckIcon class="size-3" aria-hidden="true" />
-											{/if}
-											{item.points_required === 0
-												? 'Starter'
-												: `${item.points_required} pts`}
-											{#if loaner}
-												<span class="text-emerald-700 dark:text-emerald-400">
-													(loaner)
-												</span>
-											{/if}
-										</span>
-									</Table.Cell>
 
 									<Table.Cell
 										class={[

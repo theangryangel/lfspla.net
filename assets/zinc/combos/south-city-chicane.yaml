@@ -2,4 +2,4 @@ kind: ZincCombo
 track: so5
 length: { laps: 3 }
 races: 2
-classes: [TBO, Super Touring]
+classes: [TBO]

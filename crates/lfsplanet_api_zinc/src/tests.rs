@@ -192,9 +192,9 @@ async fn combo_detail_vehicles_and_fastest_laps_track_variants(
     .execute(pg)
     .await?;
     sqlx::query(
-        "INSERT INTO zinc_vehicle (id, vehicle_id, name, class, points_required, h_mass, h_tres)
-         VALUES ('fxo3', 'FXO', 'FXO3', 'TB3', 2, 0, 31),
-                ('fxo',  'FXO', NULL,   'TBO', 4, 0, 0)",
+        "INSERT INTO zinc_vehicle (id, vehicle_id, name, class, h_mass, h_tres)
+         VALUES ('fxo3', 'FXO', 'FXO3', 'TB3', 0, 31),
+                ('fxo',  'FXO', NULL,   'TBO', 0, 0)",
     )
     .execute(pg)
     .await?;
@@ -247,11 +247,19 @@ async fn combo_detail_vehicles_and_fastest_laps_track_variants(
     assert_eq!(classes[0]["description"], "Turbo 3");
     assert_eq!(classes[1]["name"], "TBO");
 
-    // /api/v1/zinc/combos includes the overall quickest lap for the combo.
-    let combos = ok(&state, "/api/v1/zinc/combos").await;
+    // /api/v1/zinc/combos returns paginated combos with filters and fastest lap.
+    let combos = ok(
+        &state,
+        "/api/v1/zinc/combos?q=Blackwood&location=BL&class=TB3&vehicle=fxo3",
+    )
+    .await;
+    assert_eq!(combos["pagination"]["total_items"], 1);
     assert_eq!(combos["items"][0]["id"], "bl1-fxo");
     assert_eq!(combos["items"][0]["fastest_lap"]["zinc_vehicle_id"], "fxo");
     assert_eq!(combos["items"][0]["fastest_lap"]["best_lap_ms"], 82_000);
+    let empty = ok(&state, "/api/v1/zinc/combos?location=KY").await;
+    assert_eq!(empty["pagination"]["total_items"], 0);
+    assert_eq!(empty["items"], json!([]));
 
     // /api/v1/zinc/combos/{id} returns per-vehicle fastest laps.
     let detail = ok(&state, "/api/v1/zinc/combos/bl1-fxo").await;

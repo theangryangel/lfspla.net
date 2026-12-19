@@ -1,18 +1,22 @@
 <script lang="ts">
+	import { navigating } from '$app/state';
 	import ZincHeader from '#lib/components/app/zinc/ZincHeader.svelte';
 	import ZincSeriesBar from '#lib/components/app/zinc/ZincSeriesBar.svelte';
 	import Empty from '#lib/components/app/Empty.svelte';
+	import FilterBar from '#lib/components/app/FilterBar.svelte';
+	import PaginationControls from '#lib/components/app/PaginationControls.svelte';
 	import TableFrame from '#lib/components/app/TableFrame.svelte';
 	import Thumbnail from '#lib/components/app/Thumbnail.svelte';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import * as Table from '#lib/components/ui/table/index.js';
-	import type { ZincLadderVehicle } from '#lib/api.js';
+	import type { ZincCatalogueVehicle } from '#lib/api.js';
+	import type { FilterDefinition } from '#lib/filter-bar.js';
 	import { lapTime } from '#lib/format.js';
+	import { setQuery } from '#lib/query.js';
 	import {
 		driverHref,
 		raceLength,
 		rotationWeightLabel,
-		safetyRating,
 		safetyModeLabel,
 		startOrderLabel,
 		windLabel,
@@ -21,7 +25,10 @@
 
 	let { data }: PageProps = $props();
 
-	function distinctClasses(vehicles: ZincLadderVehicle[]): string[] {
+	const loading = $derived(navigating.to?.url.pathname === '/zinc/combos');
+	const hasFilters = $derived(Object.values(data.filters).some(Boolean));
+
+	function distinctClasses(vehicles: ZincCatalogueVehicle[]): string[] {
 		const seen = new Set<string>();
 		for (const item of vehicles) {
 			if (item.class) seen.add(item.class);
@@ -29,8 +36,59 @@
 		return [...seen];
 	}
 
+	const locationOptions = $derived(
+		[...data.locations]
+			.sort((a, b) => a.name.localeCompare(b.name))
+			.map((loc) => ({ value: loc.code, label: loc.name })),
+	);
+
+	const classOptions = $derived(
+		data.classes.map((cls) => ({ value: cls.name, label: cls.name })),
+	);
+
+	const vehicleOptions = $derived.by(() => {
+		const byId = new Map<string, string>();
+		for (const cls of data.classes) {
+			for (const v of cls.vehicles) {
+				if (!byId.has(v.id)) {
+					const label =
+						v.name !== v.vehicle.code
+							? `${v.name} (${v.vehicle.code})`
+							: v.vehicle.code;
+					byId.set(v.id, label);
+				}
+			}
+		}
+		return [...byId.entries()]
+			.sort(([, a], [, b]) => a.localeCompare(b))
+			.map(([value, label]) => ({ value, label }));
+	});
+
+	const definitions = $derived<FilterDefinition[]>([
+		{
+			key: 'q',
+			label: 'Name',
+			placeholder: 'Circuit, track code, or layout',
+		},
+		{
+			key: 'location',
+			label: 'Location',
+			options: locationOptions,
+		},
+		{
+			key: 'class',
+			label: 'Class',
+			options: classOptions,
+		},
+		{
+			key: 'vehicle',
+			label: 'Vehicle',
+			options: vehicleOptions,
+		},
+	]);
+
 	const hasAnyFastestLap = $derived(
-		data.combos.some((combo) => combo.fastest_lap != null),
+		data.combos.items.some((combo) => combo.fastest_lap != null),
 	);
 </script>
 
@@ -49,26 +107,51 @@
 			</p>
 		</div>
 
-		{#if !data.combos.length}
-			<Empty title="No venues configured">
-				<p>No active ZINC venues have been seeded yet.</p>
-			</Empty>
-		{:else}
-			<TableFrame appearance="data">
-				<Table.Root aria-label="Venues">
-					<Table.Header>
-						<Table.Row>
-							<Table.Head class="w-2/5">Circuit</Table.Head>
-							<Table.Head class="hidden sm:table-cell">Vehicles</Table.Head>
-							<Table.Head class="hidden lg:table-cell">Format</Table.Head>
-							<Table.Head class="hidden text-right md:table-cell">
-								Weight
-							</Table.Head>
-							<Table.Head class="text-right">Fastest lap</Table.Head>
-						</Table.Row>
-					</Table.Header>
-					<Table.Body>
-						{#each data.combos as combo (combo.id)}
+		<FilterBar
+			filters={data.filters}
+			{loading}
+			{definitions}
+			label="Venue filters"
+			onApply={(values) => setQuery({ ...values, page: '' })}
+		/>
+
+		<section aria-label="Venues" aria-busy={loading} class="space-y-3">
+			{#if !data.combos.items.length}
+				{#if data.combos.pagination.total_items > 0}
+					<Empty title="No venues on this page">
+						<p>Choose an earlier page.</p>
+					</Empty>
+				{:else if hasFilters}
+					<Empty title="No matching venues">
+						<p>Try a different location, name, class, or vehicle.</p>
+						<a
+							href="/zinc/combos"
+							class="text-primary underline underline-offset-4"
+						>
+							Clear filters
+						</a>
+					</Empty>
+				{:else}
+					<Empty title="No venues configured">
+						<p>No active ZINC venues have been seeded yet.</p>
+					</Empty>
+				{/if}
+			{:else}
+				<TableFrame appearance="data">
+					<Table.Root aria-label="Venues">
+						<Table.Header>
+							<Table.Row>
+								<Table.Head class="w-2/5">Circuit</Table.Head>
+								<Table.Head class="hidden sm:table-cell">Vehicles</Table.Head>
+								<Table.Head class="hidden lg:table-cell">Format</Table.Head>
+								<Table.Head class="hidden text-right md:table-cell">
+									Weight
+								</Table.Head>
+								<Table.Head class="text-right">Fastest lap</Table.Head>
+							</Table.Row>
+						</Table.Header>
+						<Table.Body>
+							{#each data.combos.items as combo (combo.id)}
 							{@const classes = distinctClasses(combo.vehicles)}
 							{@const wind = windLabel(combo.wind)}
 							{@const safetyLabel = safetyModeLabel(combo.safety_mode)}
@@ -108,11 +191,6 @@
 													<span> by {combo.circuit.author}</span>
 												{/if}
 											</p>
-											{#if combo.min_safety_rating != null}
-												<p class="text-muted-foreground">
-													Minimum SR {safetyRating(combo.min_safety_rating)}
-												</p>
-											{/if}
 										</div>
 									</a>
 								</Table.Cell>
@@ -227,8 +305,11 @@
 							</Table.Row>
 						{/each}
 					</Table.Body>
-				</Table.Root>
-			</TableFrame>
+					</Table.Root>
+				</TableFrame>
+			{/if}
+
+			<PaginationControls pagination={data.combos.pagination} label="venues" />
 
 			{#if hasAnyFastestLap}
 				<p class="text-sm text-muted-foreground">
@@ -236,6 +317,6 @@
 					hotlaps.
 				</p>
 			{/if}
-		{/if}
+		</section>
 	</div>
 </main>

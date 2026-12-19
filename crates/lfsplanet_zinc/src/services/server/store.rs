@@ -15,10 +15,10 @@ use super::{
     replays::{ReplayFetcher, SavedReplay},
     ui::{
         dialog::paginate,
-        rank::{Standing, next_unlock},
+        rank::Standing,
         top::{TopEntry, TopPage},
     },
-    zinc::licence::{Driver, Ladder},
+    zinc::licence::Driver,
 };
 use crate::{
     models::{PlayerZincStats, stats},
@@ -223,7 +223,7 @@ impl Store {
     }
 
     /// Load one driver's rank card from PostgreSQL.
-    pub(crate) async fn load_rank(&self, uname: &str, ladder: &Ladder) -> anyhow::Result<Standing> {
+    pub(crate) async fn load_rank(&self, uname: &str) -> anyhow::Result<Standing> {
         let database = self.db()?;
         let of = usize::try_from(stats::ranked_count(database).await?).unwrap_or(usize::MAX);
         let (position, driver) = match Player::find_by_username(database, uname).await? {
@@ -254,8 +254,6 @@ impl Store {
             yellows: driver.yellows,
             collisions: driver.collisions,
             safety_rating: driver.safety_rating,
-            next_unlock: next_unlock(ladder, &driver),
-            classes: driver.unlocked_classes(ladder),
         })
     }
 

@@ -105,7 +105,7 @@
 							{/if}
 						{:else}
 							<p class="text-sm leading-relaxed text-muted-foreground">
-								Pick-up racing with points, licences and a lasting driver
+								Pick-up racing with points, Safety Rating, and a lasting driver
 								record.
 							</p>
 						{/if}

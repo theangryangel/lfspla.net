@@ -12,12 +12,12 @@
 		{
 			cmd: '!cars',
 			description:
-				"Opens this venue's vehicle guide with setup, tyre, and licence requirements.",
+				"Opens this venue's vehicle guide with setup and tyre requirements.",
 		},
 		{
 			cmd: '!rank',
 			description:
-				'Opens your personal ZINC rank card with points, SR, and next unlock.',
+				'Opens your personal ZINC rank card with points and Safety Rating.',
 		},
 		{
 			cmd: '!top',
@@ -78,8 +78,7 @@
 				<strong class="font-semibold text-foreground">ZINC Is Not CTRA</strong>,
 				but it's inspired by and brought to you with the experience from some of
 				the CTRA team. It's a persistent multiplayer racing experience for Live
-				for Speed built around points, licence progression, and clean public
-				racing.
+				for Speed built around points, Safety Rating, and clean public racing.
 			</p>
 			<p class="text-sm leading-relaxed text-muted-foreground">
 				Every race you finish carries forward. Join the server whenever you
@@ -90,14 +89,15 @@
 				>
 					venues
 				</a>
-				, earn points and Safety Rating to progress through{' '}
+				{' '}and{' '}
 				<a
 					href="/zinc/vehicles"
 					class="font-medium text-amber-700 underline-offset-4 hover:underline dark:text-brand-yellow"
 				>
-					licence grades
+					vehicle classes
 				</a>
-				, and build a lasting personal, nation, and team career record.
+				, earn points and Safety Rating, and build a lasting personal, nation,
+				and team career record.
 			</p>
 		</section>
 
@@ -114,7 +114,7 @@
 						id="about-points-heading"
 						class="racing-section-title text-foreground"
 					>
-						Points &amp; licence progression
+						Points &amp; standings
 					</h3>
 				</div>
 				<ul class="space-y-2 text-sm leading-relaxed text-foreground/85">
@@ -127,25 +127,14 @@
 						<strong class="text-foreground">
 							Podium bonuses (+3 / +2 / +1):
 						</strong>
-						Finishing 1st, 2nd, or 3rd in a class (or overall in a single-class race)
-						with at least 2 human starters awards bonus points on top of participation.
+						Finishing 1st, 2nd, or 3rd in your class (or overall in a single-class
+						race) with at least 2 human starters awards bonus points on top of participation.
 					</li>
 					<li>
-						<strong class="text-foreground">Permanent unlocks:</strong> Points permanently
-						unlock faster machinery across ZINC's vehicle classes (from Beginner cars
-						through touring and road classes up to GT2, GTR, and Prototypes). Some
-						variants require added ballast, intake restrictions, or specific tyre
-						compounds to keep grids close. Vehicles and venues with a minimum Safety
-						Rating also require your current SR to meet that minimum each time you
-						join. If it drops below the requirement, your points remain earned and
-						access returns when your SR recovers.
-					</li>
-					<li>
-						<strong class="text-foreground">Loaner cars:</strong> If you haven't unlocked
-						any of the vehicles at the current venue yet, ZINC automatically grants
-						loaner access to the venue's lowest-requirement car(s) (provided you meet
-						any Safety Rating requirement and set the required garage restrictions
-						and tyres).
+						<strong class="text-foreground">Open grids:</strong> Anyone can jump
+						into any vehicle allowed at the current venue - no point or Safety Rating
+						gates. Some variants require added ballast, intake restrictions, or specific
+						tyre compounds to keep racing close.
 					</li>
 					<li>
 						<strong class="text-foreground">Standings:</strong> Personal, Nation,

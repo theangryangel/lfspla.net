@@ -1,0 +1,5 @@
+kind: ZincCombo
+track: so6
+length: { laps: 4 }
+races: 2
+classes: [Ronys]

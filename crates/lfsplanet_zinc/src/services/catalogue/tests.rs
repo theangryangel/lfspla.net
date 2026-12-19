@@ -2,12 +2,10 @@ use std::path::Path;
 
 use insim::core::vehicle::Vehicle;
 use insim_extra::commands::time::{Month, TimeOfDay};
-use insim_extra::director::Handicap;
 use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, SqlxPostgresConnector, TransactionTrait};
 
 use super::*;
 use crate::models::{combo, combo_vehicle, track as zinc_track, vehicle as zinc_vehicle};
-use crate::services::server::zinc::licence::{Driver, Ladder};
 
 const SAMPLE_VEHICLES: &str = r"
 classes:
@@ -15,25 +13,19 @@ classes:
     description: Entry machinery
     vehicles:
       - vehicle: UF1
-        points_required: 0
       - vehicle: XFG
-        points_required: 0
   - name: TB2
     vehicles:
       - id: lx3
         vehicle: LX4
         name: LX3
-        points_required: 2
-        min_safety_rating: 3.0
         tyres: [RoadNormal, RoadSuper]
   - name: TBO
     vehicles:
       - vehicle: XRT
-        points_required: 4
   - name: Super Touring
     vehicles:
       - vehicle: LX4
-        points_required: 5
 ";
 
 const SAMPLE_TRACK: &str = r#"
@@ -48,7 +40,6 @@ track: so1
 length: { laps: 5 }
 start: reverse
 must_pit: true
-min_safety_rating: 2.75
 min_players: 4
 classes: [Starter, TBO]
 vehicles: [lx3]
@@ -87,10 +78,9 @@ fn validates_vehicles_tracks_and_combos_with_derived_ids() {
 fn rejects_invalid_definitions() {
     for yaml in [
         "classes: []\n",
-        "classes:\n  - name: TBO\n    vehicles:\n      - vehicle: XRT\n        points_required: 2\n",
-        "classes:\n  - name: Starter\n    vehicles:\n      - vehicle: UF1\n        points_required: 0\n      - vehicle: UF1\n        points_required: 1\n",
+        "classes:\n  - name: Starter\n    vehicles:\n      - vehicle: UF1\n      - vehicle: UF1\n",
         "classes:\n  - name: Starter\n    vehicles: []\n",
-        "classes:\n  - name: Starter\n    vehicles:\n      - vehicle: UF1\n        points_required: 0\n  - name: starter\n    vehicles:\n      - vehicle: XFG\n        points_required: 0\n",
+        "classes:\n  - name: Starter\n    vehicles:\n      - vehicle: UF1\n  - name: starter\n    vehicles:\n      - vehicle: XFG\n",
     ] {
         let def: ZincVehiclesDefinition = serde_saphyr::from_str(yaml).unwrap();
         assert!(
@@ -186,21 +176,9 @@ async fn seeds_idempotently_and_converts_to_director_combo(
         .await?
         .expect("lx3 stored");
     assert_eq!(stored_lx3.class.as_deref(), Some("TB2"));
-    assert_eq!(stored_lx3.min_safety_rating, Some(300));
     assert_eq!(stored_lx3.tyres.names(), ["RoadNormal", "RoadSuper"]);
-    assert_eq!(stored_combo.min_safety_rating, Some(275));
     assert_eq!(stored_combo.min_players, Some(4));
 
-    // The seeded vehicle requirement must reach the licence checks.
-    let ladder = Ladder::load(&database).await?;
-    let mut driver = Driver {
-        points: 2,
-        safety_rating: 299,
-        ..Driver::default()
-    };
-    assert!(!driver.can_drive(&ladder, Vehicle::Lx4, Handicap::default()));
-    driver.safety_rating = 300;
-    assert!(driver.can_drive(&ladder, Vehicle::Lx4, Handicap::default()));
     let director_config = stored_combo.to_director_config(
         &stored_track,
         [Vehicle::Uf1, Vehicle::Xfg, Vehicle::Xrt, Vehicle::Lx4],

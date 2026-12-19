@@ -36,7 +36,9 @@ export function driverHref(username: string): string {
 }
 
 /** A positive page number from the query string, or 1. */
-export function pageParam(url: URL): number {
+export function pageParam(url: {
+  searchParams: Pick<URLSearchParams, "get">;
+}): number {
   const page = Number(url.searchParams.get("page") ?? "1");
   return Number.isSafeInteger(page) && page > 0 ? page : 1;
 }
@@ -99,72 +101,6 @@ export function safetyRatingClass(value: number): string {
   if (displayed >= 2.25) return "text-emerald-700 dark:text-emerald-400";
   if (displayed >= 1.75) return "text-amber-700 dark:text-brand-yellow";
   return "text-red-700 dark:text-red-400";
-}
-
-/** Current driving eligibility; points stay earned while SR can rise or fall. */
-export function zincVehicleAvailable(
-  vehicle: { points_required: number; min_safety_rating: number | null },
-  driver: { points: number; safetyRating: number },
-  comboMinimum: number | null = null,
-): boolean {
-  return (
-    driver.points >= vehicle.points_required &&
-    driver.safetyRating >=
-      Math.max(vehicle.min_safety_rating ?? 0, comboMinimum ?? 0)
-  );
-}
-
-/**
- * Vehicle ids granted as loaners when a driver has no normally unlocked,
- * SR-eligible vehicles on a combo. Selects all SR-eligible vehicles tied for
- * the lowest `(points_required, min_safety_rating)` requirements.
- */
-export function zincLoanerVehicleIds<
-  T extends {
-    id: string;
-    points_required: number;
-    min_safety_rating: number | null;
-  },
->(
-  vehicles: T[],
-  driver: { points: number; safetyRating: number },
-  comboMinimum: number | null = null,
-): Set<string> {
-  if (comboMinimum != null && driver.safetyRating < comboMinimum) {
-    return new Set();
-  }
-  const srEligible = vehicles.filter(
-    (v) =>
-      driver.safetyRating >=
-      Math.max(v.min_safety_rating ?? 0, comboMinimum ?? 0),
-  );
-  if (
-    !srEligible.length ||
-    srEligible.some((v) => driver.points >= v.points_required)
-  ) {
-    return new Set();
-  }
-  let minPoints = Infinity;
-  let minSr = Infinity;
-  for (const v of srEligible) {
-    const sr = Math.max(v.min_safety_rating ?? 0, comboMinimum ?? 0);
-    if (
-      v.points_required < minPoints ||
-      (v.points_required === minPoints && sr < minSr)
-    ) {
-      minPoints = v.points_required;
-      minSr = sr;
-    }
-  }
-  return new Set(
-    srEligible
-      .filter(
-        (v) =>
-          v.points_required === minPoints &&
-          Math.max(v.min_safety_rating ?? 0, comboMinimum ?? 0) === minSr,
-      )
-      .map((v) => v.id),
-  );
 }
 
 /** Human-readable rotation weight label (e.g. `1x`, `0.5x`, or `Manual only`). */

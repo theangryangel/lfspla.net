@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
-use anyhow::{Context, anyhow, ensure};
+use anyhow::{Context, ensure};
 use lfsplanet_core::{models as core_models, track_id::TrackId, vehicle_id::VehicleId};
 use sea_orm::{
     ActiveModelTrait, ColumnTrait, DatabaseTransaction, EntityTrait, IntoActiveModel, QueryFilter,
@@ -11,12 +11,9 @@ use super::{
     Applied, SourceCombo, SourceTrack, SourceVehicles, ZincComboDefinition, ZincTrackDefinition,
     ZincVehiclesDefinition,
 };
-use crate::{
-    models::{
-        combo, combo_vehicle, track as zinc_track, vehicle as zinc_vehicle,
-        vehicle_class as zinc_vehicle_class,
-    },
-    safety::f64_to_hundredths,
+use crate::models::{
+    combo, combo_vehicle, track as zinc_track, vehicle as zinc_vehicle,
+    vehicle_class as zinc_vehicle_class,
 };
 
 /// Apply ZINC catalogue documents inside the caller's catalogue transaction.
@@ -340,25 +337,14 @@ async fn upsert_vehicles(
         let class_name = class.name.trim().to_owned();
         for entry in &class.vehicles {
             let id = entry.resolved_id();
-            let points_required = i32::try_from(entry.points_required)
-                .with_context(|| format!("points_required for {id} exceeds i32::MAX"))?;
-            let min_safety_rating = entry
-                .min_safety_rating
-                .map(|value| {
-                    f64_to_hundredths(value)
-                        .map_err(|err| anyhow!("min_safety_rating for {id}: {err}"))
-                })
-                .transpose()?;
             let model = zinc_vehicle::Model {
                 id: id.clone(),
                 vehicle_id: VehicleId(entry.vehicle),
                 name: entry.name.clone(),
                 class: Some(class_name.clone()),
-                points_required,
                 h_mass: i16::from(entry.h_mass),
                 h_tres: i16::from(entry.h_tres),
                 tyres: entry.tyres.clone(),
-                min_safety_rating,
             };
             let _ = desired.insert(id, model);
         }
@@ -409,13 +395,6 @@ async fn apply_combo(
     let (kind, count) = definition.length.to_columns();
     let races = i32::try_from(definition.races)
         .with_context(|| format!("races for combo {id} exceeds i32::MAX"))?;
-    let min_safety_rating = definition
-        .min_safety_rating
-        .map(|value| {
-            f64_to_hundredths(value)
-                .map_err(|err| anyhow!("min_safety_rating for combo {id}: {err}"))
-        })
-        .transpose()?;
     let min_players = definition
         .min_players
         .map(|value| {
@@ -438,7 +417,6 @@ async fn apply_combo(
             .map(serde_json::to_value)
             .transpose()?,
         safety_mode: definition.safety,
-        min_safety_rating,
         min_players,
         enabled: definition.enabled,
         weight: definition.weight,

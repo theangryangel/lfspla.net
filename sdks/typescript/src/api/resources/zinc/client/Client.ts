@@ -109,22 +109,43 @@ export class ZincClient {
   }
 
   /**
+   * @param {LfsplanetApi.ListZincCombosRequest} request
    * @param {ZincClient.RequestOptions} requestOptions - Request-specific configuration.
+   *
+   * @throws {@link LfsplanetApi.BadRequestError}
    *
    * @example
    *     await client.zinc.listZincCombos()
    */
   public listZincCombos(
+    request: LfsplanetApi.ListZincCombosRequest = {},
     requestOptions?: ZincClient.RequestOptions,
-  ): core.HttpResponsePromise<LfsplanetApi.ListResponseZincCombo> {
+  ): core.HttpResponsePromise<LfsplanetApi.PaginatedResponseZincCombo> {
     return core.HttpResponsePromise.fromPromise(
-      this.__listZincCombos(requestOptions),
+      this.__listZincCombos(request, requestOptions),
     );
   }
 
   private async __listZincCombos(
+    request: LfsplanetApi.ListZincCombosRequest = {},
     requestOptions?: ZincClient.RequestOptions,
-  ): Promise<core.WithRawResponse<LfsplanetApi.ListResponseZincCombo>> {
+  ): Promise<core.WithRawResponse<LfsplanetApi.PaginatedResponseZincCombo>> {
+    const {
+      q,
+      location,
+      class: class_,
+      vehicle,
+      page,
+      per_page: perPage,
+    } = request;
+    const _queryParams: Record<string, unknown> = {
+      q,
+      location,
+      class: class_,
+      vehicle,
+      page,
+      per_page: perPage,
+    };
     let _headers: core.Fetcher.Args["headers"] = mergeHeaders(
       this._options?.headers,
       requestOptions?.headers,
@@ -139,6 +160,7 @@ export class ZincClient {
       headers: _headers,
       queryString: core.url
         .queryBuilder()
+        .addMany(_queryParams)
         .mergeAdditional(requestOptions?.queryParams)
         .build(),
       timeoutMs:
@@ -152,17 +174,25 @@ export class ZincClient {
     });
     if (_response.ok) {
       return {
-        data: _response.body as LfsplanetApi.ListResponseZincCombo,
+        data: _response.body as LfsplanetApi.PaginatedResponseZincCombo,
         rawResponse: _response.rawResponse,
       };
     }
 
     if (_response.error.reason === "status-code") {
-      throw new errors.LfsplanetApiError({
-        statusCode: _response.error.statusCode,
-        body: _response.error.body,
-        rawResponse: _response.rawResponse,
-      });
+      switch (_response.error.statusCode) {
+        case 400:
+          throw new LfsplanetApi.BadRequestError(
+            _response.error.body as LfsplanetApi.ErrorResponse,
+            _response.rawResponse,
+          );
+        default:
+          throw new errors.LfsplanetApiError({
+            statusCode: _response.error.statusCode,
+            body: _response.error.body,
+            rawResponse: _response.rawResponse,
+          });
+      }
     }
 
     return handleNonStatusCodeError(

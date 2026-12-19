@@ -1,0 +1,5 @@
+kind: ZincCombo
+track: ky7
+length: { laps: 3 }
+races: 2
+classes: [GT2]

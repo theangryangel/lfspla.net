@@ -204,4 +204,22 @@ mod tests {
         assert_eq!(batch.eras.len(), 1);
         assert_eq!(batch.cards.len(), 1);
     }
+
+    #[test]
+    fn zinc_assets_validate() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/zinc");
+        let mut paths = vec![root.join("vehicles.yaml")];
+        for dir in ["tracks", "combos"] {
+            for entry in std::fs::read_dir(root.join(dir)).unwrap() {
+                let path = entry.unwrap().path();
+                if path.extension().is_some_and(|ext| ext == "yaml") {
+                    paths.push(path);
+                }
+            }
+        }
+        let batch = load(&paths).unwrap();
+        assert_eq!(batch.zinc_vehicles.len(), 1);
+        assert!(!batch.zinc_tracks.is_empty());
+        assert!(!batch.zinc_combos.is_empty());
+    }
 }
