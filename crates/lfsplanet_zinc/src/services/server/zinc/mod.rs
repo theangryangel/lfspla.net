@@ -192,7 +192,7 @@ pub(crate) enum Msg {
     PlayersLoaded(Result<Vec<Npl>, String>),
     RotateLoaded {
         ucid: Option<ConnectionId>,
-        result: Result<ZincCombo, String>,
+        result: Result<(ZincCombo, Ladder), String>,
     },
     RetryRotate,
 }
@@ -431,16 +431,17 @@ impl Zinc {
     fn rotate_loaded(
         &mut self,
         ucid: Option<ConnectionId>,
-        result: Result<ZincCombo, String>,
+        result: Result<(ZincCombo, Ladder), String>,
         cx: &Context<'_>,
     ) -> Effects<Msg> {
         self.loading_combo = false;
         match result {
-            Ok(combo) => {
+            Ok((combo, ladder)) => {
                 let config = combo.config.clone();
                 let effects = ucid.map_or_else(Effects::none, |ucid| {
                     Effects::new().message(format!("^3Moving on to {}", combo.meta.combo_id), ucid)
                 });
+                self.ladder = ladder;
                 self.active_combo = Some(combo);
                 effects.director(DirectorCommand::apply(config))
             }
