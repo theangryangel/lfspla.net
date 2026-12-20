@@ -107,9 +107,9 @@ pub(crate) struct ZincFastestLap {
     track: ZincTrack,
     #[schema(required)]
     layout: Option<String>,
-    /// ZINC ladder variant slug (e.g. `fxo3`), if matched against the ladder.
+    /// ZINC vehicle spec id, if matched against the combo.
     #[schema(required)]
-    zinc_vehicle_id: Option<String>,
+    zinc_vehicle_id: Option<i64>,
     vehicle: ZincVehicle,
     /// A race lap as LFS timed it, not validated like a hotlap.
     best_lap_ms: Milliseconds,

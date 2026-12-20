@@ -1,5 +1,5 @@
-//! Catalogue documents for ZINC's licence ladder (`ZincVehicles`), circuits
-//! (`ZincTrack`), and race combos (`ZincCombo`).
+//! Catalogue documents for ZINC's vehicle classes (`ZincClasses`) and circuits
+//! (`ZincTrack`, including inline `combos`).
 //!
 //! Applied inside `lfsplanet seed`'s single catalogue transaction after shared
 //! `Location`, `Track` and `Vehicle` definitions.
@@ -11,18 +11,15 @@ use lfsplanet_core::catalogue::SourceDefinition;
 
 pub use apply::apply;
 pub use definition::{
-    ZincComboDefinition, ZincTrackDefinition, ZincVehicleClassEntry, ZincVehicleEntry,
-    ZincVehiclesDefinition, validate,
+    ComboVehicleRef, ZincClassesDefinition, ZincComboDefinition, ZincTrackDefinition,
+    ZincVehicleClassEntry, ZincVehicleEntry, validate,
 };
 
-/// A parsed `ZincVehicles` document and the file it came from.
-pub type SourceVehicles = SourceDefinition<ZincVehiclesDefinition>;
+/// A parsed `ZincClasses` document and the file it came from.
+pub type SourceClasses = SourceDefinition<ZincClassesDefinition>;
 
 /// A parsed `ZincTrack` document and the file it came from.
 pub type SourceTrack = SourceDefinition<ZincTrackDefinition>;
-
-/// A parsed `ZincCombo` document and the file it came from.
-pub type SourceCombo = SourceDefinition<ZincComboDefinition>;
 
 /// What a ZINC catalogue batch changed (or would change, in a dry run).
 #[derive(Debug, Default, PartialEq, Eq)]

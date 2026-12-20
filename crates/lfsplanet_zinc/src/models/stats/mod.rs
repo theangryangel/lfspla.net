@@ -18,7 +18,7 @@ pub use races::{
 pub use standings::{
     NationStanding, Standing, TeamStanding, nation_standings, standings, team_standings,
 };
-pub(crate) use standings::{driver_totals, ranked_count, standings_page};
+pub(crate) use standings::{driver_totals, standings_page};
 
 #[derive(FromQueryResult)]
 struct Count {
@@ -115,7 +115,7 @@ impl PlayerZincStats for Player {
             DbBackend::Postgres,
             "SELECT r.id AS round_id, COALESCE(zt.name, t.name) AS circuit_name,
                     r.track_id, t.name AS track_name, r.layout, r.started_at,
-                    e.vehicle_id, COALESCE(zv.name, v.name) AS vehicle_name, e.status, e.finish_position,
+                    e.vehicle_id, v.name AS vehicle_name, e.status, e.finish_position,
                     e.points, e.safety_delta,
                     (SELECT COUNT(*) FROM zinc_round_entry o WHERE o.round_id = r.id) AS drivers
              FROM zinc_round_entry e
@@ -124,7 +124,6 @@ impl PlayerZincStats for Player {
              LEFT JOIN zinc_combo c ON c.id = r.combo_id
              LEFT JOIN zinc_track zt ON zt.id = c.zinc_track_id
              JOIN vehicle v ON v.id = e.vehicle_id
-             LEFT JOIN zinc_vehicle zv ON zv.id = e.zinc_vehicle_id
              WHERE e.player_id = $1
              ORDER BY r.started_at DESC, r.id DESC
              LIMIT $2",

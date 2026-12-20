@@ -31,6 +31,7 @@
 	import {
 		driverHref,
 		finish,
+		handicapLabels,
 		raceLength,
 		safetyDelta,
 		safetyDeltaClass,
@@ -67,6 +68,12 @@
 
 	const overallWinner = $derived(
 		data.results.find((r) => r.finish_position === 1) ?? null,
+	);
+
+	const winnerHandicaps = $derived(
+		overallWinner?.zinc_vehicle
+			? handicapLabels(overallWinner.zinc_vehicle)
+			: [],
 	);
 
 	const fastest = $derived(
@@ -249,6 +256,11 @@
 							</a>
 							<p class="relative text-right text-sm opacity-80">
 								{overallWinner.vehicle.name}
+								{#if winnerHandicaps.length}
+									<span class="opacity-85">
+										({winnerHandicaps.join(', ')})
+									</span>
+								{/if}
 							</p>
 						</RecordHighlight>
 					{/if}
@@ -344,6 +356,9 @@
 						</Table.Header>
 						<Table.Body>
 							{#each visibleResults as row (row.player.id)}
+								{@const handicaps = row.zinc_vehicle
+									? handicapLabels(row.zinc_vehicle)
+									: []}
 								<Table.Row>
 									<Table.Cell class="tabular-nums">
 										{@const change = gained(row)}
@@ -407,8 +422,17 @@
 											{/if}
 										</Table.Cell>
 									{/if}
-									<Table.Cell class="hidden sm:table-cell">
-										{row.vehicle.name}
+									<Table.Cell class="hidden whitespace-normal sm:table-cell">
+										<div class="flex flex-wrap items-center gap-1.5">
+											<span>{row.vehicle.name}</span>
+											{#each handicaps as label (label)}
+												<span
+													class="rounded-xs bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-800 dark:bg-amber-400/15 dark:text-amber-200"
+												>
+													{label}
+												</span>
+											{/each}
+										</div>
 									</Table.Cell>
 									<Table.Cell class="text-right font-mono tabular-nums">
 										{result(row)}

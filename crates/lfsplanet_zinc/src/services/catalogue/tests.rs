@@ -5,9 +5,12 @@ use insim_extra::commands::time::{Month, TimeOfDay};
 use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, SqlxPostgresConnector, TransactionTrait};
 
 use super::*;
-use crate::models::{combo, combo_vehicle, track as zinc_track, vehicle as zinc_vehicle};
+use crate::models::{
+    combo, combo_class, combo_vehicle, track as zinc_track, vehicle as zinc_vehicle,
+    vehicle_class_vehicle,
+};
 
-const SAMPLE_VEHICLES: &str = r"
+const SAMPLE_CLASSES: &str = r"
 classes:
   - name: Starter
     description: Entry machinery
@@ -16,10 +19,8 @@ classes:
       - vehicle: XFG
   - name: TB2
     vehicles:
-      - id: lx3
-        vehicle: LX4
-        name: LX3
-        tyres: [RoadNormal, RoadSuper]
+      - vehicle: LX4
+        tyres: [RoadSuper, RoadNormal]
   - name: TBO
     vehicles:
       - vehicle: XRT
@@ -33,42 +34,35 @@ track: SO1
 times:
   - set: { at: "17:00", date: 21 Mar, speed: 60 }
   - live
+combos:
+  - id: south-city-classic
+    length: { laps: 5 }
+    start: reverse
+    must_pit: true
+    min_players: 4
+    classes: [Starter, TBO]
+    vehicles:
+      - vehicle: LX4
+        tyres: [RoadNormal, RoadSuper]
+  - id: south-city-subset
+    length: { laps: 4 }
+    class: Starter
+    vehicles: [UF1]
 "#;
 
-const SAMPLE_COMBO_CLASSES: &str = r"
-track: so1
-length: { laps: 5 }
-start: reverse
-must_pit: true
-min_players: 4
-classes: [Starter, TBO]
-vehicles: [lx3]
-";
-
 #[test]
-fn validates_vehicles_tracks_and_combos_with_derived_ids() {
-    let vehicles: ZincVehiclesDefinition = serde_saphyr::from_str(SAMPLE_VEHICLES).unwrap();
+fn validates_classes_tracks_and_embedded_combos() {
+    let classes: ZincClassesDefinition = serde_saphyr::from_str(SAMPLE_CLASSES).unwrap();
     let track: ZincTrackDefinition = serde_saphyr::from_str(SAMPLE_TRACK).unwrap();
-    let combo: ZincComboDefinition = serde_saphyr::from_str(SAMPLE_COMBO_CLASSES).unwrap();
     assert_eq!(track.resolved_id(Path::new("so1.yaml")).unwrap(), "so1");
-    assert_eq!(
-        combo
-            .resolved_id(Path::new("south-city-classic.yaml"))
-            .unwrap(),
-        "south-city-classic"
-    );
     validate(
-        &[SourceVehicles {
-            source: "vehicles.yaml".into(),
-            definition: vehicles,
+        &[SourceClasses {
+            source: "classes.yaml".into(),
+            definition: classes,
         }],
         &[SourceTrack {
             source: "so1.yaml".into(),
             definition: track,
-        }],
-        &[SourceCombo {
-            source: "south-city-classic.yaml".into(),
-            definition: combo,
         }],
     )
     .unwrap();
@@ -82,42 +76,42 @@ fn rejects_invalid_definitions() {
         "classes:\n  - name: Starter\n    vehicles: []\n",
         "classes:\n  - name: Starter\n    vehicles:\n      - vehicle: UF1\n  - name: starter\n    vehicles:\n      - vehicle: XFG\n",
     ] {
-        let def: ZincVehiclesDefinition = serde_saphyr::from_str(yaml).unwrap();
+        let def: ZincClassesDefinition = serde_saphyr::from_str(yaml).unwrap();
         assert!(
             validate(
-                &[SourceVehicles {
-                    source: "vehicles.yaml".into(),
+                &[SourceClasses {
+                    source: "classes.yaml".into(),
                     definition: def
                 }],
                 &[],
-                &[]
             )
             .is_err(),
             "accepted {yaml:?}"
         );
     }
 
-    for yaml in [
-        "id: Bad_Id\ntrack: bl1\nlength: { laps: 3 }\n",
-        "track: bl1\nlength: { laps: 105 }\n",
-        "track: bl1\nlength: { laps: 3 }\nraces: 0\n",
-        "track: bl1\nlength: { laps: 3 }\nvehicles: [uf1, UF1]\n",
-        "track: bl1\nlength: { laps: 3 }\nclasses: [Starter, starter]\n",
-        "track: bl1\nlength: { laps: 3 }\nweight: -0.5\n",
-        "track: bl1\nlength: { laps: 3 }\nmin_players: 0\n",
+    for combo_yaml in [
+        "id: Bad_Id\n    length: { laps: 3 }",
+        "id: c\n    length: { laps: 105 }",
+        "id: c\n    length: { laps: 3 }\n    races: 0",
+        "id: c\n    length: { laps: 3 }\n    vehicles: [UF1, UF1]",
+        "id: c\n    length: { laps: 3 }\n    classes: [Starter, starter]",
+        "id: c\n    length: { laps: 3 }\n    class: Starter\n    classes: [TBO]",
+        "id: c\n    length: { laps: 3 }\n    weight: -0.5",
+        "id: c\n    length: { laps: 3 }\n    min_players: 0",
     ] {
-        let def: ZincComboDefinition = serde_saphyr::from_str(yaml).unwrap();
+        let yaml = format!("track: BL1\ncombos:\n  - {combo_yaml}\n");
+        let def: ZincTrackDefinition = serde_saphyr::from_str(&yaml).unwrap();
         assert!(
             validate(
                 &[],
-                &[],
-                &[SourceCombo {
-                    source: "combo.yaml".into(),
+                &[SourceTrack {
+                    source: "bl1.yaml".into(),
                     definition: def
-                }]
+                }],
             )
             .is_err(),
-            "accepted {yaml:?}"
+            "accepted {combo_yaml:?}"
         );
     }
 }
@@ -131,29 +125,28 @@ async fn seeds_idempotently_and_converts_to_director_combo(
     lfsplanet_core::catalogue::fixtures::tracks(&database).await?;
     lfsplanet_core::catalogue::fixtures::vehicles(&database).await?;
 
-    let vehicles = vec![SourceVehicles {
-        source: "vehicles.yaml".into(),
-        definition: serde_saphyr::from_str(SAMPLE_VEHICLES)?,
+    let classes = vec![SourceClasses {
+        source: "classes.yaml".into(),
+        definition: serde_saphyr::from_str(SAMPLE_CLASSES)?,
     }];
     let tracks = vec![SourceTrack {
         source: "so1.yaml".into(),
         definition: serde_saphyr::from_str(SAMPLE_TRACK)?,
     }];
-    let combos = vec![SourceCombo {
-        source: "south-city-classic.yaml".into(),
-        definition: serde_saphyr::from_str(SAMPLE_COMBO_CLASSES)?,
-    }];
 
     let tx = database.begin().await?;
-    let first = apply(&tx, &vehicles, &tracks, &combos).await?;
+    let first = apply(&tx, &classes, &tracks).await?;
     tx.commit().await?;
     assert!(first.vehicles_changed);
     assert_eq!(first.tracks, vec!["so1"]);
-    assert_eq!(first.combos, vec!["south-city-classic"]);
+    assert_eq!(
+        first.combos,
+        vec!["south-city-classic", "south-city-subset"]
+    );
 
     // Re-applying the same documents is a no-op.
     let tx = database.begin().await?;
-    let second = apply(&tx, &vehicles, &tracks, &combos).await?;
+    let second = apply(&tx, &classes, &tracks).await?;
     tx.commit().await?;
     assert!(second.is_empty());
 
@@ -165,18 +158,39 @@ async fn seeds_idempotently_and_converts_to_director_combo(
         .one(&database)
         .await?
         .expect("combo stored");
-    let rows = combo_vehicle::Entity::find()
+    let class_rows = combo_class::Entity::find()
+        .filter(combo_class::Column::ComboId.eq("south-city-classic"))
+        .all(&database)
+        .await?;
+    assert_eq!(class_rows.len(), 2);
+
+    // Inline LX3 shares the exact same zinc_vehicle spec row as TB2's LX3
+    // even though tyres were listed in a different order.
+    let vehicle_rows = combo_vehicle::Entity::find()
         .filter(combo_vehicle::Column::ComboId.eq("south-city-classic"))
         .all(&database)
         .await?;
-    assert_eq!(rows.len(), 4);
-    assert!(rows.iter().any(|r| r.zinc_vehicle_id == "lx3"));
-    let stored_lx3 = zinc_vehicle::Entity::find_by_id("lx3")
+    assert_eq!(vehicle_rows.len(), 1);
+    let stored_lx3 = zinc_vehicle::Entity::find_by_id(vehicle_rows[0].zinc_vehicle_id)
         .one(&database)
         .await?
         .expect("lx3 stored");
-    assert_eq!(stored_lx3.class.as_deref(), Some("TB2"));
     assert_eq!(stored_lx3.tyres.names(), ["RoadNormal", "RoadSuper"]);
+    assert!(stored_lx3.active);
+    let tb2_members = vehicle_class_vehicle::Entity::find()
+        .filter(vehicle_class_vehicle::Column::ClassName.eq("TB2"))
+        .all(&database)
+        .await?;
+    assert_eq!(tb2_members.len(), 1);
+    assert_eq!(tb2_members[0].zinc_vehicle_id, stored_lx3.id);
+
+    // Class subset combo stores class_name = Some("Starter") on zinc_combo_vehicle.
+    let subset_rows = combo_vehicle::Entity::find()
+        .filter(combo_vehicle::Column::ComboId.eq("south-city-subset"))
+        .all(&database)
+        .await?;
+    assert_eq!(subset_rows.len(), 1);
+    assert_eq!(subset_rows[0].class_name.as_deref(), Some("Starter"));
     assert_eq!(stored_combo.min_players, Some(4));
 
     let director_config = stored_combo.to_director_config(

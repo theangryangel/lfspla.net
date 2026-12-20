@@ -14,8 +14,8 @@ pub struct Model {
     #[sea_orm(primary_key, auto_increment = false)]
     pub player_id: i64,
     pub vehicle_id: VehicleId,
-    /// The `zinc_vehicle` ladder variant used, if matched against the combo.
-    pub zinc_vehicle_id: Option<String>,
+    /// The `zinc_vehicle` variant used, if matched against the combo.
+    pub zinc_vehicle_id: Option<i64>,
     /// Snapshot of the per-combo class label at race time, if any.
     pub class: Option<String>,
     /// Classified position within `class` (from 1), if classified and classed.

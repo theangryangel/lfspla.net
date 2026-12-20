@@ -19,15 +19,11 @@ zinc_join_url = "lfs://join=lfspla.net%20ZINC"
 zinc_motd = {
     "title": "ZINC Is Not CTRA",
     "lines": [
-        "A tribute to clean community racing.",
-        "^3ZINC is in testing. Expect bugs, rule changes, and possible^7",
-        "^3points or Safety Rating resets while we tune things.^7",
-        "Clean finishes earn points (+1, plus +3/+2/+1 podium bonuses with 2+ starters).",
-        "Earn points and Safety Rating to unlock faster cars and classes.",
+        "Clean, rotating public racing with points and Safety Rating.",
+        "We heard your feedback - ^3the vehicle ladder is now gone^7.",
+        "Every car on the current track is open to everyone. Points and Safety Rating are for bragging rights only.",
         "Type ^3!help^7 for commands.",
-        "Thanks for testing with us!",
     ],
-    "button": "LET'S RACE",
 }
 
 # Frontend releases live in content-addressed directories under

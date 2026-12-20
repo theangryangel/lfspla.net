@@ -8,3 +8,14 @@ times:
   - set: { at: "08:00", speed: 15 }
   - set: { at: "12:00" }
   - set: { at: "17:00" }
+combos:
+  - id: park-life-circuit
+    class: Beginner
+    length: { laps: 3 }
+    races: 2
+  - class: Entry
+    length: { laps: 3 }
+    races: 2
+  - class: TBO
+    length: { laps: 3 }
+    races: 2

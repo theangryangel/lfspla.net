@@ -6,3 +6,16 @@ times:
   - set: { at: "12:00" }
   - set: { at: "17:10", date: 21 Mar, utc: -5, speed: 30 }
   - set: { at: "21:00", date: 21 Mar, utc: -5 }
+combos:
+  - id: fern-bay-gold
+    class: TB3
+    length: { laps: 3 }
+    races: 2
+  - id: fern-bay-gold-ronys
+    class: Ronys
+    length: { laps: 3 }
+    races: 2
+  - id: fern-bay-gold-tbo
+    class: TBO
+    length: { laps: 3 }
+    races: 2

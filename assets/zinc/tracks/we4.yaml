@@ -3,3 +3,9 @@ track: WE4
 times:
   - live
   - set: { at: "12:00" }
+combos:
+  - id: westhill-karting-rc-minis
+    class: RC Minis
+    length: { laps: 5 }
+    races: 2
+    start: random

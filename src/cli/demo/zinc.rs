@@ -15,8 +15,8 @@ use anyhow::ensure;
 use insim_core::{track::Track, vehicle::Vehicle};
 use lfsplanet_zinc::{
     models::{
-        combo, combo_vehicle, entry::EntryStatus, incident::IncidentKind, track as zinc_track,
-        vehicle as zinc_vehicle,
+        combo, combo_class, combo_vehicle, entry::EntryStatus, incident::IncidentKind,
+        track as zinc_track, vehicle as zinc_vehicle, vehicle_class_vehicle,
     },
     race_length::RaceLength,
     services::record::{DriverName, EntryRecord, IncidentRecord, RaceRecord, Writer},
@@ -54,7 +54,7 @@ pub(super) struct Driver {
 
 #[derive(Clone)]
 struct DemoComboVehicle {
-    zinc_vehicle_id: Option<String>,
+    zinc_vehicle_id: Option<i64>,
     vehicle: Vehicle,
     class: Option<String>,
     /// Multiplier (thousandths) relative to the fastest class on the combo.
@@ -125,18 +125,43 @@ async fn load_seeded_combos(database: &DatabaseConnection) -> anyhow::Result<Vec
         .into_iter()
         .map(|t| (t.id.clone(), t))
         .collect();
-    let vehicles: HashMap<String, zinc_vehicle::Model> = zinc_vehicle::Entity::find()
+    let vehicles: HashMap<i64, zinc_vehicle::Model> = zinc_vehicle::Entity::find()
+        .filter(zinc_vehicle::Column::Active.eq(true))
         .all(database)
         .await?
         .into_iter()
-        .map(|v| (v.id.clone(), v))
+        .map(|v| (v.id, v))
         .collect();
+    let memberships = vehicle_class_vehicle::Entity::find().all(database).await?;
+    let mut members_by_class: HashMap<String, Vec<i64>> = HashMap::new();
+    for m in memberships {
+        members_by_class
+            .entry(m.class_name)
+            .or_default()
+            .push(m.zinc_vehicle_id);
+    }
+    let combo_classes = combo_class::Entity::find().all(database).await?;
     let combo_vehicles = combo_vehicle::Entity::find().all(database).await?;
 
-    let mut by_combo: HashMap<String, Vec<zinc_vehicle::Model>> = HashMap::new();
+    let mut by_combo: HashMap<String, Vec<(zinc_vehicle::Model, Option<String>)>> = HashMap::new();
+    for cc in combo_classes {
+        if let Some(member_ids) = members_by_class.get(&cc.class_name) {
+            for &zv_id in member_ids {
+                if let Some(zv) = vehicles.get(&zv_id).cloned() {
+                    by_combo
+                        .entry(cc.combo_id.clone())
+                        .or_default()
+                        .push((zv, Some(cc.class_name.clone())));
+                }
+            }
+        }
+    }
     for entry in combo_vehicles {
         if let Some(zv) = vehicles.get(&entry.zinc_vehicle_id).cloned() {
-            by_combo.entry(entry.combo_id).or_default().push(zv);
+            by_combo
+                .entry(entry.combo_id)
+                .or_default()
+                .push((zv, entry.class_name));
         }
     }
 
@@ -152,22 +177,21 @@ async fn load_seeded_combos(database: &DatabaseConnection) -> anyhow::Result<Vec
         // ahead of slower ones.
         let class_order: Vec<String> = entries
             .iter()
-            .filter_map(|zv| zv.class.clone())
+            .filter_map(|(_, class)| class.clone())
             .collect::<BTreeSet<_>>()
             .into_iter()
             .collect();
         let demo_vehicles: Vec<DemoComboVehicle> = entries
             .into_iter()
-            .map(|zv| {
-                let tier = zv
-                    .class
+            .map(|(zv, class)| {
+                let tier = class
                     .as_ref()
                     .and_then(|c| class_order.iter().position(|other| other == c))
                     .unwrap_or(0);
                 DemoComboVehicle {
                     zinc_vehicle_id: Some(zv.id),
                     vehicle: zv.vehicle_id.0,
-                    class: zv.class,
+                    class,
                     class_pace: 1000 + u64::try_from(tier).unwrap_or(0) * 55,
                 }
             })
@@ -311,7 +335,7 @@ fn race(
                 EntryRecord {
                     driver: name(profile),
                     vehicle: choice.vehicle,
-                    zinc_vehicle_id: choice.zinc_vehicle_id.clone(),
+                    zinc_vehicle_id: choice.zinc_vehicle_id,
                     class: choice.class.clone(),
                     class_position: None,
                     grid_position: u8::try_from(grid + 1).ok(),

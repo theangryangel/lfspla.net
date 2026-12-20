@@ -3,3 +3,14 @@ track: SO4
 times:
   - live
   - set: { at: "17:00" }
+combos:
+  - id: south-city-long
+    class: Beginner
+    length: { laps: 3 }
+    races: 2
+    min_players: 3
+  - id: south-city-long-entry
+    class: Entry
+    length: { laps: 3 }
+    races: 2
+    min_players: 3

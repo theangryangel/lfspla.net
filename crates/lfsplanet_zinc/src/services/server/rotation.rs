@@ -26,9 +26,8 @@ use sea_orm::{
     QueryOrder, Statement,
 };
 
-use super::zinc::licence::VehicleEntry;
 use crate::{
-    models::{combo, combo_vehicle, track as zinc_track, vehicle as zinc_vehicle},
+    models::{combo, track as zinc_track, vehicle as zinc_vehicle},
     safety::SafetyMode,
 };
 
@@ -38,13 +37,35 @@ pub(crate) const AUTO_END_SETTLE: Duration = Duration::from_secs(10);
 /// One allowed ZINC vehicle variant on the active combo.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ZincComboEntry {
-    pub(crate) zinc_vehicle_id: String,
-    pub(crate) entry: VehicleEntry,
+    pub(crate) zinc_vehicle_id: i64,
+    pub(crate) vehicle: Vehicle,
+    pub(crate) name: Option<String>,
+    pub(crate) class: Option<String>,
+    pub(crate) handicap: Handicap,
+    pub(crate) tyres: crate::tyres::TyreChoices,
 }
 
 impl ZincComboEntry {
+    #[cfg(test)]
+    pub(crate) fn unrestricted(zinc_vehicle_id: i64, vehicle: Vehicle) -> Self {
+        Self {
+            zinc_vehicle_id,
+            vehicle,
+            name: None,
+            class: None,
+            handicap: Handicap::default(),
+            tyres: crate::tyres::TyreChoices::default(),
+        }
+    }
+
     pub(crate) fn class(&self) -> Option<&str> {
-        self.entry.class.as_deref()
+        self.class.as_deref()
+    }
+
+    /// True if running `actual` satisfies this entry's minimum restrictions.
+    pub(crate) fn satisfied_by(&self, actual: Handicap) -> bool {
+        actual.mass >= self.handicap.mass
+            && actual.intake_restriction >= self.handicap.intake_restriction
     }
 }
 
@@ -84,21 +105,21 @@ impl ZincComboMeta {
         vehicle: Vehicle,
         handicap: Option<Handicap>,
     ) -> Option<&ZincComboEntry> {
-        let mut matches = self.entries.iter().filter(|e| e.entry.vehicle == vehicle);
+        let mut matches = self.entries.iter().filter(|e| e.vehicle == vehicle);
         let first = matches.next()?;
         if matches.next().is_none() && handicap.is_none() {
             return Some(first);
         }
         let actual = handicap?;
-        let all = || self.entries.iter().filter(|e| e.entry.vehicle == vehicle);
-        if let Some(exact) = all().find(|e| e.entry.handicap == actual) {
+        let all = || self.entries.iter().filter(|e| e.vehicle == vehicle);
+        if let Some(exact) = all().find(|e| e.handicap == actual) {
             return Some(exact);
         }
         // Pick the most-restricted entry that the driver's actual handicap
         // satisfies (tightest fit to what they actually ran).
         all()
-            .filter(|e| e.entry.satisfied_by(actual))
-            .max_by_key(|e| (e.entry.handicap.intake_restriction, e.entry.handicap.mass))
+            .filter(|e| e.satisfied_by(actual))
+            .max_by_key(|e| (e.handicap.intake_restriction, e.handicap.mass))
     }
 }
 
@@ -128,8 +149,8 @@ impl LoadedCombo {
         let combo_vehicles: Vec<AllowedVehicle> = self
             .entries
             .iter()
-            .filter(|entry| seen.insert(entry.entry.vehicle))
-            .map(|entry| AllowedVehicle::new(entry.entry.vehicle))
+            .filter(|entry| seen.insert(entry.vehicle))
+            .map(|entry| AllowedVehicle::new(entry.vehicle))
             .collect();
 
         let config = self
@@ -260,10 +281,9 @@ const PICK_NEXT_COMBO_SQL: &str = "WITH candidates AS ( \
      LIMIT 4 \
  ), \
  combo_classes AS ( \
-     SELECT DISTINCT cv.combo_id, v.class \
-     FROM zinc_combo_vehicle cv \
-     JOIN zinc_vehicle v ON v.id = cv.zinc_vehicle_id \
-     WHERE v.class IS NOT NULL \
+     SELECT combo_id, class_name AS class FROM zinc_combo_class \
+     UNION \
+     SELECT combo_id, class_name AS class FROM zinc_combo_vehicle WHERE class_name IS NOT NULL \
  ), \
  class_penalties AS ( \
      SELECT c.id, \
@@ -360,6 +380,42 @@ async fn load_by_id(
     Ok(loaded.pop())
 }
 
+async fn load_combo_entries(
+    database: &DatabaseConnection,
+    combo_ids: &[String],
+) -> anyhow::Result<HashMap<String, Vec<ZincComboEntry>>> {
+    let resolved = combo::load_vehicles(database, combo_ids).await?;
+    let names = zinc_vehicle::catalogue_names(
+        database,
+        resolved
+            .values()
+            .flatten()
+            .map(|entry| entry.vehicle.vehicle_id),
+    )
+    .await?;
+
+    let mut entries_by_combo: HashMap<String, Vec<ZincComboEntry>> =
+        HashMap::with_capacity(resolved.len());
+    for (combo_id, vehicles) in resolved {
+        let entries = vehicles
+            .into_iter()
+            .map(|item| {
+                let zv = item.vehicle;
+                ZincComboEntry {
+                    zinc_vehicle_id: zv.id,
+                    vehicle: zv.vehicle_id.0,
+                    name: names.get(&zv.vehicle_id).cloned(),
+                    class: item.class_name,
+                    handicap: zv.handicap(),
+                    tyres: zv.tyres,
+                }
+            })
+            .collect();
+        let _ = entries_by_combo.insert(combo_id, entries);
+    }
+    Ok(entries_by_combo)
+}
+
 async fn hydrate_combos(
     database: &DatabaseConnection,
     combos: Vec<combo::Model>,
@@ -387,52 +443,7 @@ async fn hydrate_combos(
         .collect();
 
     let combo_ids: Vec<String> = combos.iter().map(|c| c.id.clone()).collect();
-    let combo_vehicle_rows = combo_vehicle::Entity::find()
-        .filter(combo_vehicle::Column::ComboId.is_in(combo_ids))
-        .order_by_asc(combo_vehicle::Column::ZincVehicleId)
-        .all(database)
-        .await?;
-
-    let zinc_vehicle_ids: Vec<String> = combo_vehicle_rows
-        .iter()
-        .map(|row| row.zinc_vehicle_id.clone())
-        .collect();
-    let zinc_vehicles: HashMap<String, zinc_vehicle::Model> = if zinc_vehicle_ids.is_empty() {
-        HashMap::new()
-    } else {
-        zinc_vehicle::Entity::find()
-            .filter(zinc_vehicle::Column::Id.is_in(zinc_vehicle_ids))
-            .all(database)
-            .await?
-            .into_iter()
-            .map(|row| (row.id.clone(), row))
-            .collect()
-    };
-
-    let names = zinc_vehicle::catalogue_names(
-        database,
-        zinc_vehicles.values().map(|vehicle| vehicle.vehicle_id),
-    )
-    .await?;
-
-    let mut entries_by_combo: HashMap<String, Vec<ZincComboEntry>> = HashMap::new();
-    for row in combo_vehicle_rows {
-        if let Some(zv) = zinc_vehicles.get(&row.zinc_vehicle_id) {
-            entries_by_combo
-                .entry(row.combo_id)
-                .or_default()
-                .push(ZincComboEntry {
-                    zinc_vehicle_id: zv.id.clone(),
-                    entry: VehicleEntry {
-                        vehicle: zv.vehicle_id.0,
-                        name: zv.display_name(names.get(&zv.vehicle_id).map(String::as_str)),
-                        class: zv.class.clone(),
-                        handicap: zv.handicap(),
-                        tyres: zv.tyres.clone(),
-                    },
-                });
-        }
-    }
+    let mut entries_by_combo = load_combo_entries(database, &combo_ids).await?;
 
     combos
         .into_iter()
@@ -464,19 +475,15 @@ mod tests {
     use super::*;
 
     fn combo_entry(
-        id: &str,
+        id: i64,
         vehicle: Vehicle,
         handicap: Handicap,
         class: Option<&str>,
     ) -> ZincComboEntry {
         ZincComboEntry {
-            zinc_vehicle_id: id.into(),
-            entry: VehicleEntry {
-                vehicle,
-                class: class.map(str::to_owned),
-                handicap,
-                ..VehicleEntry::unrestricted(vehicle)
-            },
+            class: class.map(str::to_owned),
+            handicap,
+            ..ZincComboEntry::unrestricted(id, vehicle)
         }
     }
 
@@ -509,15 +516,15 @@ mod tests {
             },
             fallback_track_name: None,
             entries: vec![
-                combo_entry("fxo3", Vehicle::Fxo, Handicap::new(50, 25), None),
-                combo_entry("mod", Vehicle::Mod(123), Handicap::new(50, 25), None),
+                combo_entry(1, Vehicle::Fxo, Handicap::new(50, 25), None),
+                combo_entry(2, Vehicle::Mod(123), Handicap::new(50, 25), None),
             ],
         };
         for shared in [false, true] {
             if shared {
                 loaded
                     .entries
-                    .push(combo_entry("fxo", Vehicle::Fxo, Handicap::NONE, None));
+                    .push(combo_entry(3, Vehicle::Fxo, Handicap::NONE, None));
             }
             let combo = loaded
                 .to_zinc_combo(Duration::from_secs(30), Duration::from_secs(120))
@@ -542,39 +549,39 @@ mod tests {
             author: None,
             safety_mode: SafetyMode::Standard,
             entries: vec![
-                combo_entry("xfg", Vehicle::Xfg, Handicap::default(), Some("Class C")),
-                combo_entry("fxo3", Vehicle::Fxo, Handicap::new(0, 25), Some("Class B")),
-                combo_entry("fxo", Vehicle::Fxo, Handicap::default(), Some("Class A")),
+                combo_entry(1, Vehicle::Xfg, Handicap::default(), Some("Class C")),
+                combo_entry(2, Vehicle::Fxo, Handicap::new(0, 25), Some("Class B")),
+                combo_entry(3, Vehicle::Fxo, Handicap::default(), Some("Class A")),
             ],
         };
 
         // Single variant on the combo resolves even without observed handicap.
         assert_eq!(
             meta.resolve_entry(Vehicle::Xfg, None)
-                .map(|e| e.zinc_vehicle_id.as_str()),
-            Some("xfg")
+                .map(|e| e.zinc_vehicle_id),
+            Some(1)
         );
         // Multi-variant resolves by exact handicap.
         assert_eq!(
             meta.resolve_entry(Vehicle::Fxo, Some(Handicap::new(0, 25)))
-                .map(|e| (e.zinc_vehicle_id.as_str(), e.class())),
-            Some(("fxo3", Some("Class B")))
+                .map(|e| (e.zinc_vehicle_id, e.class())),
+            Some((2, Some("Class B")))
         );
         assert_eq!(
             meta.resolve_entry(Vehicle::Fxo, Some(Handicap::default()))
-                .map(|e| (e.zinc_vehicle_id.as_str(), e.class())),
-            Some(("fxo", Some("Class A")))
+                .map(|e| (e.zinc_vehicle_id, e.class())),
+            Some((3, Some("Class A")))
         );
         // Stricter-than-configured handicap resolves to the tightest matching variant.
         assert_eq!(
             meta.resolve_entry(Vehicle::Fxo, Some(Handicap::new(0, 30)))
-                .map(|e| (e.zinc_vehicle_id.as_str(), e.class())),
-            Some(("fxo3", Some("Class B")))
+                .map(|e| (e.zinc_vehicle_id, e.class())),
+            Some((2, Some("Class B")))
         );
         assert_eq!(
             meta.resolve_entry(Vehicle::Fxo, Some(Handicap::new(0, 10)))
-                .map(|e| (e.zinc_vehicle_id.as_str(), e.class())),
-            Some(("fxo", Some("Class A")))
+                .map(|e| (e.zinc_vehicle_id, e.class())),
+            Some((3, Some("Class A")))
         );
         // Unknown handicap on a multi-variant vehicle refuses to guess.
         assert!(meta.resolve_entry(Vehicle::Fxo, None).is_none());
@@ -595,24 +602,20 @@ mod database_tests {
         let database = SqlxPostgresConnector::from_sqlx_postgres_pool(pool);
         lfsplanet_core::catalogue::fixtures::tracks(&database).await?;
         lfsplanet_core::catalogue::fixtures::vehicles(&database).await?;
-        let vehicles = catalogue::SourceVehicles {
-            source: "vehicles.yaml".into(),
+        let classes = catalogue::SourceClasses {
+            source: "classes.yaml".into(),
             definition: serde_saphyr::from_str(
                 "classes:\n  - name: Starter\n    vehicles:\n      - vehicle: UF1\n        tyres: [RoadNormal, RoadSuper]\n",
             )?,
         };
         let track = catalogue::SourceTrack {
             source: "so1.yaml".into(),
-            definition: serde_saphyr::from_str("track: SO1\n")?,
-        };
-        let combo = catalogue::SourceCombo {
-            source: "so1.yaml".into(),
             definition: serde_saphyr::from_str(
-                "track: so1\nlength: { laps: 3 }\nvehicles: [uf1]\n",
+                "track: SO1\ncombos:\n  - id: so1\n    class: Starter\n    length: { laps: 3 }\n",
             )?,
         };
         let tx = database.begin().await?;
-        catalogue::apply(&tx, &[vehicles], &[track], &[combo]).await?;
+        catalogue::apply(&tx, &[classes], &[track]).await?;
         tx.commit().await?;
         let rotation = DbRotation::new(database, Duration::from_secs(30), Duration::from_secs(120));
         let rotated = rotation
@@ -620,11 +623,8 @@ mod database_tests {
             .await
             .expect("seeded combo rotates");
         let meta = &rotated.meta;
-        assert_eq!(
-            meta.entries[0].entry.tyres.names(),
-            ["RoadNormal", "RoadSuper"]
-        );
-        assert_eq!(meta.entries[0].entry.name.as_deref(), Some("UF 1000"));
+        assert_eq!(meta.entries[0].tyres.names(), ["RoadNormal", "RoadSuper"]);
+        assert_eq!(meta.entries[0].name.as_deref(), Some("UF 1000"));
         Ok(())
     }
 
@@ -636,18 +636,18 @@ mod database_tests {
         let database = SqlxPostgresConnector::from_sqlx_postgres_pool(pool);
         lfsplanet_core::catalogue::fixtures::tracks(&database).await?;
         lfsplanet_core::catalogue::fixtures::vehicles(&database).await?;
-        let vehicles = catalogue::SourceVehicles {
-            source: "vehicles.yaml".into(),
+        let classes = catalogue::SourceClasses {
+            source: "classes.yaml".into(),
             definition: serde_saphyr::from_str(
                 "classes:\n  - name: Starter\n    vehicles:\n      - vehicle: UF1\n",
             )?,
         };
         let tracks = [
-            ("as1.yaml", "track: AS1\n"),
-            ("as3.yaml", "track: AS3\n"),
-            ("bl1.yaml", "track: BL1\n"),
-            ("fe1.yaml", "track: FE1\n"),
-            ("so1.yaml", "track: SO1\n"),
+            ("as1.yaml", "track: AS1\ncombos:\n  - id: as1\n    class: Starter\n    length: { laps: 3 }\n"),
+            ("as3.yaml", "track: AS3\ncombos:\n  - id: as3\n    class: Starter\n    length: { laps: 3 }\n"),
+            ("bl1.yaml", "track: BL1\ncombos:\n  - id: bl1\n    class: Starter\n    length: { laps: 3 }\n"),
+            ("fe1.yaml", "track: FE1\ncombos:\n  - id: fe1\n    class: Starter\n    length: { laps: 3 }\n    min_players: 4\n"),
+            ("so1.yaml", "track: SO1\ncombos:\n  - id: so1\n    class: Starter\n    length: { laps: 3 }\n    weight: 0\n"),
         ]
         .into_iter()
         .map(|(source, yaml)| -> anyhow::Result<_> {
@@ -657,38 +657,8 @@ mod database_tests {
             })
         })
         .collect::<anyhow::Result<Vec<_>>>()?;
-        let combos = [
-            (
-                "as1.yaml",
-                "track: as1\nlength: { laps: 3 }\nvehicles: [uf1]\n",
-            ),
-            (
-                "as3.yaml",
-                "track: as3\nlength: { laps: 3 }\nvehicles: [uf1]\n",
-            ),
-            (
-                "bl1.yaml",
-                "track: bl1\nlength: { laps: 3 }\nvehicles: [uf1]\n",
-            ),
-            (
-                "fe1.yaml",
-                "track: fe1\nlength: { laps: 3 }\nvehicles: [uf1]\nmin_players: 4\n",
-            ),
-            (
-                "so1.yaml",
-                "track: so1\nlength: { laps: 3 }\nvehicles: [uf1]\nweight: 0\n",
-            ),
-        ]
-        .into_iter()
-        .map(|(source, yaml)| -> anyhow::Result<_> {
-            Ok(catalogue::SourceCombo {
-                source: source.into(),
-                definition: serde_saphyr::from_str(yaml)?,
-            })
-        })
-        .collect::<anyhow::Result<Vec<_>>>()?;
         let tx = database.begin().await?;
-        catalogue::apply(&tx, &[vehicles], &tracks, &combos).await?;
+        catalogue::apply(&tx, &[classes], &tracks).await?;
         tx.commit().await?;
 
         // At 1 player, fe1 (min_players: 4) and so1 (weight: 0) are excluded.
@@ -718,16 +688,25 @@ mod database_tests {
         let database = SqlxPostgresConnector::from_sqlx_postgres_pool(pool);
         lfsplanet_core::catalogue::fixtures::tracks(&database).await?;
         lfsplanet_core::catalogue::fixtures::vehicles(&database).await?;
-        let vehicles = catalogue::SourceVehicles {
-            source: "vehicles.yaml".into(),
+        let classes = catalogue::SourceClasses {
+            source: "classes.yaml".into(),
             definition: serde_saphyr::from_str(
                 "classes:\n  - name: TBO\n    vehicles:\n      - vehicle: XRT\n  - name: GTR\n    vehicles:\n      - vehicle: FZR\n",
             )?,
         };
         let tracks = [
-            ("as1.yaml", "track: AS1\n"),
-            ("bl1.yaml", "track: BL1\n"),
-            ("fe1.yaml", "track: FE1\n"),
+            (
+                "as1.yaml",
+                "track: AS1\ncombos:\n  - class: TBO\n    length: { laps: 3 }\n",
+            ),
+            (
+                "bl1.yaml",
+                "track: BL1\ncombos:\n  - class: TBO\n    length: { laps: 3 }\n",
+            ),
+            (
+                "fe1.yaml",
+                "track: FE1\ncombos:\n  - class: GTR\n    length: { laps: 3 }\n",
+            ),
         ]
         .into_iter()
         .map(|(source, yaml)| -> anyhow::Result<_> {
@@ -737,30 +716,8 @@ mod database_tests {
             })
         })
         .collect::<anyhow::Result<Vec<_>>>()?;
-        let combos = [
-            (
-                "as1-tbo.yaml",
-                "track: as1\nlength: { laps: 3 }\nclasses: [TBO]\n",
-            ),
-            (
-                "bl1-tbo.yaml",
-                "track: bl1\nlength: { laps: 3 }\nclasses: [TBO]\n",
-            ),
-            (
-                "fe1-gtr.yaml",
-                "track: fe1\nlength: { laps: 3 }\nclasses: [GTR]\n",
-            ),
-        ]
-        .into_iter()
-        .map(|(source, yaml)| -> anyhow::Result<_> {
-            Ok(catalogue::SourceCombo {
-                source: source.into(),
-                definition: serde_saphyr::from_str(yaml)?,
-            })
-        })
-        .collect::<anyhow::Result<Vec<_>>>()?;
         let tx = database.begin().await?;
-        catalogue::apply(&tx, &[vehicles], &tracks, &combos).await?;
+        catalogue::apply(&tx, &[classes], &tracks).await?;
         tx.commit().await?;
 
         // Coming off as1-tbo, fe1-gtr (weight 1.0) should heavily outdraw

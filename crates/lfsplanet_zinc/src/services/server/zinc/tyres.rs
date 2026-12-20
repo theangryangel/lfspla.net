@@ -30,7 +30,7 @@ impl Zinc {
         meta: &ZincComboMeta,
     ) -> Option<String> {
         let entry = meta.resolve_entry(car, Some(handicap))?;
-        let allowed = &entry.entry.tyres;
+        let allowed = &entry.tyres;
         if allowed.allows(tyres) {
             return None;
         }

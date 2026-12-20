@@ -12,9 +12,12 @@ use insim_extra::{
 
 use super::{
     GarageStep, Msg, Zinc,
-    licence::{MTC_MAX_BYTES, VehicleEntry, fit_chat, format_handicap},
+    driver::{MTC_MAX_BYTES, fit_chat, format_handicap},
 };
-use crate::services::server::{rotation::ZincComboMeta, ui::topbar::GarageBar};
+use crate::services::server::{
+    rotation::{ZincComboEntry, ZincComboMeta},
+    ui::topbar::GarageBar,
+};
 
 fn jrr_reply(ucid: ConnectionId, jrraction: JrrAction) -> Jrr {
     Jrr {
@@ -40,8 +43,8 @@ impl Zinc {
         let variants: Vec<_> = meta
             .entries
             .iter()
-            .filter(|entry| entry.entry.vehicle == car)
-            .map(|entry| entry.entry.handicap)
+            .filter(|entry| entry.vehicle == car)
+            .map(|entry| entry.handicap)
             .collect();
         if variants.is_empty() {
             return Some(format!(
@@ -72,13 +75,9 @@ impl Zinc {
     fn vehicle_variants<'a>(
         car: Vehicle,
         meta: &'a ZincComboMeta,
-    ) -> Result<Vec<&'a VehicleEntry>, String> {
-        let mut variants: Vec<&'a VehicleEntry> = meta
-            .entries
-            .iter()
-            .filter(|e| e.entry.vehicle == car)
-            .map(|e| &e.entry)
-            .collect();
+    ) -> Result<Vec<&'a ZincComboEntry>, String> {
+        let mut variants: Vec<&'a ZincComboEntry> =
+            meta.entries.iter().filter(|e| e.vehicle == car).collect();
         if variants.is_empty() {
             return Err(format!("^1{car} is not allowed on this venue"));
         }
@@ -86,7 +85,7 @@ impl Zinc {
         Ok(variants)
     }
 
-    fn format_garage_variant(entry: &VehicleEntry, index: usize, total: usize) -> String {
+    fn format_garage_variant(entry: &ZincComboEntry, index: usize, total: usize) -> String {
         let setup = format_handicap(entry.handicap).unwrap_or_else(|| "Unrestricted".into());
         let tyres = if entry.tyres.is_empty() {
             String::new()

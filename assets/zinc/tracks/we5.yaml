@@ -3,3 +3,10 @@ track: WE5
 times:
   - live
   - set: { at: "12:00" }
+combos:
+  - id: westhill-karting-national-lx6
+    class: Super Touring
+    vehicles: [LX6]
+    length: { laps: 5 }
+    races: 2
+    start: random

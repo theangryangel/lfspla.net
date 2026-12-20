@@ -5,17 +5,17 @@ use insim::core::{track::Track, vehicle::Vehicle};
 use insim_extra::director::Handicap;
 use serde::{Deserialize, Serialize};
 
-use super::{SourceCombo, SourceTrack, SourceVehicles};
+use super::{SourceClasses, SourceTrack};
 use crate::{
     combo_config::{StartSetting, TimeSetting},
     race_length::RaceLength,
     safety::SafetyMode,
 };
 
-/// ZINC's vehicle catalogue, tagged `kind: ZincVehicles`.
+/// ZINC's vehicle classes catalogue, tagged `kind: ZincClasses`.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-pub struct ZincVehiclesDefinition {
+pub struct ZincClassesDefinition {
     pub classes: Vec<ZincVehicleClassEntry>,
 }
 
@@ -29,18 +29,11 @@ pub struct ZincVehicleClassEntry {
     pub vehicles: Vec<ZincVehicleEntry>,
 }
 
-/// One ZINC vehicle variant.
+/// One ZINC vehicle mechanical specification.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct ZincVehicleEntry {
-    /// Slug identifier; defaults to lowercase `vehicle` (e.g. `uf1`, `1dff72`).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub id: Option<String>,
     pub vehicle: Vehicle,
-    /// Optional display name override (e.g. "LX3"). Falls back to the core
-    /// vehicle's name when omitted.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub name: Option<String>,
     /// Added mass handicap in kg (`0..=200`).
     #[serde(default)]
     pub h_mass: u8,
@@ -54,11 +47,35 @@ pub struct ZincVehicleEntry {
 }
 
 impl ZincVehicleEntry {
-    pub(super) fn resolved_id(&self) -> String {
-        self.id
-            .clone()
-            .unwrap_or_else(|| self.vehicle.to_string().to_lowercase())
+    fn validate(&self) -> anyhow::Result<()> {
+        let code = self.vehicle.to_string();
+        self.tyres
+            .validate()
+            .with_context(|| format!("tyres for {code}"))?;
+        ensure!(
+            self.h_mass <= Handicap::MAX_MASS,
+            "h_mass for {code} must be between 0 and {} kg, got {}",
+            Handicap::MAX_MASS,
+            self.h_mass
+        );
+        ensure!(
+            self.h_tres <= Handicap::MAX_INTAKE_RESTRICTION,
+            "h_tres for {code} must be between 0 and {}%, got {}",
+            Handicap::MAX_INTAKE_RESTRICTION,
+            self.h_tres
+        );
+        Ok(())
     }
+}
+
+/// A vehicle reference inside a combo definition: either a bare LFS vehicle
+/// code (resolved against `class` when set, or as an unrestricted inline
+/// vehicle otherwise) or an explicit inline [`ZincVehicleEntry`] spec.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(untagged)]
+pub enum ComboVehicleRef {
+    Code(Vehicle),
+    Spec(ZincVehicleEntry),
 }
 
 /// One distinct circuit ZINC races on, tagged `kind: ZincTrack`.
@@ -86,6 +103,9 @@ pub struct ZincTrackDefinition {
     /// `relaxed`, or `suspended`).
     #[serde(default)]
     pub safety: SafetyMode,
+    /// Combos that run on this circuit.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub combos: Vec<ZincComboDefinition>,
 }
 
 impl ZincTrackDefinition {
@@ -94,15 +114,14 @@ impl ZincTrackDefinition {
     }
 }
 
-/// One entry in ZINC's rotation, tagged `kind: ZincCombo`.
+/// One combo declared directly on a [`ZincTrackDefinition`].
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct ZincComboDefinition {
-    /// Slug identifier; defaults to the file stem.
+    /// Slug identifier; defaults to `<track-id>-<class-slug>` for single-class
+    /// combos without a `vehicles` subset.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub id: Option<String>,
-    /// References a `zinc_track.id`.
-    pub track: String,
     pub length: RaceLength,
     /// Wind strength: 0 for none.
     #[serde(default)]
@@ -112,14 +131,16 @@ pub struct ZincComboDefinition {
     /// Whether drivers must make a pit stop.
     #[serde(default)]
     pub must_pit: bool,
-    /// Individual `zinc_vehicle` ids allowed on this combo. Can be combined
-    /// with `classes`; leaving both empty allows every car, mods included.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub vehicles: Vec<String>,
-    /// Vehicle class names (matching `zinc_vehicle.class`) expanded into the
-    /// combo's allowed vehicles. Can be combined with `vehicles`.
+    /// Shorthand for a single class (either full class, or filtered by `vehicles`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub class: Option<String>,
+    /// Multiple classes for multi-class combos. Cannot be combined with `class`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub classes: Vec<String>,
+    /// Explicit vehicles: when `class` is set, base LFS codes select a subset of
+    /// that class; otherwise entries are inline vehicle specs.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub vehicles: Vec<ComboVehicleRef>,
     /// Optional override of the `zinc_track`'s times of day.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub times: Option<Vec<TimeSetting>>,
@@ -144,8 +165,80 @@ pub struct ZincComboDefinition {
 }
 
 impl ZincComboDefinition {
-    pub(super) fn resolved_id(&self, source: &Path) -> anyhow::Result<String> {
-        resolve_slug(self.id.as_deref(), source)
+    pub(super) fn resolved_id(&self, track_id: &str) -> anyhow::Result<String> {
+        if let Some(id) = &self.id {
+            return Ok(id.clone());
+        }
+        if let Some(class) = &self.class
+            && self.vehicles.is_empty()
+        {
+            return Ok(format!("{track_id}-{}", slugify_class(class)));
+        }
+        Err(anyhow!(
+            "combo on track {track_id} requires an explicit `id` unless it is a single full class"
+        ))
+    }
+
+    pub(super) fn validate(&self, track_id: &str) -> anyhow::Result<String> {
+        let id = self.resolved_id(track_id)?;
+        ensure!(
+            is_valid_slug(&id),
+            "combo id {id:?} must contain 1 to 80 lowercase letters, digits or hyphens"
+        );
+        ensure!(
+            self.length.is_representable(),
+            "LFS can't run a race of {:?}: use 1 to 99 laps, tens of laps up to 1000, or 1 to 48 hours",
+            self.length
+        );
+        ensure!(self.races > 0, "races must be at least 1");
+        ensure!(i32::try_from(self.races).is_ok(), "races exceeds i32::MAX");
+        ensure!(
+            self.weight.is_finite() && self.weight >= 0.0,
+            "weight must be a finite number >= 0.0"
+        );
+        if let Some(times) = &self.times {
+            for time in times {
+                time.validate()?;
+            }
+        }
+        if let Some(min_players) = self.min_players {
+            ensure!(min_players >= 1, "min_players must be at least 1");
+            ensure!(
+                i16::try_from(min_players).is_ok(),
+                "min_players exceeds i16::MAX"
+            );
+        }
+        ensure!(
+            self.class.is_none() || self.classes.is_empty(),
+            "combo {id} cannot specify both `class` and `classes`"
+        );
+        if let Some(class) = &self.class {
+            ensure!(!class.trim().is_empty(), "class name must not be empty");
+        }
+        let mut seen_classes = HashSet::new();
+        for class in &self.classes {
+            let name = class.trim();
+            ensure!(!name.is_empty(), "class name must not be empty");
+            ensure!(
+                seen_classes.insert(name.to_lowercase()),
+                "duplicate class {name:?} in combo"
+            );
+        }
+        let mut seen_codes = HashSet::new();
+        for vehicle in &self.vehicles {
+            match vehicle {
+                ComboVehicleRef::Code(code) => {
+                    ensure!(
+                        seen_codes.insert(*code),
+                        "duplicate vehicle {code} in combo"
+                    );
+                }
+                ComboVehicleRef::Spec(spec) => {
+                    spec.validate()?;
+                }
+            }
+        }
+        Ok(id)
     }
 }
 
@@ -159,6 +252,24 @@ fn enabled() -> bool {
 
 fn default_weight() -> f64 {
     1.0
+}
+
+fn slugify_class(name: &str) -> String {
+    let mut slug = String::new();
+    let mut prev_hyphen = true;
+    for ch in name.trim().chars() {
+        if ch.is_ascii_alphanumeric() {
+            slug.push(ch.to_ascii_lowercase());
+            prev_hyphen = false;
+        } else if !prev_hyphen {
+            slug.push('-');
+            prev_hyphen = true;
+        }
+    }
+    while slug.ends_with('-') {
+        let _ = slug.pop();
+    }
+    slug
 }
 
 fn is_valid_slug(id: &str) -> bool {
@@ -180,7 +291,7 @@ fn resolve_slug(explicit: Option<&str>, source: &Path) -> anyhow::Result<String>
     Ok(stem.to_owned())
 }
 
-impl ZincVehiclesDefinition {
+impl ZincClassesDefinition {
     fn validate(&self, source: &Path) -> anyhow::Result<()> {
         let check = || -> anyhow::Result<()> {
             ensure!(
@@ -192,7 +303,6 @@ impl ZincVehiclesDefinition {
                 "too many zinc vehicle classes"
             );
             let mut seen_classes = HashSet::new();
-            let mut seen_vehicles = HashSet::new();
             for class in &self.classes {
                 let class_name = class.name.trim();
                 ensure!(
@@ -207,43 +317,25 @@ impl ZincVehiclesDefinition {
                     !class.vehicles.is_empty(),
                     "zinc vehicle class {class_name:?} must list at least one vehicle"
                 );
+                let mut seen_in_class = HashSet::new();
                 for entry in &class.vehicles {
-                    let id = entry.resolved_id();
-                    entry
-                        .tyres
-                        .validate()
-                        .with_context(|| format!("tyres for {id}"))?;
+                    entry.validate()?;
                     ensure!(
-                        is_valid_slug(&id),
-                        "zinc vehicle id {id:?} must contain 1 to 80 lowercase letters, digits or hyphens"
-                    );
-                    ensure!(
-                        entry.h_mass <= Handicap::MAX_MASS,
-                        "h_mass for {id} must be between 0 and {} kg, got {}",
-                        Handicap::MAX_MASS,
-                        entry.h_mass
-                    );
-                    ensure!(
-                        entry.h_tres <= Handicap::MAX_INTAKE_RESTRICTION,
-                        "h_tres for {id} must be between 0 and {}%, got {}",
-                        Handicap::MAX_INTAKE_RESTRICTION,
-                        entry.h_tres
-                    );
-                    ensure!(
-                        seen_vehicles.insert(id.clone()),
-                        "duplicate zinc vehicle {id} in zinc vehicles"
+                        seen_in_class.insert(entry.vehicle),
+                        "duplicate vehicle {} in zinc class {class_name:?}",
+                        entry.vehicle
                     );
                 }
             }
             Ok(())
         };
-        check().with_context(|| format!("invalid zinc vehicles in {}", source.display()))
+        check().with_context(|| format!("invalid zinc classes in {}", source.display()))
     }
 }
 
 impl ZincTrackDefinition {
-    fn validate(&self, source: &Path) -> anyhow::Result<String> {
-        let check = || -> anyhow::Result<String> {
+    fn validate(&self, source: &Path) -> anyhow::Result<(String, Vec<String>)> {
+        let check = || -> anyhow::Result<(String, Vec<String>)> {
             let id = self.resolved_id(source)?;
             ensure!(
                 is_valid_slug(&id),
@@ -255,105 +347,41 @@ impl ZincTrackDefinition {
             for time in &self.times {
                 time.validate()?;
             }
-            Ok(id)
+            let mut combo_ids = Vec::with_capacity(self.combos.len());
+            for entry in &self.combos {
+                combo_ids.push(entry.validate(&id)?);
+            }
+            Ok((id, combo_ids))
         };
         check().with_context(|| format!("invalid zinc track in {}", source.display()))
     }
 }
 
-impl ZincComboDefinition {
-    fn validate(&self, source: &Path) -> anyhow::Result<String> {
-        let check = || -> anyhow::Result<String> {
-            let id = self.resolved_id(source)?;
-            ensure!(
-                is_valid_slug(&id),
-                "combo id {id:?} must contain 1 to 80 lowercase letters, digits or hyphens"
-            );
-            ensure!(
-                is_valid_slug(&self.track),
-                "combo track reference {:?} must be a valid zinc_track slug",
-                self.track
-            );
-            ensure!(
-                self.length.is_representable(),
-                "LFS can't run a race of {:?}: use 1 to 99 laps, tens of laps up to 1000, or 1 to 48 hours",
-                self.length
-            );
-            ensure!(self.races > 0, "races must be at least 1");
-            ensure!(i32::try_from(self.races).is_ok(), "races exceeds i32::MAX");
-            ensure!(
-                self.weight.is_finite() && self.weight >= 0.0,
-                "weight must be a finite number >= 0.0"
-            );
-            if let Some(times) = &self.times {
-                for time in times {
-                    time.validate()?;
-                }
-            }
-            if let Some(min_players) = self.min_players {
-                ensure!(min_players >= 1, "min_players must be at least 1");
-                ensure!(
-                    i16::try_from(min_players).is_ok(),
-                    "min_players exceeds i16::MAX"
-                );
-            }
-            let mut seen_vehicles = HashSet::new();
-            for vehicle in &self.vehicles {
-                let normalized = vehicle.to_lowercase();
-                ensure!(
-                    is_valid_slug(&normalized),
-                    "vehicle reference {vehicle:?} must be a valid zinc_vehicle slug"
-                );
-                ensure!(
-                    seen_vehicles.insert(normalized.clone()),
-                    "duplicate vehicle {normalized} in combo"
-                );
-            }
-            let mut seen_classes = HashSet::new();
-            for class in &self.classes {
-                let name = class.trim();
-                ensure!(!name.is_empty(), "class name must not be empty");
-                ensure!(
-                    seen_classes.insert(name.to_lowercase()),
-                    "duplicate class {name:?} in combo"
-                );
-            }
-            Ok(id)
-        };
-        check().with_context(|| format!("invalid zinc combo in {}", source.display()))
-    }
-}
-
 /// Validate parsed ZINC catalogue documents and reject duplicates.
-pub fn validate(
-    vehicles: &[SourceVehicles],
-    tracks: &[SourceTrack],
-    combos: &[SourceCombo],
-) -> anyhow::Result<()> {
+pub fn validate(classes: &[SourceClasses], tracks: &[SourceTrack]) -> anyhow::Result<()> {
     ensure!(
-        vehicles.len() <= 1,
-        "at most one ZincVehicles document may be supplied in a seed batch"
+        classes.len() <= 1,
+        "at most one ZincClasses document may be supplied in a seed batch"
     );
-    for SourceVehicles { source, definition } in vehicles {
+    for SourceClasses { source, definition } in classes {
         definition.validate(source)?;
     }
     let mut track_ids = HashSet::new();
-    for SourceTrack { source, definition } in tracks {
-        let id = definition.validate(source)?;
-        ensure!(
-            track_ids.insert(id.clone()),
-            "duplicate zinc track {id} in {}",
-            source.display()
-        );
-    }
     let mut combo_ids = HashSet::new();
-    for SourceCombo { source, definition } in combos {
-        let id = definition.validate(source)?;
+    for SourceTrack { source, definition } in tracks {
+        let (track_id, track_combo_ids) = definition.validate(source)?;
         ensure!(
-            combo_ids.insert(id.clone()),
-            "duplicate zinc combo {id} in {}",
+            track_ids.insert(track_id.clone()),
+            "duplicate zinc track {track_id} in {}",
             source.display()
         );
+        for combo_id in track_combo_ids {
+            ensure!(
+                combo_ids.insert(combo_id.clone()),
+                "duplicate zinc combo {combo_id} in {}",
+                source.display()
+            );
+        }
     }
     Ok(())
 }

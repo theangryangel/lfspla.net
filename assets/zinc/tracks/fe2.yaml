@@ -6,3 +6,17 @@ times:
   - set: { at: "12:00" }
   - set: { at: "17:10", date: 21 Mar, utc: -5, speed: 30 }
   - set: { at: "21:00", date: 21 Mar, utc: -5 }
+combos:
+  - id: fern-bay-green-lx4
+    class: TBO
+    vehicles: [LX4]
+    length: { laps: 4 }
+    races: 2
+  - id: fern-bay-green-super-touring
+    class: Super Touring
+    length: { laps: 4 }
+    races: 2
+  - id: fern-bay-green-tbo
+    class: TBO
+    length: { laps: 4 }
+    races: 2

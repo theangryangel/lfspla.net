@@ -6,3 +6,14 @@ times:
   - set: { at: "12:00" }
   - set: { at: "17:15", date: 21 Mar, utc: 0, speed: 30 }
   - set: { at: "21:00", date: 21 Mar, utc: 0 }
+combos:
+  - id: westhill-international
+    class: GTR
+    length: { laps: 3 }
+    races: 2
+    min_players: 3
+  - id: westhill-international-prototype
+    class: Prototype
+    length: { laps: 3 }
+    races: 2
+    min_players: 3

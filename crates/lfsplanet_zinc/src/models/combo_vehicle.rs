@@ -9,7 +9,8 @@ pub struct Model {
     #[sea_orm(primary_key, auto_increment = false)]
     pub combo_id: String,
     #[sea_orm(primary_key, auto_increment = false)]
-    pub zinc_vehicle_id: String,
+    pub zinc_vehicle_id: i64,
+    pub class_name: Option<String>,
 }
 
 impl ActiveModelBehavior for ActiveModel {}

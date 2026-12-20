@@ -28,6 +28,6 @@ export interface ZincRaceResult {
   safety_rating_after: number;
   status: LfsplanetApi.EntryStatus;
   vehicle: LfsplanetApi.ZincVehicle;
-  /** ZINC ladder variant slug (e.g. `fxo3`), if matched against the combo. */
-  zinc_vehicle_id: string | null;
+  /** ZINC vehicle variant (with performance and tyre restrictions), if matched against the combo. */
+  zinc_vehicle: LfsplanetApi.ZincCatalogueVehicle | null;
 }

@@ -1,7 +1,0 @@
-kind: ZincCombo
-track: ky3
-length: { laps: 4 }
-races: 2
-must_pit: true
-min_players: 3
-classes: [GTR]

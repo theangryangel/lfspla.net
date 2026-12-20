@@ -13,28 +13,18 @@ use sea_orm::entity::prelude::*;
 #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
 #[sea_orm(table_name = "zinc_vehicle")]
 pub struct Model {
-    #[sea_orm(primary_key, auto_increment = false)]
-    pub id: String,
+    #[sea_orm(primary_key)]
+    pub id: i64,
     pub vehicle_id: VehicleId,
-    pub name: Option<String>,
-    pub class: Option<String>,
     pub h_mass: i16,
     pub h_tres: i16,
     pub tyres: crate::tyres::TyreChoices,
+    pub active: bool,
 }
 
 impl ActiveModelBehavior for ActiveModel {}
 
 impl Model {
-    /// Keep a curated variant name alongside the full catalogue name.
-    pub(crate) fn display_name(&self, catalogue_name: Option<&str>) -> Option<String> {
-        match (catalogue_name, self.name.as_deref()) {
-            (Some(full), Some(variant)) if full != variant => Some(format!("{full} / {variant}")),
-            (Some(name), _) | (None, Some(name)) => Some(name.to_owned()),
-            (None, None) => None,
-        }
-    }
-
     /// Performance handicap for this ZINC vehicle variant.
     pub fn handicap(&self) -> Handicap {
         Handicap::new(

@@ -593,7 +593,7 @@ impl Race {
             Some(EntryRecord {
                 driver: entrant.driver,
                 vehicle: entrant.vehicle,
-                zinc_vehicle_id: matched.map(|entry| entry.zinc_vehicle_id.clone()),
+                zinc_vehicle_id: matched.map(|entry| entry.zinc_vehicle_id),
                 class: matched.and_then(|entry| entry.class().map(str::to_owned)),
                 class_position: None,
                 grid_position: state.grid_position,

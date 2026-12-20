@@ -6,3 +6,12 @@ times:
   - set: { at: "12:00" }
   - set: { at: "17:05", date: 21 Mar, utc: 0, speed: 30 }
   - set: { at: "21:00", date: 21 Mar, utc: 0 }
+combos:
+  - id: south-city-chicane
+    class: TBO
+    length: { laps: 3 }
+    races: 2
+  - id: south-city-chicane-super-touring
+    class: Super Touring
+    length: { laps: 3 }
+    races: 2

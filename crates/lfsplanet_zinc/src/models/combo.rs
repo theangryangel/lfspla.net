@@ -1,6 +1,8 @@
 //! A seeded ZINC combo: pairs a [`super::track::Model`] with race length,
 //! rules, optional time-of-day override, and allowed vehicles/classes.
 
+use std::collections::{HashMap, HashSet};
+
 use anyhow::{Context, anyhow};
 use insim_extra::director::{AllowedVehicle, DirectorConfig, Layout};
 use lfsplanet_core::{
@@ -16,7 +18,9 @@ use sea_orm::{
 };
 use serde::Deserialize;
 
-use super::{combo_vehicle, track as zinc_track, vehicle as zinc_vehicle};
+use super::{
+    combo_class, combo_vehicle, track as zinc_track, vehicle as zinc_vehicle, vehicle_class_vehicle,
+};
 use crate::{
     combo_config::{StartSetting, TimeSetting},
     race_length::RaceLength,
@@ -133,71 +137,83 @@ pub trait ComboFilter: QueryFilter + Sized {
         self.filter(Column::ZincTrackId.in_subquery(matching_tracks))
     }
 
-    /// Restrict to combos that include at least one vehicle in `class` (case-insensitive).
+    /// Restrict to combos that include `class` (case-insensitive), either as a
+    /// full class in `zinc_combo_class` or as a class subset in `zinc_combo_vehicle`.
     #[must_use]
     fn with_class(self, class: &str) -> Self {
         let class = class.trim().to_ascii_lowercase();
         if class.is_empty() {
             return self;
         }
-        let matching_combos = combo_vehicle::Entity::find()
+        let via_class = combo_class::Entity::find()
             .select_only()
-            .column(combo_vehicle::Column::ComboId)
-            .join(
-                JoinType::InnerJoin,
-                combo_vehicle::Entity::belongs_to(zinc_vehicle::Entity)
-                    .from(combo_vehicle::Column::ZincVehicleId)
-                    .to(zinc_vehicle::Column::Id)
-                    .into(),
-            )
+            .column(combo_class::Column::ComboId)
             .filter(
-                Expr::expr(Func::lower(Expr::col((
-                    zinc_vehicle::Entity,
-                    zinc_vehicle::Column::Class,
-                ))))
-                .eq(class),
+                Expr::expr(Func::lower(Expr::col(combo_class::Column::ClassName)))
+                    .eq(class.clone()),
             )
             .into_query();
-        self.filter(Column::Id.in_subquery(matching_combos))
+        let via_vehicle = combo_vehicle::Entity::find()
+            .select_only()
+            .column(combo_vehicle::Column::ComboId)
+            .filter(Expr::expr(Func::lower(Expr::col(combo_vehicle::Column::ClassName))).eq(class))
+            .into_query();
+        self.filter(
+            Condition::any()
+                .add(Expr::col(Column::Id).in_subquery(via_class))
+                .add(Expr::col(Column::Id).in_subquery(via_vehicle)),
+        )
     }
 
-    /// Restrict to combos that allow `vehicle` (matching either `zinc_vehicle.id`
-    /// or base `zinc_vehicle.vehicle_id`, case-insensitive).
+    /// Restrict to combos that allow `vehicle` (matching either numeric
+    /// `zinc_vehicle.id` or base `zinc_vehicle.vehicle_id`, case-insensitive).
     #[must_use]
     fn with_vehicle(self, vehicle: &str) -> Self {
-        let vehicle = vehicle.trim().to_ascii_lowercase();
+        let vehicle = vehicle.trim();
         if vehicle.is_empty() {
             return self;
         }
-        let matching_combos = combo_vehicle::Entity::find()
+        let parsed_id = vehicle.parse::<i64>().ok();
+        let lower_code = vehicle.to_ascii_lowercase();
+        let mut vehicle_cond = Condition::any().add(
+            Expr::expr(Func::lower(Expr::col((
+                zinc_vehicle::Entity,
+                zinc_vehicle::Column::VehicleId,
+            ))))
+            .eq(lower_code),
+        );
+        if let Some(id) = parsed_id {
+            vehicle_cond = vehicle_cond
+                .add(Expr::col((zinc_vehicle::Entity, zinc_vehicle::Column::Id)).eq(id));
+        }
+        let matching_vehicle_ids = zinc_vehicle::Entity::find()
+            .select_only()
+            .column(zinc_vehicle::Column::Id)
+            .filter(vehicle_cond)
+            .into_query();
+
+        let via_vehicle = combo_vehicle::Entity::find()
             .select_only()
             .column(combo_vehicle::Column::ComboId)
-            .join(
-                JoinType::InnerJoin,
-                combo_vehicle::Entity::belongs_to(zinc_vehicle::Entity)
-                    .from(combo_vehicle::Column::ZincVehicleId)
-                    .to(zinc_vehicle::Column::Id)
-                    .into(),
-            )
-            .filter(
-                Condition::any()
-                    .add(
-                        Expr::expr(Func::lower(Expr::col((
-                            zinc_vehicle::Entity,
-                            zinc_vehicle::Column::Id,
-                        ))))
-                        .eq(vehicle.clone()),
-                    )
-                    .add(
-                        Expr::expr(Func::lower(Expr::col((
-                            zinc_vehicle::Entity,
-                            zinc_vehicle::Column::VehicleId,
-                        ))))
-                        .eq(vehicle),
-                    ),
-            )
+            .filter(combo_vehicle::Column::ZincVehicleId.in_subquery(matching_vehicle_ids.clone()))
             .into_query();
-        self.filter(Column::Id.in_subquery(matching_combos))
+
+        let matching_classes = vehicle_class_vehicle::Entity::find()
+            .select_only()
+            .column(vehicle_class_vehicle::Column::ClassName)
+            .filter(vehicle_class_vehicle::Column::ZincVehicleId.in_subquery(matching_vehicle_ids))
+            .into_query();
+        let via_class = combo_class::Entity::find()
+            .select_only()
+            .column(combo_class::Column::ComboId)
+            .filter(combo_class::Column::ClassName.in_subquery(matching_classes))
+            .into_query();
+
+        self.filter(
+            Condition::any()
+                .add(Expr::col(Column::Id).in_subquery(via_vehicle))
+                .add(Expr::col(Column::Id).in_subquery(via_class)),
+        )
     }
 }
 
@@ -290,4 +306,101 @@ impl Model {
         }
         Ok(config)
     }
+}
+
+/// One active `zinc_vehicle` resolved for a combo, paired with its class name
+/// (from `zinc_combo_class` or `zinc_combo_vehicle.class_name`).
+#[derive(Debug, Clone)]
+pub struct ResolvedComboVehicle {
+    pub vehicle: zinc_vehicle::Model,
+    pub class_name: Option<String>,
+}
+
+/// Resolve all active `zinc_vehicle` entries for each combo in `combo_ids`,
+/// expanding both `zinc_combo_class` memberships and explicit `zinc_combo_vehicle`
+/// rows without duplicates.
+pub async fn load_vehicles(
+    database: &DatabaseConnection,
+    combo_ids: &[String],
+) -> Result<HashMap<String, Vec<ResolvedComboVehicle>>, DbErr> {
+    if combo_ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+
+    let combo_class_rows = combo_class::Entity::find()
+        .filter(combo_class::Column::ComboId.is_in(combo_ids.iter().cloned()))
+        .order_by_asc(combo_class::Column::ClassName)
+        .all(database)
+        .await?;
+    let class_names: HashSet<String> = combo_class_rows
+        .iter()
+        .map(|row| row.class_name.clone())
+        .collect();
+    let class_memberships = if class_names.is_empty() {
+        Vec::new()
+    } else {
+        vehicle_class_vehicle::Entity::find()
+            .filter(vehicle_class_vehicle::Column::ClassName.is_in(class_names))
+            .order_by_asc(vehicle_class_vehicle::Column::ZincVehicleId)
+            .all(database)
+            .await?
+    };
+    let mut members_by_class: HashMap<String, Vec<i64>> = HashMap::new();
+    for membership in class_memberships {
+        members_by_class
+            .entry(membership.class_name)
+            .or_default()
+            .push(membership.zinc_vehicle_id);
+    }
+
+    let combo_vehicle_rows = combo_vehicle::Entity::find()
+        .filter(combo_vehicle::Column::ComboId.is_in(combo_ids.iter().cloned()))
+        .order_by_asc(combo_vehicle::Column::ZincVehicleId)
+        .all(database)
+        .await?;
+
+    let mut pairs: Vec<(String, i64, Option<String>)> = Vec::new();
+    let mut seen: HashSet<(String, i64)> = HashSet::new();
+    for cc in combo_class_rows {
+        if let Some(member_ids) = members_by_class.get(&cc.class_name) {
+            for &zv_id in member_ids {
+                if seen.insert((cc.combo_id.clone(), zv_id)) {
+                    pairs.push((cc.combo_id.clone(), zv_id, Some(cc.class_name.clone())));
+                }
+            }
+        }
+    }
+    for row in combo_vehicle_rows {
+        if seen.insert((row.combo_id.clone(), row.zinc_vehicle_id)) {
+            pairs.push((row.combo_id, row.zinc_vehicle_id, row.class_name));
+        }
+    }
+
+    let vehicle_ids: HashSet<i64> = pairs.iter().map(|(_, id, _)| *id).collect();
+    let vehicles: HashMap<i64, zinc_vehicle::Model> = if vehicle_ids.is_empty() {
+        HashMap::new()
+    } else {
+        zinc_vehicle::Entity::find()
+            .filter(zinc_vehicle::Column::Id.is_in(vehicle_ids))
+            .filter(zinc_vehicle::Column::Active.eq(true))
+            .all(database)
+            .await?
+            .into_iter()
+            .map(|row| (row.id, row))
+            .collect()
+    };
+
+    let mut resolved: HashMap<String, Vec<ResolvedComboVehicle>> = HashMap::new();
+    for (combo_id, zv_id, class_name) in pairs {
+        if let Some(vehicle) = vehicles.get(&zv_id) {
+            resolved
+                .entry(combo_id)
+                .or_default()
+                .push(ResolvedComboVehicle {
+                    vehicle: vehicle.clone(),
+                    class_name,
+                });
+        }
+    }
+    Ok(resolved)
 }

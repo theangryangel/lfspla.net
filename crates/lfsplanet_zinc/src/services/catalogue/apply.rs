@@ -1,44 +1,93 @@
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use anyhow::{Context, ensure};
+use insim::core::vehicle::Vehicle;
 use lfsplanet_core::{models as core_models, track_id::TrackId, vehicle_id::VehicleId};
 use sea_orm::{
-    ActiveModelTrait, ColumnTrait, DatabaseTransaction, EntityTrait, IntoActiveModel, QueryFilter,
-    QuerySelect,
+    ActiveModelTrait,
+    ActiveValue::{NotSet, Set},
+    ColumnTrait, DatabaseTransaction, EntityTrait, IntoActiveModel, QueryFilter, QuerySelect,
 };
 
 use super::{
-    Applied, SourceCombo, SourceTrack, SourceVehicles, ZincComboDefinition, ZincTrackDefinition,
-    ZincVehiclesDefinition,
+    Applied, ComboVehicleRef, SourceClasses, SourceTrack, ZincClassesDefinition,
+    ZincComboDefinition, ZincTrackDefinition, ZincVehicleEntry,
 };
 use crate::models::{
-    combo, combo_vehicle, track as zinc_track, vehicle as zinc_vehicle,
-    vehicle_class as zinc_vehicle_class,
+    combo, combo_class, combo_vehicle, track as zinc_track, vehicle as zinc_vehicle,
+    vehicle_class as zinc_vehicle_class, vehicle_class_vehicle,
 };
+
+type SpecKey = (String, i16, i16, Vec<&'static str>);
+
+fn spec_key(
+    vehicle_id: VehicleId,
+    h_mass: i16,
+    h_tres: i16,
+    tyres: &crate::tyres::TyreChoices,
+) -> SpecKey {
+    (
+        vehicle_id.to_string(),
+        h_mass,
+        h_tres,
+        tyres.canonical().names(),
+    )
+}
+
+fn entry_spec_key(entry: &ZincVehicleEntry) -> SpecKey {
+    spec_key(
+        VehicleId(entry.vehicle),
+        i16::from(entry.h_mass),
+        i16::from(entry.h_tres),
+        &entry.tyres,
+    )
+}
 
 /// Apply ZINC catalogue documents inside the caller's catalogue transaction.
 pub async fn apply(
     transaction: &DatabaseTransaction,
-    vehicles: &[SourceVehicles],
+    classes: &[SourceClasses],
     tracks: &[SourceTrack],
-    combos: &[SourceCombo],
 ) -> anyhow::Result<Applied> {
-    if vehicles.is_empty() && tracks.is_empty() && combos.is_empty() {
+    if classes.is_empty() && tracks.is_empty() {
         return Ok(Applied::default());
     }
-    check_core_references(transaction, vehicles, tracks).await?;
+
+    let mut all_combos: Vec<(String, String, &ZincComboDefinition)> = Vec::new();
+    for source_track in tracks {
+        let track_id = source_track.definition.resolved_id(&source_track.source)?;
+        for entry in &source_track.definition.combos {
+            let combo_id = entry.resolved_id(&track_id)?;
+            all_combos.push((combo_id, track_id.clone(), entry));
+        }
+    }
+
+    check_core_references(transaction, classes, tracks, &all_combos).await?;
 
     let mut applied = Applied::default();
-    let (stale_classes, stale_vehicles) = if let Some(source_vehicles) = vehicles.first() {
+
+    let (spec_ids, specs_changed) =
+        sync_vehicle_specs(transaction, classes.first(), &all_combos).await?;
+    if specs_changed {
+        applied.vehicles_changed = true;
+    }
+
+    if let Some(source_classes) = classes.first() {
         let (classes_changed, stale_classes) =
-            upsert_vehicle_classes(transaction, &source_vehicles.definition).await?;
-        let (vehicles_changed, stale_vehicles) =
-            upsert_vehicles(transaction, &source_vehicles.definition).await?;
-        applied.vehicles_changed = classes_changed || vehicles_changed;
-        (stale_classes, stale_vehicles)
-    } else {
-        (Vec::new(), Vec::new())
-    };
+            upsert_vehicle_classes(transaction, &source_classes.definition).await?;
+        let memberships_changed =
+            sync_class_memberships(transaction, &source_classes.definition, &spec_ids).await?;
+        if classes_changed || memberships_changed {
+            applied.vehicles_changed = true;
+        }
+        if !stale_classes.is_empty() {
+            let _ = zinc_vehicle_class::Entity::delete_many()
+                .filter(zinc_vehicle_class::Column::Name.is_in(stale_classes))
+                .exec(transaction)
+                .await?;
+            applied.vehicles_changed = true;
+        }
+    }
 
     for source_track in tracks {
         let id = source_track.definition.resolved_id(&source_track.source)?;
@@ -47,36 +96,41 @@ pub async fn apply(
         }
     }
 
-    let vehicles_by_class = check_zinc_references(transaction, combos, &stale_vehicles).await?;
-
-    for source_combo in combos {
-        let id = source_combo.definition.resolved_id(&source_combo.source)?;
-        if apply_combo(
-            transaction,
-            &id,
-            &source_combo.definition,
-            &vehicles_by_class,
-        )
-        .await?
-        {
-            applied.combos.push(id);
+    if !all_combos.is_empty() {
+        let class_index = load_class_index(transaction, &all_combos).await?;
+        for (combo_id, track_id, def) in &all_combos {
+            if apply_combo(
+                transaction,
+                combo_id,
+                track_id,
+                def,
+                &class_index,
+                &spec_ids,
+            )
+            .await?
+            {
+                applied.combos.push(combo_id.clone());
+            }
         }
     }
 
-    if !stale_vehicles.is_empty() {
-        let _ = zinc_vehicle::Entity::delete_many()
-            .filter(zinc_vehicle::Column::Id.is_in(stale_vehicles))
-            .exec(transaction)
+    // On a full ZINC seed (classes + combos present), auto-retire any enabled
+    // combos no longer declared in assets rather than leaving zombies rotating.
+    if !classes.is_empty() && !all_combos.is_empty() {
+        let seeded_ids: HashSet<&str> = all_combos.iter().map(|(id, _, _)| id.as_str()).collect();
+        let enabled_combos = combo::Entity::find()
+            .filter(combo::Column::Enabled.eq(true))
+            .all(transaction)
             .await?;
-        applied.vehicles_changed = true;
-    }
-
-    if !stale_classes.is_empty() {
-        let _ = zinc_vehicle_class::Entity::delete_many()
-            .filter(zinc_vehicle_class::Column::Name.is_in(stale_classes))
-            .exec(transaction)
-            .await?;
-        applied.vehicles_changed = true;
+        for row in enabled_combos {
+            if !seeded_ids.contains(row.id.as_str()) {
+                let id = row.id.clone();
+                let mut active = row.into_active_model();
+                active.enabled = Set(false);
+                let _ = active.update(transaction).await?;
+                applied.combos.push(id);
+            }
+        }
     }
 
     Ok(applied)
@@ -84,8 +138,9 @@ pub async fn apply(
 
 async fn check_core_references(
     transaction: &DatabaseTransaction,
-    vehicles: &[SourceVehicles],
+    classes: &[SourceClasses],
     tracks: &[SourceTrack],
+    combos: &[(String, String, &ZincComboDefinition)],
 ) -> anyhow::Result<()> {
     let track_ids: HashSet<TrackId> = tracks
         .iter()
@@ -105,15 +160,28 @@ async fn check_core_references(
         missing_from(&referenced_tracks, found.iter().map(ToString::to_string))
     };
 
-    let vehicle_ids: HashSet<VehicleId> = vehicles
+    let mut vehicle_ids: HashSet<VehicleId> = classes
         .iter()
-        .flat_map(|v| {
-            v.definition
+        .flat_map(|c| {
+            c.definition
                 .classes
                 .iter()
                 .flat_map(|class| class.vehicles.iter().map(|entry| VehicleId(entry.vehicle)))
         })
         .collect();
+    for (_, _, combo) in combos {
+        for v in &combo.vehicles {
+            match v {
+                ComboVehicleRef::Code(code) => {
+                    let _ = vehicle_ids.insert(VehicleId(*code));
+                }
+                ComboVehicleRef::Spec(spec) => {
+                    let _ = vehicle_ids.insert(VehicleId(spec.vehicle));
+                }
+            }
+        }
+    }
+
     let referenced_vehicles: BTreeSet<String> =
         vehicle_ids.iter().map(ToString::to_string).collect();
     let missing_vehicles = if vehicle_ids.is_empty() {
@@ -144,77 +212,193 @@ async fn check_core_references(
     Ok(())
 }
 
-async fn check_zinc_references(
-    transaction: &DatabaseTransaction,
-    combos: &[SourceCombo],
-    stale_vehicles: &[String],
-) -> anyhow::Result<BTreeMap<String, Vec<String>>> {
-    if combos.is_empty() {
-        return Ok(BTreeMap::new());
-    }
-    let referenced_tracks: BTreeSet<String> = combos
-        .iter()
-        .map(|combo| combo.definition.track.clone())
-        .collect();
-    let found_tracks: Vec<String> = zinc_track::Entity::find()
-        .select_only()
-        .column(zinc_track::Column::Id)
-        .filter(zinc_track::Column::Id.is_in(referenced_tracks.iter().cloned()))
-        .into_tuple()
-        .all(transaction)
-        .await?;
-    let missing_tracks = missing_from(&referenced_tracks, found_tracks);
+fn collect_desired_specs(
+    source_classes: Option<&SourceClasses>,
+    combos: &[(String, String, &ZincComboDefinition)],
+) -> BTreeMap<SpecKey, ZincVehicleEntry> {
+    let mut desired: BTreeMap<SpecKey, ZincVehicleEntry> = BTreeMap::new();
+    let mut record = |entry: &ZincVehicleEntry| {
+        let key = entry_spec_key(entry);
+        let _ = desired.entry(key).or_insert_with(|| entry.clone());
+    };
 
-    let stale_set: HashSet<&str> = stale_vehicles.iter().map(String::as_str).collect();
-    let active_zinc_vehicles: Vec<_> = zinc_vehicle::Entity::find()
-        .all(transaction)
-        .await?
-        .into_iter()
-        .filter(|v| !stale_set.contains(v.id.as_str()))
-        .collect();
-    let known_vehicle_ids: BTreeSet<String> =
-        active_zinc_vehicles.iter().map(|v| v.id.clone()).collect();
-    let mut vehicles_by_class: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    for v in &active_zinc_vehicles {
-        if let Some(class) = &v.class {
-            vehicles_by_class
-                .entry(class.trim().to_lowercase())
-                .or_default()
-                .push(v.id.clone());
+    if let Some(classes) = source_classes {
+        for class in &classes.definition.classes {
+            for entry in &class.vehicles {
+                record(entry);
+            }
         }
     }
 
-    let referenced_vehicles: BTreeSet<String> = combos
-        .iter()
-        .flat_map(|combo| combo.definition.vehicles.iter().map(|id| id.to_lowercase()))
-        .collect();
-    let missing_vehicles: Vec<String> = referenced_vehicles
-        .difference(&known_vehicle_ids)
-        .cloned()
+    for (_, _, combo) in combos {
+        for v in &combo.vehicles {
+            match v {
+                ComboVehicleRef::Spec(entry) => record(entry),
+                ComboVehicleRef::Code(code) if combo.class.is_none() => {
+                    record(&ZincVehicleEntry {
+                        vehicle: *code,
+                        h_mass: 0,
+                        h_tres: 0,
+                        tyres: crate::tyres::TyreChoices::default(),
+                    });
+                }
+                ComboVehicleRef::Code(_) => {}
+            }
+        }
+    }
+    desired
+}
+
+/// Find-or-activate `zinc_vehicle` rows by mechanical spec `(vehicle_id, h_mass,
+/// h_tres, tyres)`. When `classes` is supplied, unmatched active rows are marked
+/// `active = false` (never hard-deleted).
+async fn sync_vehicle_specs(
+    transaction: &DatabaseTransaction,
+    source_classes: Option<&SourceClasses>,
+    combos: &[(String, String, &ZincComboDefinition)],
+) -> anyhow::Result<(HashMap<SpecKey, i64>, bool)> {
+    let desired = collect_desired_specs(source_classes, combos);
+
+    let existing_rows = zinc_vehicle::Entity::find().all(transaction).await?;
+    let mut existing_by_spec: HashMap<SpecKey, zinc_vehicle::Model> = existing_rows
+        .into_iter()
+        .map(|row| {
+            let key = spec_key(row.vehicle_id, row.h_mass, row.h_tres, &row.tyres);
+            (key, row)
+        })
         .collect();
 
-    let missing_classes: Vec<String> = combos
+    let mut changed = false;
+    let mut spec_ids: HashMap<SpecKey, i64> = existing_by_spec
         .iter()
-        .flat_map(|combo| combo.definition.classes.iter())
-        .map(|class| class.trim().to_owned())
-        .filter(|class| !vehicles_by_class.contains_key(&class.to_lowercase()))
-        .collect::<BTreeSet<_>>()
-        .into_iter()
+        .map(|(k, v)| (k.clone(), v.id))
         .collect();
+    let mut active_ids: HashSet<i64> = HashSet::new();
+
+    for (key, entry) in desired {
+        if let Some(existing) = existing_by_spec.remove(&key) {
+            let _ = active_ids.insert(existing.id);
+            let canonical_tyres = entry.tyres.canonical();
+            if !existing.active || existing.tyres != canonical_tyres {
+                let mut active = existing.into_active_model();
+                active.active = Set(true);
+                active.tyres = Set(canonical_tyres);
+                let _ = active.update(transaction).await?;
+                changed = true;
+            }
+        } else {
+            let inserted = zinc_vehicle::Entity::insert(zinc_vehicle::ActiveModel {
+                id: NotSet,
+                vehicle_id: Set(VehicleId(entry.vehicle)),
+                h_mass: Set(i16::from(entry.h_mass)),
+                h_tres: Set(i16::from(entry.h_tres)),
+                tyres: Set(entry.tyres.canonical()),
+                active: Set(true),
+            })
+            .exec_with_returning(transaction)
+            .await?;
+            let _ = active_ids.insert(inserted.id);
+            let _ = spec_ids.insert(key, inserted.id);
+            changed = true;
+        }
+    }
+
+    if source_classes.is_some() {
+        for (_, row) in existing_by_spec {
+            if row.active && !active_ids.contains(&row.id) {
+                let mut active = row.into_active_model();
+                active.active = Set(false);
+                let _ = active.update(transaction).await?;
+                changed = true;
+            }
+        }
+    }
+
+    Ok((spec_ids, changed))
+}
+
+struct ClassIndex {
+    /// Lowercase class name -> canonical class name.
+    canonical: HashMap<String, String>,
+    /// `(lowercase class name, base LFS vehicle)` -> `zinc_vehicle.id`.
+    member_by_code: HashMap<(String, Vehicle), i64>,
+}
+
+async fn load_class_index(
+    transaction: &DatabaseTransaction,
+    combos: &[(String, String, &ZincComboDefinition)],
+) -> anyhow::Result<ClassIndex> {
+    let class_rows = zinc_vehicle_class::Entity::find().all(transaction).await?;
+    let canonical: HashMap<String, String> = class_rows
+        .into_iter()
+        .map(|row| (row.name.trim().to_lowercase(), row.name))
+        .collect();
+
+    let memberships = vehicle_class_vehicle::Entity::find()
+        .all(transaction)
+        .await?;
+    let vehicles_by_id: HashMap<i64, Vehicle> = zinc_vehicle::Entity::find()
+        .all(transaction)
+        .await?
+        .into_iter()
+        .map(|v| (v.id, v.vehicle_id.0))
+        .collect();
+    let mut member_by_code: HashMap<(String, Vehicle), i64> = HashMap::new();
+    for m in memberships {
+        if let Some(&vehicle) = vehicles_by_id.get(&m.zinc_vehicle_id) {
+            let _ = member_by_code.insert(
+                (m.class_name.trim().to_lowercase(), vehicle),
+                m.zinc_vehicle_id,
+            );
+        }
+    }
+
+    let mut missing_classes: BTreeSet<String> = BTreeSet::new();
+    let mut missing_members: BTreeSet<String> = BTreeSet::new();
+
+    for (_, _, combo) in combos {
+        if let Some(class) = &combo.class {
+            let trimmed = class.trim();
+            let lower = trimmed.to_lowercase();
+            if canonical.contains_key(&lower) {
+                for v in &combo.vehicles {
+                    if let ComboVehicleRef::Code(code) = v
+                        && !member_by_code.contains_key(&(lower.clone(), *code))
+                    {
+                        let _ = missing_members.insert(format!("{trimmed}:{code}"));
+                    }
+                }
+            } else {
+                let _ = missing_classes.insert(trimmed.to_owned());
+            }
+        }
+        for class in &combo.classes {
+            let trimmed = class.trim();
+            if !canonical.contains_key(&trimmed.to_lowercase()) {
+                let _ = missing_classes.insert(trimmed.to_owned());
+            }
+        }
+    }
+
+    let missing_classes: Vec<String> = missing_classes.into_iter().collect();
+    let missing_members: Vec<String> = missing_members.into_iter().collect();
 
     ensure!(
-        missing_tracks.is_empty() && missing_vehicles.is_empty() && missing_classes.is_empty(),
-        "zinc combos reference {} missing from ZINC's catalogue; seed assets/zinc/tracks/ and assets/zinc/vehicles.yaml first",
+        missing_classes.is_empty() && missing_members.is_empty(),
+        "zinc combos reference {} missing from ZINC's catalogue; seed assets/zinc/classes.yaml first",
         join_non_empty(
             &[
-                list("zinc track", &missing_tracks),
-                list("zinc vehicle", &missing_vehicles),
                 list("zinc class", &missing_classes),
+                list("class vehicle", &missing_members),
             ],
             ", "
         ),
     );
-    Ok(vehicles_by_class)
+
+    Ok(ClassIndex {
+        canonical,
+        member_by_code,
+    })
 }
 
 fn missing_from(
@@ -292,7 +476,7 @@ where
 
 async fn upsert_vehicle_classes(
     transaction: &DatabaseTransaction,
-    definition: &ZincVehiclesDefinition,
+    definition: &ZincClassesDefinition,
 ) -> anyhow::Result<(bool, Vec<String>)> {
     let existing = zinc_vehicle_class::Entity::find()
         .all(transaction)
@@ -321,36 +505,55 @@ async fn upsert_vehicle_classes(
     sync_rows(transaction, existing, desired).await
 }
 
-async fn upsert_vehicles(
+async fn sync_class_memberships(
     transaction: &DatabaseTransaction,
-    definition: &ZincVehiclesDefinition,
-) -> anyhow::Result<(bool, Vec<String>)> {
-    let existing = zinc_vehicle::Entity::find()
+    definition: &ZincClassesDefinition,
+    spec_ids: &HashMap<SpecKey, i64>,
+) -> anyhow::Result<bool> {
+    let existing: BTreeSet<(String, i64)> = vehicle_class_vehicle::Entity::find()
         .all(transaction)
         .await?
         .into_iter()
-        .map(|row| (row.id.clone(), row))
+        .map(|row| (row.class_name, row.zinc_vehicle_id))
         .collect();
 
-    let mut desired = BTreeMap::new();
+    let mut desired: BTreeSet<(String, i64)> = BTreeSet::new();
     for class in &definition.classes {
         let class_name = class.name.trim().to_owned();
         for entry in &class.vehicles {
-            let id = entry.resolved_id();
-            let model = zinc_vehicle::Model {
-                id: id.clone(),
-                vehicle_id: VehicleId(entry.vehicle),
-                name: entry.name.clone(),
-                class: Some(class_name.clone()),
-                h_mass: i16::from(entry.h_mass),
-                h_tres: i16::from(entry.h_tres),
-                tyres: entry.tyres.clone(),
-            };
-            let _ = desired.insert(id, model);
+            let key = entry_spec_key(entry);
+            let zinc_vehicle_id = spec_ids[&key];
+            let _ = desired.insert((class_name.clone(), zinc_vehicle_id));
         }
     }
 
-    sync_rows(transaction, existing, desired).await
+    if existing == desired {
+        return Ok(false);
+    }
+
+    for (class_name, zinc_vehicle_id) in existing.difference(&desired) {
+        let _ = vehicle_class_vehicle::Entity::delete_by_id((class_name.clone(), *zinc_vehicle_id))
+            .exec(transaction)
+            .await?;
+    }
+
+    let to_insert: Vec<_> = desired
+        .difference(&existing)
+        .map(|(class_name, zinc_vehicle_id)| {
+            vehicle_class_vehicle::Model {
+                class_name: class_name.clone(),
+                zinc_vehicle_id: *zinc_vehicle_id,
+            }
+            .into_active_model()
+        })
+        .collect();
+    if !to_insert.is_empty() {
+        let _ = vehicle_class_vehicle::Entity::insert_many(to_insert)
+            .exec_without_returning(transaction)
+            .await?;
+    }
+
+    Ok(true)
 }
 
 async fn apply_track(
@@ -375,21 +578,79 @@ async fn apply_track(
     Ok(true)
 }
 
+fn resolve_combo_targets(
+    definition: &ZincComboDefinition,
+    class_index: &ClassIndex,
+    spec_ids: &HashMap<SpecKey, i64>,
+) -> (BTreeSet<String>, BTreeMap<i64, Option<String>>) {
+    let mut desired_classes: BTreeSet<String> = BTreeSet::new();
+    let mut desired_vehicles: BTreeMap<i64, Option<String>> = BTreeMap::new();
+
+    if let Some(class_raw) = &definition.class {
+        let lower = class_raw.trim().to_lowercase();
+        let canonical = class_index.canonical[&lower].clone();
+        if definition.vehicles.is_empty() {
+            let _ = desired_classes.insert(canonical);
+        } else {
+            for v in &definition.vehicles {
+                let zv_id = match v {
+                    ComboVehicleRef::Code(code) => {
+                        class_index.member_by_code[&(lower.clone(), *code)]
+                    }
+                    ComboVehicleRef::Spec(spec) => spec_ids[&entry_spec_key(spec)],
+                };
+                let _ = desired_vehicles.insert(zv_id, Some(canonical.clone()));
+            }
+        }
+    } else {
+        for class_raw in &definition.classes {
+            let lower = class_raw.trim().to_lowercase();
+            let _ = desired_classes.insert(class_index.canonical[&lower].clone());
+        }
+        for v in &definition.vehicles {
+            let zv_id = match v {
+                ComboVehicleRef::Code(code) => {
+                    let key = spec_key(
+                        VehicleId(*code),
+                        0,
+                        0,
+                        &crate::tyres::TyreChoices::default(),
+                    );
+                    spec_ids[&key]
+                }
+                ComboVehicleRef::Spec(spec) => spec_ids[&entry_spec_key(spec)],
+            };
+            let _ = desired_vehicles.insert(zv_id, None);
+        }
+    }
+
+    (desired_classes, desired_vehicles)
+}
+
 async fn apply_combo(
     transaction: &DatabaseTransaction,
     id: &str,
+    track_id: &str,
     definition: &ZincComboDefinition,
-    vehicles_by_class: &BTreeMap<String, Vec<String>>,
+    class_index: &ClassIndex,
+    spec_ids: &HashMap<SpecKey, i64>,
 ) -> anyhow::Result<bool> {
     let existing = combo::Entity::find_by_id(id).one(transaction).await?;
-    let existing_vehicles: BTreeSet<String> = combo_vehicle::Entity::find()
+    let existing_classes: BTreeSet<String> = combo_class::Entity::find()
         .select_only()
-        .column(combo_vehicle::Column::ZincVehicleId)
-        .filter(combo_vehicle::Column::ComboId.eq(id))
+        .column(combo_class::Column::ClassName)
+        .filter(combo_class::Column::ComboId.eq(id))
         .into_tuple::<String>()
         .all(transaction)
         .await?
         .into_iter()
+        .collect();
+    let existing_vehicles: BTreeMap<i64, Option<String>> = combo_vehicle::Entity::find()
+        .filter(combo_vehicle::Column::ComboId.eq(id))
+        .all(transaction)
+        .await?
+        .into_iter()
+        .map(|row| (row.zinc_vehicle_id, row.class_name))
         .collect();
 
     let (kind, count) = definition.length.to_columns();
@@ -404,7 +665,7 @@ async fn apply_combo(
         .transpose()?;
     let desired = combo::Model {
         id: id.to_owned(),
-        zinc_track_id: definition.track.clone(),
+        zinc_track_id: track_id.to_owned(),
         race_length_kind: kind.to_owned(),
         race_length: count,
         wind: i16::from(definition.wind),
@@ -422,25 +683,37 @@ async fn apply_combo(
         weight: definition.weight,
     };
 
-    let mut desired_vehicles: BTreeSet<String> = definition
-        .vehicles
-        .iter()
-        .map(|vehicle| vehicle.to_lowercase())
-        .collect();
-    for class in &definition.classes {
-        if let Some(ids) = vehicles_by_class.get(&class.trim().to_lowercase()) {
-            desired_vehicles.extend(ids.iter().cloned());
-        }
-    }
+    let (desired_classes, desired_vehicles) =
+        resolve_combo_targets(definition, class_index, spec_ids);
 
     let combo_changed = existing.as_ref() != Some(&desired);
+    let classes_changed = existing_classes != desired_classes;
     let vehicles_changed = existing_vehicles != desired_vehicles;
-    if !combo_changed && !vehicles_changed {
+    if !combo_changed && !classes_changed && !vehicles_changed {
         return Ok(false);
     }
 
     if combo_changed {
         upsert_one(transaction, existing.is_some(), desired).await?;
+    }
+
+    if classes_changed {
+        let _ = combo_class::Entity::delete_many()
+            .filter(combo_class::Column::ComboId.eq(id))
+            .exec(transaction)
+            .await?;
+        if !desired_classes.is_empty() {
+            let rows = desired_classes.into_iter().map(|class_name| {
+                combo_class::Model {
+                    combo_id: id.to_owned(),
+                    class_name,
+                }
+                .into_active_model()
+            });
+            let _ = combo_class::Entity::insert_many(rows)
+                .exec_without_returning(transaction)
+                .await?;
+        }
     }
 
     if vehicles_changed {
@@ -449,13 +722,16 @@ async fn apply_combo(
             .exec(transaction)
             .await?;
         if !desired_vehicles.is_empty() {
-            let rows = desired_vehicles.into_iter().map(|zinc_vehicle_id| {
-                combo_vehicle::Model {
-                    combo_id: id.to_owned(),
-                    zinc_vehicle_id,
-                }
-                .into_active_model()
-            });
+            let rows = desired_vehicles
+                .into_iter()
+                .map(|(zinc_vehicle_id, class_name)| {
+                    combo_vehicle::Model {
+                        combo_id: id.to_owned(),
+                        zinc_vehicle_id,
+                        class_name,
+                    }
+                    .into_active_model()
+                });
             let _ = combo_vehicle::Entity::insert_many(rows)
                 .exec_without_returning(transaction)
                 .await?;

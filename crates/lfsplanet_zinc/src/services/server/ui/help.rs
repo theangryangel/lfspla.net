@@ -15,8 +15,12 @@ pub(crate) fn render(ucid: ConnectionId, admin: bool, has_motd: bool) -> Node<Ms
             Cmd::Cars,
             "!cars / !track - Venue vehicles and setup requirements",
         ),
-        (Cmd::Rank, "!rank / !stats - Your points and safety rating"),
-        (Cmd::Top, "!top - Leaderboard"),
+        (Cmd::Top, "!top - Leaderboard from #1"),
+        (Cmd::Rank, "!rank - Leaderboard at your position"),
+        (
+            Cmd::Stats,
+            "!stats - Your points, safety rating and incidents",
+        ),
     ] {
         dialog = dialog.choice(label, Msg::HelpCommand(ucid, cmd));
     }

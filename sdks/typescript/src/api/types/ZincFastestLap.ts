@@ -15,6 +15,6 @@ export interface ZincFastestLap {
   set_at: string;
   track: LfsplanetApi.ZincTrack;
   vehicle: LfsplanetApi.ZincVehicle;
-  /** ZINC ladder variant slug (e.g. `fxo3`), if matched against the ladder. */
-  zinc_vehicle_id: string | null;
+  /** ZINC vehicle spec id, if matched against the combo. */
+  zinc_vehicle_id: number | null;
 }

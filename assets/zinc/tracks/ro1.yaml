@@ -4,3 +4,13 @@ times:
   - set: { at: "04:05", date: 21 Jun, utc: 1, speed: 15 }
   - set: { at: "04:25", date: 21 Jun, utc: 1, speed: 25 }
   - set: { at: "08:00", date: 21 Jun, utc: 1, speed: 15 }
+combos:
+  - id: rockingham-issc
+    class: Super Touring
+    length: { laps: 4 }
+    races: 2
+    start: reverse
+  - id: rockingham-issc-fox
+    class: Open Wheel
+    length: { laps: 4 }
+    races: 2

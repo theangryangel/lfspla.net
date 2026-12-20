@@ -43,6 +43,16 @@ impl TyreChoices {
     pub fn names(&self) -> Vec<&'static str> {
         self.0.iter().map(compound_name).collect()
     }
+
+    /// Return a canonically ordered copy (sorted by compound name, deduplicated)
+    /// so JSONB spec comparisons are order-independent.
+    #[must_use]
+    pub fn canonical(&self) -> Self {
+        let mut compounds = self.0.clone();
+        compounds.sort_by_key(compound_name);
+        compounds.dedup();
+        Self(compounds)
+    }
 }
 
 fn compound_name(tyre: &TyreCompound) -> &'static str {

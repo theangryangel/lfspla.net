@@ -5,9 +5,9 @@
 //! and `!top` are loaded on demand from PostgreSQL via `Effects::keyed_task`.
 
 mod cars;
+pub(crate) mod driver;
 mod events;
 mod join;
-pub(crate) mod licence;
 mod race;
 mod scoring;
 mod tyres;
@@ -33,15 +33,14 @@ use insim_extra::{
     world::event::{Connected, Disconnected, WorldReady},
 };
 
-use self::{licence::Driver, race::Race};
+use self::{driver::Driver, race::Race};
 use super::{
     motd::Motd,
     rotation::{DbRotation, ZincCombo, ZincComboMeta, track_site},
     store::Store,
     ui::{
         self,
-        rank::{RankView, Standing},
-        top::{PER_PAGE, TopPage, TopView},
+        top::{PER_PAGE, TopPage, TopTarget, TopView},
     },
 };
 use crate::{safety::format_rating, services::record::DriverName};
@@ -51,12 +50,12 @@ pub(crate) enum Cmd {
     /// This venue's cars and setup requirements. Toggle with !cars or !track.
     #[chat(alias = "track")]
     Cars,
-    /// Your stats and rank, in a panel. Again to close.
-    Stats,
-    /// The leaderboard, a page at a time. Again to close.
+    /// The leaderboard from #1. Again to close.
     Top,
-    /// Your rank, in a panel. Again to close.
+    /// The leaderboard jumped to your position. Again to close.
     Rank,
+    /// Your points, safety rating and incidents. Again to close.
+    Stats,
     /// Reopen the message of the day.
     Motd,
     /// Toggle a private preview of the in-game HUD and prompts.
@@ -80,7 +79,6 @@ const ROTATION_RETRY_DELAY: Duration = Duration::from_secs(5);
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum LoadTask {
     Driver(ConnectionId),
-    Rank(ConnectionId),
     Top(ConnectionId),
     Rotate,
     RetryRotate,
@@ -123,8 +121,8 @@ pub(crate) struct Zinc {
 pub(crate) enum OpenDialog {
     Help,
     Welcome(usize),
-    Cars(cars::CarsNavigation),
-    Rank(RankView),
+    Cars(usize),
+    Stats,
     Top(TopView),
 }
 
@@ -134,7 +132,7 @@ impl OpenDialog {
             Self::Help => Panel::Help,
             Self::Welcome(_) => Panel::Welcome,
             Self::Cars(_) => Panel::Cars,
-            Self::Rank(_) => Panel::Rank,
+            Self::Stats => Panel::Stats,
             Self::Top(_) => Panel::Top,
         }
     }
@@ -145,7 +143,7 @@ pub(crate) enum Panel {
     Help,
     Welcome,
     Cars,
-    Rank,
+    Stats,
     Top,
 }
 
@@ -172,14 +170,9 @@ pub(crate) enum Msg {
         existing: bool,
         result: Result<Driver, String>,
     },
-    RankLoaded {
-        ucid: ConnectionId,
-        result: Result<Standing, String>,
-    },
     WelcomePage(ConnectionId, usize),
-    TopPage(ConnectionId, usize),
-    CarsNavigate(ConnectionId, super::ui::cars::CarsOut),
-    ToggleCars(ConnectionId),
+    TopNavigate(ConnectionId, TopTarget),
+    CarsPage(ConnectionId, usize),
     TopLoaded {
         ucid: ConnectionId,
         result: Result<TopPage, String>,
@@ -207,13 +200,10 @@ impl Zinc {
     }
 
     fn toggle_cars(&mut self, ucid: ConnectionId) -> Effects<Msg> {
-        if self.cars_navigation(ucid).is_some() {
+        if matches!(self.dialog(ucid), Some(OpenDialog::Cars(_))) {
             return self.set_dialog(ucid, None);
         }
-        self.set_dialog(
-            ucid,
-            Some(OpenDialog::Cars(cars::CarsNavigation::default())),
-        )
+        self.set_dialog(ucid, Some(OpenDialog::Cars(0)))
     }
 
     fn toggle_ui_preview(&mut self, ucid: ConnectionId) -> Effects<Msg> {
@@ -476,7 +466,6 @@ impl Zinc {
             None => self.dialogs.remove(&ucid),
         };
         match previous {
-            Some(OpenDialog::Rank(_)) => Effects::new().cancel(LoadTask::Rank(ucid)),
             Some(OpenDialog::Top(_)) => Effects::new().cancel(LoadTask::Top(ucid)),
             _ => Effects::none(),
         }
@@ -510,11 +499,11 @@ impl Zinc {
         }
     }
 
-    fn load_top_page(&mut self, ucid: ConnectionId, page: usize) -> Effects<Msg> {
-        let effects = self.set_dialog(ucid, Some(OpenDialog::Top(TopView::Loading { page })));
+    fn load_top(&mut self, ucid: ConnectionId, uname: String, target: TopTarget) -> Effects<Msg> {
+        let effects = self.set_dialog(ucid, Some(OpenDialog::Top(TopView::Loading { target })));
         let store = self.store.clone();
         effects.keyed_task(LoadTask::Top(ucid), move |_| async move {
-            let result = map_err_string(store.load_top(page, PER_PAGE).await);
+            let result = map_err_string(store.load_top(&uname, target, PER_PAGE).await);
             Msg::TopLoaded { ucid, result }
         })
     }
@@ -648,11 +637,12 @@ fn message(zinc: &mut Zinc, msg: Msg, cx: &Context<'_>) -> Effects<Msg> {
             zinc.set_dialog(ucid, None)
         }
         Msg::Close(..) => Effects::none(),
-        Msg::CarsNavigate(ucid, action) => {
-            zinc.cars_navigate(ucid, action, cx);
+        Msg::CarsPage(ucid, page) => {
+            if let Some(OpenDialog::Cars(slot)) = zinc.dialogs.get_mut(&ucid) {
+                *slot = page;
+            }
             Effects::none()
         }
-        Msg::ToggleCars(ucid) => zinc.toggle_cars(ucid),
         Msg::WelcomePage(ucid, page) => {
             if let Some(OpenDialog::Welcome(slot)) = zinc.dialogs.get_mut(&ucid) {
                 *slot = page;
@@ -665,21 +655,13 @@ fn message(zinc: &mut Zinc, msg: Msg, cx: &Context<'_>) -> Effects<Msg> {
             existing,
             result,
         } => zinc.driver_loaded(ucid, &uname, existing, result, cx),
-        Msg::RankLoaded { ucid, result } => {
-            if let Some(OpenDialog::Rank(slot @ RankView::Loading)) = zinc.dialogs.get_mut(&ucid) {
-                *slot = match result {
-                    Ok(standing) => RankView::Loaded(standing),
-                    Err(error) => {
-                        tracing::error!(?ucid, %error, "failed to load rank");
-                        RankView::Error
-                    }
-                };
-            }
-            Effects::none()
-        }
-        Msg::TopPage(ucid, page) => {
+        Msg::TopNavigate(ucid, target) => {
             if matches!(zinc.dialog(ucid), Some(OpenDialog::Top(_))) {
-                zinc.load_top_page(ucid, page)
+                let uname = cx
+                    .world()
+                    .connection(ucid)
+                    .map_or_default(|connection| connection.uname.clone());
+                zinc.load_top(ucid, uname, target)
             } else {
                 Effects::none()
             }
@@ -748,22 +730,23 @@ fn run_command(
 ) -> Effects<Msg> {
     match cmd {
         Cmd::Cars => zinc.toggle_cars(ucid),
-        Cmd::Stats | Cmd::Rank => {
-            if matches!(zinc.dialog(ucid), Some(OpenDialog::Rank(_))) {
+        Cmd::Stats => {
+            if matches!(zinc.dialog(ucid), Some(OpenDialog::Stats)) {
                 return zinc.set_dialog(ucid, None);
             }
-            let effects = zinc.set_dialog(ucid, Some(OpenDialog::Rank(RankView::Loading)));
-            let store = zinc.store.clone();
-            effects.keyed_task(LoadTask::Rank(ucid), move |_| async move {
-                let result = map_err_string(store.load_rank(&uname).await);
-                Msg::RankLoaded { ucid, result }
-            })
+            zinc.set_dialog(ucid, Some(OpenDialog::Stats))
+        }
+        Cmd::Rank => {
+            if matches!(zinc.dialog(ucid), Some(OpenDialog::Top(_))) {
+                return zinc.set_dialog(ucid, None);
+            }
+            zinc.load_top(ucid, uname, TopTarget::Me)
         }
         Cmd::Top => {
             if matches!(zinc.dialog(ucid), Some(OpenDialog::Top(_))) {
                 return zinc.set_dialog(ucid, None);
             }
-            zinc.load_top_page(ucid, 0)
+            zinc.load_top(ucid, uname, TopTarget::Page(0))
         }
         Cmd::Motd if zinc.motd.is_some() => zinc.set_dialog(ucid, Some(OpenDialog::Welcome(0))),
         Cmd::Motd => Effects::none(),

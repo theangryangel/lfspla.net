@@ -56,8 +56,5 @@ zinc:
 {% for line in zinc_motd.lines %}
       - {{ line | tojson }}
 {% endfor %}
-{% if zinc_motd.button %}
-    button: {{ zinc_motd.button | tojson }}
-{% endif %}
 {% endif %}
 {% endif %}

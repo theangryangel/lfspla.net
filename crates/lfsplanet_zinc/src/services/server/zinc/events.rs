@@ -19,7 +19,7 @@ use time::OffsetDateTime;
 
 use super::{
     Msg, Zinc,
-    licence::{MTC_MAX_BYTES, fit_chat},
+    driver::{MTC_MAX_BYTES, fit_chat},
     race::{Incident, IncidentFeedback, Race},
 };
 use crate::{

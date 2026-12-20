@@ -6,3 +6,16 @@ times:
   - set: { at: "12:00" }
   - set: { at: "17:00", date: 21 Mar, utc: 9, speed: 30 }
   - set: { at: "21:00", date: 21 Mar, utc: 9 }
+combos:
+  - id: kyoto-gp-long
+    class: GTR
+    length: { laps: 4 }
+    races: 2
+    must_pit: true
+    min_players: 3
+  - id: kyoto-gp-long-prototype
+    class: Prototype
+    length: { laps: 4 }
+    races: 2
+    must_pit: true
+    min_players: 3

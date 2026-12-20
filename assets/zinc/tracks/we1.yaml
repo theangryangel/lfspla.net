@@ -3,3 +3,29 @@ track: WE1
 times:
   - live
   - set: { at: "12:00" }
+combos:
+  - id: westhill-national
+    class: Beginner
+    length: { laps: 3 }
+    races: 2
+    min_players: 3
+  - id: westhill-national-entry
+    class: Entry
+    length: { laps: 3 }
+    races: 2
+    min_players: 3
+  - id: westhill-national-fox
+    class: Open Wheel
+    length: { laps: 3 }
+    races: 2
+    min_players: 3
+  - id: westhill-national-gt2-gtr
+    class: GT2
+    length: { laps: 3 }
+    races: 2
+    min_players: 3
+  - id: westhill-national-gtr
+    class: GTR
+    length: { laps: 3 }
+    races: 2
+    min_players: 3

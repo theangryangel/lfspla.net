@@ -1,6 +1,0 @@
-kind: ZincCombo
-track: we5
-length: { laps: 5 }
-races: 2
-start: random
-vehicles: [lx6]
