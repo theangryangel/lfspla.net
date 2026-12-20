@@ -58,7 +58,7 @@ pub struct EntryRecord {
     pub driver: DriverName,
     pub vehicle: Vehicle,
     /// The `zinc_vehicle` variant matched for this entrant, if any.
-    pub zinc_vehicle_id: Option<String>,
+    pub zinc_vehicle_id: Option<i64>,
     /// The per-combo class label for this entrant, if any.
     pub class: Option<String>,
     /// Classified finishing position within `class` (from 1), if applicable.

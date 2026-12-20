@@ -6,3 +6,12 @@ times:
   - set: { at: "12:00" }
   - set: { at: "17:10", date: 21 Mar, utc: -5, speed: 30 }
   - set: { at: "21:00", date: 21 Mar, utc: -5 }
+combos:
+  - id: fern-bay-black-gt2
+    class: GT2
+    length: { laps: 2 }
+    races: 2
+  - id: fern-bay-black-open-wheel
+    class: Open Wheel
+    length: { laps: 2 }
+    races: 2

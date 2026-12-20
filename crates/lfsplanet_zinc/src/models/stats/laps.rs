@@ -10,7 +10,7 @@ pub struct FastestLap {
     pub track_id: TrackId,
     pub track_name: String,
     pub layout: Option<String>,
-    pub zinc_vehicle_id: Option<String>,
+    pub zinc_vehicle_id: Option<i64>,
     pub vehicle_id: VehicleId,
     pub vehicle_name: String,
     pub best_lap_ms: Milliseconds,
@@ -22,7 +22,7 @@ pub struct FastestLap {
 const LAP_PROJECTION: &str = "
     r.track_id, t.name AS track_name, r.layout,
     e.zinc_vehicle_id, e.vehicle_id,
-    COALESCE(zv.name, v.name) AS vehicle_name,
+    v.name AS vehicle_name,
     e.best_lap_ms, e.player_id, r.id AS round_id,
     r.started_at AS set_at
 FROM zinc_round_entry e
@@ -41,7 +41,6 @@ pub async fn fastest_laps(database: &impl ConnectionTrait) -> Result<Vec<Fastest
             "SELECT * FROM (
                  SELECT DISTINCT ON (r.track_id, r.layout, e.zinc_vehicle_id, e.vehicle_id)
                         {LAP_PROJECTION}
-                 LEFT JOIN zinc_vehicle zv ON zv.id = e.zinc_vehicle_id
                  WHERE e.best_lap_ms IS NOT NULL
                  ORDER BY r.track_id, r.layout, e.zinc_vehicle_id, e.vehicle_id, e.best_lap_ms, r.started_at, r.id
              ) laps
@@ -59,7 +58,7 @@ pub async fn circuit_fastest_laps(
     database: &impl ConnectionTrait,
     track: TrackId,
     layout: Option<&str>,
-    zinc_vehicle_ids: &[String],
+    zinc_vehicle_ids: &[i64],
 ) -> Result<Vec<FastestLap>, DbErr> {
     if zinc_vehicle_ids.is_empty() {
         return Ok(Vec::new());
@@ -70,7 +69,6 @@ pub async fn circuit_fastest_laps(
             "SELECT * FROM (
                  SELECT DISTINCT ON (e.zinc_vehicle_id)
                         {LAP_PROJECTION}
-                 JOIN zinc_vehicle zv ON zv.id = e.zinc_vehicle_id
                  WHERE e.best_lap_ms IS NOT NULL
                    AND r.track_id = $1
                    AND r.layout IS NOT DISTINCT FROM $2

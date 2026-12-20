@@ -121,15 +121,23 @@ async fn a_race_is_written_whole(pool: sqlx::PgPool) -> anyhow::Result<()> {
         (amy_driver.points, amy_driver.yellows, amy_driver.collisions),
         (1, 0, 1)
     );
-    let bob_rank = store.load_rank("bob").await?;
-    assert_eq!(
-        (bob_rank.position, bob_rank.of, bob_rank.points),
-        (Some(1), 2, 2)
-    );
-    let cat_rank = store.load_rank("cat").await?;
-    assert_eq!((cat_rank.position, cat_rank.of), (None, 2));
-    let top = store.load_top(0, 8).await?;
+    let amy_me = store
+        .load_top("amy", crate::services::server::store::TopTarget::Me, 1)
+        .await?;
+    assert_eq!((amy_me.page, amy_me.pages, amy_me.me_page), (1, 2, Some(1)));
+    assert_eq!(amy_me.entries.len(), 1);
+    assert_eq!(amy_me.entries[0].uname, "amy");
+
+    let cat_me = store
+        .load_top("cat", crate::services::server::store::TopTarget::Me, 8)
+        .await?;
+    assert_eq!((cat_me.page, cat_me.me_page), (0, None));
+
+    let top = store
+        .load_top("bob", crate::services::server::store::TopTarget::Page(0), 8)
+        .await?;
     assert_eq!(top.entries.len(), 2);
+    assert_eq!(top.me_page, Some(0));
     assert_eq!(top.entries[0].uname, "bob");
     assert_eq!(top.entries[1].uname, "amy");
     Ok(())

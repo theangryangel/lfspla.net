@@ -6,3 +6,28 @@ times:
   - set: { at: "12:00" }
   - set: { at: "17:00", date: 21 Mar, utc: 9, speed: 30 }
   - set: { at: "21:00", date: 21 Mar, utc: 9 }
+combos:
+  - id: kyoto-national
+    class: Beginner
+    length: { laps: 3 }
+    races: 2
+    min_players: 3
+  - id: kyoto-national-entry
+    class: Entry
+    length: { laps: 3 }
+    races: 2
+    min_players: 3
+  - id: kyoto-national-fox
+    class: Open Wheel
+    length: { laps: 4 }
+    races: 2
+  - id: kyoto-national-tb3-tbo
+    class: TB3
+    length: { laps: 3 }
+    races: 2
+    min_players: 3
+  - id: kyoto-national-tbo
+    class: TBO
+    length: { laps: 3 }
+    races: 2
+    min_players: 3

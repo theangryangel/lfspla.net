@@ -101,14 +101,10 @@ impl Default for AnnouncerSettings {
 
 /// The message of the day.
 #[derive(Clone, Debug, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
 pub struct MotdSettings {
     pub title: String,
     /// Paragraphs are wrapped to fit the welcome dialog and paginated.
     /// LFS colour codes (`^3`) work.
     #[serde(default)]
     pub lines: Vec<String>,
-    /// The close button's label. `CLOSE` if left out.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub button: Option<String>,
 }

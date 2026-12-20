@@ -31,7 +31,6 @@ pub(crate) const WIDTH: u16 = 38;
 /// Right margin when no native lap/position counter is shown (lobby & garage).
 pub(crate) const GARAGE_RIGHT_INSET: u16 = 2;
 pub(crate) const VENUE_WIDTH: u16 = 34;
-pub(crate) const LOBBY_CARS_WIDTH: u16 = 30;
 pub(crate) const LOBBY_GAP: u16 = 1;
 pub(crate) const GARAGE_WIDTH: u16 = 90;
 pub(crate) const GARAGE_COUNTDOWN_WIDTH: u16 = 34;
@@ -80,9 +79,9 @@ pub(crate) fn render(
     if in_lobby
         && matches!(cx.director().phase, DirectorPhase::Ready { .. })
         && !zinc.is_setting_up(cx)
+        && let Some(venue) = zinc.active_combo(cx).map(ZincCombo::display_name)
     {
-        let venue = zinc.active_combo(cx).map(ZincCombo::display_name);
-        lobby_bar(ucid, venue, text)
+        lobby_bar(venue, text)
     } else {
         button(text, right)
     }
@@ -109,32 +108,21 @@ fn venue_pill(venue: &str) -> Node<Msg> {
         .flex_shrink(0)
 }
 
-fn lobby_bar(ucid: ConnectionId, venue: Option<&str>, status: String) -> Node<Msg> {
+fn lobby_bar(venue: &str, status: String) -> Node<Msg> {
     let style = BtnStyle::default().light().white();
-    let mut items = Vec::new();
-    if let Some(venue) = venue {
-        items.push(venue_pill(venue));
-    }
-    items.push(
-        ui::clickable("^3Show available vehicles", style, Msg::ToggleCars(ucid))
-            .key("lobby-cars")
-            .w(LOBBY_CARS_WIDTH)
-            .h(BUTTON_HEIGHT)
-            .flex_shrink(0),
-    );
-    items.push(
+    ui::row([
+        venue_pill(venue),
         ui::text(status, style)
             .key("topbar-status")
             .w(WIDTH)
             .h(BUTTON_HEIGHT)
             .flex_shrink(0),
-    );
-    ui::row(items)
-        .gap(LOBBY_GAP)
-        .position_fixed()
-        .top(0)
-        .right(GARAGE_RIGHT_INSET)
-        .h(BUTTON_HEIGHT)
+    ])
+    .gap(LOBBY_GAP)
+    .position_fixed()
+    .top(0)
+    .right(GARAGE_RIGHT_INSET)
+    .h(BUTTON_HEIGHT)
 }
 
 fn garage_bar_view(ucid: ConnectionId, bar: GarageBar, countdown: Option<String>) -> Node<Msg> {

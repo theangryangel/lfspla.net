@@ -20,7 +20,10 @@ use time::OffsetDateTime;
 use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::{router::OpenApiRouter, routes};
 
-use super::{ZincApiState, ZincCircuit, ZincRaceLength, ZincVehicle};
+use super::{
+    ZincApiState, ZincCircuit, ZincRaceLength, ZincVehicle,
+    catalogue::{self, ZincCatalogueVehicle},
+};
 use lfsplanet_api_core::{
     ApiError, ErrorResponse, PaginatedResponse, PaginationQuery, PlayerSummary, TrackSummary,
     attachments::{self, Attachment},
@@ -72,9 +75,9 @@ pub(crate) struct ZincRaceSummary {
 pub(crate) struct ZincRaceResult {
     player: PlayerSummary,
     vehicle: ZincVehicle,
-    /// ZINC ladder variant slug (e.g. `fxo3`), if matched against the combo.
+    /// ZINC vehicle variant (with performance and tyre restrictions), if matched against the combo.
     #[schema(required)]
-    zinc_vehicle_id: Option<String>,
+    zinc_vehicle: Option<ZincCatalogueVehicle>,
     /// Per-combo class label (e.g. `Class A`), if the race was multi-class.
     #[schema(required)]
     class: Option<String>,
@@ -178,7 +181,11 @@ pub(crate) async fn get_race(
         .chain(race.winner_id)
         .chain(incidents.iter().map(|inc| inc.player_id))
         .chain(incidents.iter().filter_map(|inc| inc.other_player_id));
-    let mut players = PlayerSummary::load_by_ids(&state.database, player_ids).await?;
+    let zinc_vehicle_ids = results.iter().filter_map(|row| row.zinc_vehicle_id);
+    let (mut players, zinc_vehicles) = tokio::try_join!(
+        PlayerSummary::load_by_ids(&state.database, player_ids),
+        catalogue::load_vehicles_by_ids(&state, zinc_vehicle_ids),
+    )?;
     let names: HashMap<i64, String> = players
         .iter()
         .map(|(&id, p)| (id, p.display_name.clone()))
@@ -191,10 +198,15 @@ pub(crate) async fn get_race(
     let results = results
         .into_iter()
         .filter_map(|row| {
+            let zinc_vehicle = row.zinc_vehicle_id.and_then(|id| {
+                let mut vehicle = zinc_vehicles.get(&id)?.clone();
+                vehicle.class.clone_from(&row.class);
+                Some(vehicle)
+            });
             Some(ZincRaceResult {
                 player: players.remove(&row.player_id)?,
                 vehicle: ZincVehicle::new(&row.vehicle_id, row.vehicle_name),
-                zinc_vehicle_id: row.zinc_vehicle_id,
+                zinc_vehicle,
                 class: row.class,
                 class_position: row.class_position,
                 status: row.status,

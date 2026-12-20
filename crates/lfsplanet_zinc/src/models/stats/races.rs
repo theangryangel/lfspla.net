@@ -67,20 +67,19 @@ SELECT r.id, r.upvotes, r.downvotes, r.combo_id, zt.id AS circuit_id, COALESCE(z
        r.race_length, r.safety_mode, r.replay_attachment_id, r.started_at, r.ended_at,
        (SELECT COUNT(*) FROM zinc_round_entry e WHERE e.round_id = r.id) AS drivers,
        w.player_id AS winner_id, w.vehicle_id AS winner_vehicle_id,
-       COALESCE(wzv.name, wv.name) AS winner_vehicle_name
+       wv.name AS winner_vehicle_name
 FROM zinc_round r
 JOIN track t ON t.id = r.track_id
 LEFT JOIN zinc_combo c ON c.id = r.combo_id
 LEFT JOIN zinc_track zt ON zt.id = c.zinc_track_id
 LEFT JOIN LATERAL (
-    SELECT e.player_id, e.vehicle_id, e.zinc_vehicle_id
+    SELECT e.player_id, e.vehicle_id
     FROM zinc_round_entry e
     WHERE e.round_id = r.id AND e.finish_position = 1
     ORDER BY e.player_id ASC
     LIMIT 1
 ) w ON TRUE
-LEFT JOIN vehicle wv ON wv.id = w.vehicle_id
-LEFT JOIN zinc_vehicle wzv ON wzv.id = w.zinc_vehicle_id";
+LEFT JOIN vehicle wv ON wv.id = w.vehicle_id";
 
 /// Which races to list.
 #[derive(Debug, Clone, Default)]
@@ -141,7 +140,7 @@ pub struct RaceResult {
     pub player_id: i64,
     pub vehicle_id: VehicleId,
     pub vehicle_name: String,
-    pub zinc_vehicle_id: Option<String>,
+    pub zinc_vehicle_id: Option<i64>,
     pub class: Option<String>,
     pub class_position: Option<i16>,
     pub grid_position: Option<i16>,
@@ -164,13 +163,12 @@ pub async fn results(
 ) -> Result<Vec<RaceResult>, DbErr> {
     RaceResult::find_by_statement(Statement::from_sql_and_values(
         DbBackend::Postgres,
-        "SELECT e.player_id, e.vehicle_id, COALESCE(zv.name, v.name) AS vehicle_name,
+        "SELECT e.player_id, e.vehicle_id, v.name AS vehicle_name,
                 e.zinc_vehicle_id, e.class, e.class_position, e.grid_position, e.status,
                 e.finish_position, e.race_time_ms, e.best_lap_ms, e.best_lap_number,
                 e.laps_done, e.pit_stops, e.points, e.safety_delta, e.safety_after
          FROM zinc_round_entry e
          JOIN vehicle v ON v.id = e.vehicle_id
-         LEFT JOIN zinc_vehicle zv ON zv.id = e.zinc_vehicle_id
          WHERE e.round_id = $1
          ORDER BY e.finish_position ASC NULLS LAST, e.laps_done DESC, e.player_id ASC",
         [round_id.into()],

@@ -15,7 +15,6 @@ const LINES_PER_PAGE: usize = 20;
 pub(crate) struct Motd {
     title: String,
     lines: Vec<String>,
-    button: String,
     width: u16,
 }
 
@@ -29,7 +28,6 @@ impl Motd {
                 .iter()
                 .flat_map(|line| wrap(line, text_capacity(inner_width(width))))
                 .collect(),
-            button: settings.button.clone().unwrap_or_else(|| "CLOSE".into()),
             width,
         }
     }
@@ -48,8 +46,6 @@ impl Motd {
         if pages > 1 {
             dialog = dialog.pagination(page, pages, |page| Msg::WelcomePage(ucid, page));
         }
-        dialog
-            .button(&self.button, Msg::Close(Panel::Welcome, ucid))
-            .build()
+        dialog.close(Msg::Close(Panel::Welcome, ucid)).build()
     }
 }

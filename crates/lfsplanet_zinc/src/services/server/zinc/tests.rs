@@ -18,7 +18,7 @@ use insim_extra::{
 };
 use tokio::sync::mpsc::UnboundedReceiver;
 
-use super::{licence::VehicleEntry, *};
+use super::*;
 use crate::{
     models::entry::EntryStatus,
     race_length::RaceLength,
@@ -195,13 +195,10 @@ fn assert_rejects(effects: &Effects<Msg>) {
     );
 }
 
-fn combo_entry(id: &str, mut entry: VehicleEntry, class: Option<&str>) -> ZincComboEntry {
-    if class.is_some() {
-        entry.class = class.map(str::to_owned);
-    }
+fn combo_entry(id: i64, vehicle: Vehicle, class: Option<&str>) -> ZincComboEntry {
     ZincComboEntry {
-        zinc_vehicle_id: id.into(),
-        entry,
+        class: class.map(str::to_owned),
+        ..ZincComboEntry::unrestricted(id, vehicle)
     }
 }
 
@@ -350,9 +347,9 @@ fn joins_enforce_venue_cars_and_mismatched_tracks() {
         combo_meta(
             "bl1",
             vec![
-                combo_entry("uf1", VehicleEntry::unrestricted(Vehicle::Uf1), None),
-                combo_entry("xrg", VehicleEntry::unrestricted(Vehicle::Xrg), None),
-                combo_entry("fxo", VehicleEntry::unrestricted(Vehicle::Fxo), None),
+                combo_entry(1, Vehicle::Uf1, None),
+                combo_entry(2, Vehicle::Xrg, None),
+                combo_entry(3, Vehicle::Fxo, None),
             ],
         ),
     );
@@ -378,8 +375,8 @@ fn joins_enforce_venue_cars_and_mismatched_tracks() {
         combo_meta(
             "bl3",
             vec![
-                combo_entry("uf1", VehicleEntry::unrestricted(Vehicle::Uf1), None),
-                combo_entry("xrg", VehicleEntry::unrestricted(Vehicle::Xrg), None),
+                combo_entry(1, Vehicle::Uf1, None),
+                combo_entry(2, Vehicle::Xrg, None),
             ],
         ),
     );
@@ -400,30 +397,22 @@ fn joins_enforce_venue_cars_and_mismatched_tracks() {
 
 #[test]
 fn handicap_variants_enforce_setup() {
-    let fxo3 = VehicleEntry {
+    let fxo3 = ZincComboEntry {
         handicap: Handicap::new(0, 25),
-        ..VehicleEntry::unrestricted(Vehicle::Fxo)
+        class: Some("Class B".into()),
+        ..ZincComboEntry::unrestricted(10, Vehicle::Fxo)
     };
-    let fxo = VehicleEntry::unrestricted(Vehicle::Fxo);
+    let fxo = combo_entry(11, Vehicle::Fxo, Some("Class A"));
     let mut h = Harness::with_bob("AS1");
     let as1: Track = "AS1".parse().unwrap();
 
     let multi = zinc_combo(
         DirectorConfig::untimed(as1).vehicles([Vehicle::Fxo]),
-        combo_meta(
-            "aston-cadet",
-            vec![
-                combo_entry("fxo3", fxo3.clone(), Some("Class B")),
-                combo_entry("fxo", fxo, Some("Class A")),
-            ],
-        ),
+        combo_meta("aston-cadet", vec![fxo3.clone(), fxo]),
     );
     let single = zinc_combo(
         DirectorConfig::untimed(as1).vehicles([Vehicle::Fxo]),
-        combo_meta(
-            "aston-cadet",
-            vec![combo_entry("fxo3", fxo3, Some("Class B"))],
-        ),
+        combo_meta("aston-cadet", vec![fxo3]),
     );
 
     let restricted = Npl {
@@ -449,49 +438,37 @@ fn handicap_variants_enforce_setup() {
 }
 
 #[test]
-fn cars_dialog_skips_class_picker_for_single_class_combos() {
+fn cars_dialog_flattens_single_and_multi_class_combos() {
     let mut h = Harness::with_bob("BL1");
     let single = zinc_combo(
         DirectorConfig::untimed("BL1".parse().unwrap()).vehicles([Vehicle::Uf1]),
         combo_meta(
             "bl1-beginner",
-            vec![combo_entry(
-                "uf1b",
-                VehicleEntry::unrestricted(Vehicle::Uf1),
-                Some("Beginner"),
-            )],
+            vec![combo_entry(1, Vehicle::Uf1, Some("Beginner"))],
         ),
     );
     let _ = h.chat_cmd(BOB_UCID, "!cars");
     h.zinc.state_mut().active_combo = Some(single.clone());
     let cx = make_cx(&h.world, h.now, Some(&single));
     let page = h.zinc.state().cars_page(BOB_UCID, &cx).unwrap();
-    assert!(matches!(
-        page.content,
-        ui::cars::CarsContent::Vehicles {
-            show_back: false,
-            ..
-        }
-    ));
+    assert_eq!(page.class.as_deref(), Some("Beginner"));
+    assert_eq!(page.rows.len(), 1);
 
     let multi = zinc_combo(
         DirectorConfig::untimed("BL1".parse().unwrap()).vehicles([Vehicle::Uf1, Vehicle::Xrg]),
         combo_meta(
             "bl1-multi",
             vec![
-                combo_entry(
-                    "uf1b",
-                    VehicleEntry::unrestricted(Vehicle::Uf1),
-                    Some("Beginner"),
-                ),
-                combo_entry("xrg", VehicleEntry::unrestricted(Vehicle::Xrg), Some("TB3")),
+                combo_entry(1, Vehicle::Uf1, Some("Beginner")),
+                combo_entry(2, Vehicle::Xrg, Some("TB3")),
             ],
         ),
     );
     h.zinc.state_mut().active_combo = Some(multi.clone());
     let cx = make_cx(&h.world, h.now, Some(&multi));
     let page = h.zinc.state().cars_page(BOB_UCID, &cx).unwrap();
-    assert!(matches!(page.content, ui::cars::CarsContent::Classes(ref c) if c.len() == 2));
+    assert_eq!(page.class, None);
+    assert_eq!(page.rows.len(), 2);
 }
 
 #[test]
@@ -499,11 +476,11 @@ fn tyre_restrictions_enforced_on_join_pit_and_session_start() {
     use TyreCompound::{Hybrid, NoChange, RoadNormal, RoadSuper};
 
     let mut h = Harness::with_bob("BL1");
-    let mut entry = VehicleEntry::unrestricted(Vehicle::Xfg);
+    let mut entry = ZincComboEntry::unrestricted(1, Vehicle::Xfg);
     entry.tyres = TyreChoices(vec![RoadNormal, RoadSuper]);
     let combo = zinc_combo(
         DirectorConfig::untimed("BL1".parse().unwrap()).vehicles([Vehicle::Xfg]),
-        combo_meta("tyre-test", vec![combo_entry("xfg", entry, None)]),
+        combo_meta("tyre-test", vec![entry]),
     );
 
     // Mixing permitted compounds is legal; any disallowed wheel rejects join.
@@ -663,14 +640,10 @@ fn race_recording_tracks_results_layout_variants_and_departed_drivers() {
             .layout(Layout::Axload("Park Life Circuit V1".into())),
         combo_meta(
             "park-life",
-            vec![combo_entry(
-                "fxo3",
-                VehicleEntry {
-                    handicap: Handicap::new(0, 25),
-                    ..VehicleEntry::unrestricted(Vehicle::Fxo)
-                },
-                None,
-            )],
+            vec![ZincComboEntry {
+                handicap: Handicap::new(0, 25),
+                ..ZincComboEntry::unrestricted(42, Vehicle::Fxo)
+            }],
         ),
     );
     let _ = h.feed(Axi {
@@ -705,7 +678,7 @@ fn race_recording_tracks_results_layout_variants_and_departed_drivers() {
     let race = h.records.try_recv().expect("race recorded");
     assert_eq!(race.length, RaceLength::Laps(3));
     assert_eq!(race.layout.as_deref(), Some("Park Life Circuit V1"));
-    assert_eq!(race.entries[0].zinc_vehicle_id.as_deref(), Some("fxo3"));
+    assert_eq!(race.entries[0].zinc_vehicle_id, Some(42));
     assert_eq!(race.entries[0].points, 1);
 
     let _ = h.feed(Pll {
@@ -778,14 +751,7 @@ fn join_request_rejected_while_director_is_setting_up() {
     let mut h = Harness::with_bob("KY1X");
     let combo = zinc_combo(
         DirectorConfig::untimed("KY1X".parse().unwrap()).vehicles([Vehicle::Uf1]),
-        combo_meta(
-            "ky1x",
-            vec![combo_entry(
-                "uf1",
-                VehicleEntry::unrestricted(Vehicle::Uf1),
-                None,
-            )],
-        ),
+        combo_meta("ky1x", vec![combo_entry(1, Vehicle::Uf1, None)]),
     );
     h.zinc.state_mut().active_combo = Some(combo.clone());
     let req = Npl {
@@ -824,14 +790,10 @@ fn startup_players_loaded_hydrates_setups_and_enforces_tyres() {
         DirectorConfig::untimed("BL1".parse().unwrap()).vehicles([Vehicle::Uf1]),
         combo_meta(
             "bl1",
-            vec![combo_entry(
-                "uf1",
-                VehicleEntry {
-                    tyres: TyreChoices(vec![TyreCompound::RoadNormal]),
-                    ..VehicleEntry::unrestricted(Vehicle::Uf1)
-                },
-                None,
-            )],
+            vec![ZincComboEntry {
+                tyres: TyreChoices(vec![TyreCompound::RoadNormal]),
+                ..ZincComboEntry::unrestricted(1, Vehicle::Uf1)
+            }],
         ),
     );
     let npl = Npl {

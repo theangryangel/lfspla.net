@@ -184,15 +184,16 @@ pub async fn team_standings(
     Ok((rows, total))
 }
 
-/// One row of the in-game `!top` leaderboard.
+/// One row of the in-game `!top` / `!rank` leaderboard.
 #[derive(Debug, Clone, FromQueryResult)]
 pub(crate) struct TopRow {
     pub(crate) position: i64,
     pub(crate) uname: String,
     pub(crate) points: i64,
+    pub(crate) safety_rating: i16,
 }
 
-/// One page of standings with LFS usernames, for `!top`.
+/// One page of standings with LFS usernames, for `!top` / `!rank`.
 pub(crate) async fn standings_page(
     database: &impl ConnectionTrait,
     limit: u64,
@@ -202,7 +203,7 @@ pub(crate) async fn standings_page(
         DbBackend::Postgres,
         format!(
             "{}
-             SELECT r.position, p.lfs_username AS uname, r.points
+             SELECT r.position, p.lfs_username AS uname, r.points, r.safety_rating
              FROM ranked r
              JOIN player p ON p.id = r.player_id
              ORDER BY r.position

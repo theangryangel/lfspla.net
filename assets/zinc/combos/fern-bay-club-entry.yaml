@@ -1,7 +1,0 @@
-kind: ZincCombo
-track: fe1
-length: { laps: 3 }
-races: 2
-must_pit: true
-start: reverse
-classes: [Entry]

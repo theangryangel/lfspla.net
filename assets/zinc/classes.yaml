@@ -1,50 +1,37 @@
-kind: ZincVehicles
+kind: ZincClasses
 # ZINC vehicle classes and variants (optional ballast, intake restriction, and tyre rules).
 classes:
   - name: Beginner
     description: Captain slow
     vehicles:
       - vehicle: UF1
-        id: uf1b
         h_tres: 20
-      - id: a4c485
-        vehicle: A4C485
+      - vehicle: A4C485
 
   - name: Entry
     description: Entry machinery and hot hatches
     vehicles:
       - vehicle: UF1
-      - id: xfg90
-        vehicle: XFG
+      - vehicle: XFG
         h_tres: 20
       - vehicle: 1DFF72
         h_tres: 15
-      - id: a6dfb4
-        vehicle: A6DFB4
+      - vehicle: A6DFB4
         h_tres: 20
 
   - name: TB3
     description: Clubman touring cars and Baby UFR
     vehicles:
       - vehicle: XRG
-      - id: ufb
-        vehicle: UFR
-        name: Baby UFR
+      - vehicle: UFR
         h_tres: 45
-      - id: fxo3
-        vehicle: FXO
-        name: FXO3
+      - vehicle: FXO
         h_tres: 31
-      - id: rb43
-        vehicle: RB4
-        name: RB43
+      - vehicle: RB4
         h_tres: 30
-      - id: xrt3
-        vehicle: XRT
-        name: XRT3
+      - vehicle: XRT
         h_tres: 30
-      - id: f7be47
-        vehicle: F7BE47
+      - vehicle: F7BE47
 
   - name: TBO
     description: Unrestricted turbo road cars
@@ -53,13 +40,10 @@ classes:
       - vehicle: RB4
       - vehicle: FXO
       - vehicle: LX4
-      - id: 9e7fba
-        vehicle: 9E7FBA
-      - id: 71e9a5
-        vehicle: 71E9A5
+      - vehicle: 9E7FBA
+      - vehicle: 71E9A5
         tyres: [RoadSuper]
-      - id: 2d8d16
-        vehicle: 2D8D16
+      - vehicle: 2D8D16
         tyres: [RoadSuper]
 
   - name: Ronys
@@ -67,193 +51,155 @@ classes:
     # Event configuration exclusions below are notes, not enforced by Zinc.
     vehicles:
       # 8JFZ SUPERCELESTRAL
-      - id: ronys-56d573
-        vehicle: "56D573"
+      - vehicle: "56D573"
         h_tres: 10
         tyres: [RoadSuper]
       # ACOSTA STARLIN
-      - id: ronys-b9747e
-        vehicle: "B9747E"
+      - vehicle: "B9747E"
         h_tres: 19
         h_mass: 180
         tyres: [RoadSuper]
       # ADDA AR-EIGHT V10
-      - id: ronys-5587cd
-        vehicle: "5587CD"
+      - vehicle: "5587CD"
         h_tres: 35
         tyres: [RoadSuper]
       # BARSTOW MUSCLE IV
-      - id: ronys-b92df2
-        vehicle: "B92DF2"
+      - vehicle: "B92DF2"
         h_tres: 8
         tyres: [RoadSuper]
       # BAVARIA A34 N POWER
-      - id: ronys-c0d120
-        vehicle: "C0D120"
+      - vehicle: "C0D120"
         h_tres: 1
         tyres: [RoadSuper]
       # CAMMERA 730 TURBO
-      - id: ronys-4b83b7
-        vehicle: "4B83B7"
+      - vehicle: "4B83B7"
         h_tres: 11
         tyres: [RoadSuper]
       # CZR LUXURY SEDAN
-      - id: ronys-bd69b6
-        vehicle: "BD69B6"
+      - vehicle: "BD69B6"
         h_tres: 17
         tyres: [RoadSuper]
       # DASH 46
-      - id: ronys-e28e9a
-        vehicle: "E28E9A"
+      - vehicle: "E28E9A"
         h_tres: 12
         tyres: [RoadSuper]
       # DORITO FD7
-      - id: ronys-b488fe
-        vehicle: "B488FE"
+      - vehicle: "B488FE"
         h_tres: 12
         tyres: [RoadSuper]
       # DORITO FD7 SR
-      - id: ronys-6450b4
-        vehicle: "6450B4"
+      - vehicle: "6450B4"
         h_tres: 21
         tyres: [RoadSuper]
       # FEND TORUS
-      - id: ronys-4d8e4c
-        vehicle: "4D8E4C"
+      - vehicle: "4D8E4C"
         h_tres: 2
         tyres: [RoadSuper]
       # FEND TORUS T
-      - id: ronys-f88735
-        vehicle: "F88735"
+      - vehicle: "F88735"
         h_tres: 28
         tyres: [RoadSuper]
       # FRAUD WHEELER E2
-      - id: ronys-5e9e67
-        vehicle: "5E9E67"
+      - vehicle: "5E9E67"
         h_tres: 12
         tyres: [RoadSuper]
       # FREUD SERRA
-      - id: ronys-9719ce
-        vehicle: "9719CE"
+      - vehicle: "9719CE"
         tyres: [RoadSuper]
       # FXO Turbo
-      - id: ronys-fxo
-        vehicle: "FXO"
+      - vehicle: "FXO"
         h_tres: 5
         tyres: [RoadSuper]
       # FZ50
-      - id: ronys-fz5
-        vehicle: "FZ5"
+      - vehicle: "FZ5"
         h_tres: 19
         tyres: [RoadSuper]
       # FZ70 4GTS
-      - id: ronys-4f25e3
-        vehicle: "4F25E3"
+      - vehicle: "4F25E3"
         h_tres: 40
         tyres: [RoadSuper]
       # GT-V 2600GTX
-      - id: ronys-9fe8e6
-        vehicle: "9FE8E6"
+      - vehicle: "9FE8E6"
         tyres: [RoadSuper]
       # GT-V32 SC
-      - id: ronys-4ea759
-        vehicle: "4EA759"
+      - vehicle: "4EA759"
         h_tres: 4
         tyres: [RoadSuper]
       # GT-V34
-      - id: ronys-a90406
-        vehicle: "A90406"
+      - vehicle: "A90406"
         h_tres: 6
         tyres: [RoadSuper]
       # GT-V34 MINE9
-      - id: ronys-256994
-        vehicle: "256994"
+      - vehicle: "256994"
         h_tres: 48
         tyres: [RoadSuper]
       # HIMALAYA 1000T10
-      - id: ronys-72441b
-        vehicle: "72441B"
+      - vehicle: "72441B"
         h_tres: 14
         tyres: [RoadSuper]
       # IMPREZZIVE B2
-      - id: ronys-2dc3b3
-        vehicle: "2DC3B3"
+      - vehicle: "2DC3B3"
         h_tres: 19
         tyres: [RoadSuper]
       # MZ-S ROADSTER
-      - id: ronys-640c27
-        vehicle: "640C27"
+      - vehicle: "640C27"
         h_mass: 140
         tyres: [RoadSuper]
       # MZG SEDAN
-      - id: ronys-702a5d
-        vehicle: "702A5D"
+      - vehicle: "702A5D"
         h_tres: 16
         tyres: [RoadSuper]
       # N.400S
-      - id: ronys-2d8f2a
-        vehicle: "2D8F2A"
+      - vehicle: "2D8F2A"
         h_tres: 22
         tyres: [RoadSuper]
       # PIRAN FIREFLY 200
-      - id: ronys-41a2a0
-        vehicle: "41A2A0"
+      - vehicle: "41A2A0"
         h_mass: 75
         tyres: [RoadSuper]
       # POSCHER CAYNAM 718
-      - id: ronys-a949f9
-        vehicle: "A949F9"
+      - vehicle: "A949F9"
         h_tres: 16
         tyres: [RoadSuper]
       # Raceabout 06
-      - id: ronys-rac
-        vehicle: "RAC"
+      - vehicle: "RAC"
         h_tres: 23
         h_mass: 160
         tyres: [RoadSuper]
       # RB4 GT
-      - id: ronys-rb4
-        vehicle: "RB4"
+      - vehicle: "RB4"
         h_tres: 1
         tyres: [RoadSuper]
       # ROKU TROENO
-      - id: ronys-440cb0
-        vehicle: "440CB0"
+      - vehicle: "440CB0"
         h_mass: 40
         tyres: [RoadSuper]
       # SALIVA15
-      - id: ronys-8e9739
-        vehicle: "8E9739"
+      - vehicle: "8E9739"
         tyres: [RoadSuper]
       # TALOT SUNS LOMIS
-      - id: ronys-33c881
-        vehicle: "33C881"
+      - vehicle: "33C881"
         h_tres: 10
         h_mass: 102
         tyres: [RoadSuper]
       # VSI-V2000
-      - id: ronys-99d573
-        vehicle: "99D573"
+      - vehicle: "99D573"
         tyres: [RoadSuper]
       # XF COUPE TURBO
-      - id: ronys-dc52a5
-        vehicle: "DC52A5"
+      - vehicle: "DC52A5"
         h_mass: 25
         tyres: [RoadSuper]
       # XF TURBO 5
-      - id: ronys-343381
-        vehicle: "343381"
+      - vehicle: "343381"
         h_mass: 10
         tyres: [RoadSuper]
       # XM-5 94 TURBO
-      - id: ronys-ae6aad
-        vehicle: "AE6AAD"
+      - vehicle: "AE6AAD"
         h_tres: 7
         h_mass: 120
         tyres: [RoadSuper]
       # XR GT Turbo
-      - id: ronys-xrt
-        vehicle: "XRT"
+      - vehicle: "XRT"
         h_tres: 2
         tyres: [RoadSuper]
 
@@ -262,8 +208,7 @@ classes:
     vehicles:
       - vehicle: RAC
       - vehicle: FZ5
-      - id: "9283e8"
-        vehicle: "9283E8"
+      - vehicle: "9283E8"
         tyres: [RoadSuper]
       - vehicle: LX6
 
@@ -276,28 +221,17 @@ classes:
   - name: GT2
     description: NDR GT2, GT4, and JGT machinery
     vehicles:
-      - id: fz2
-        vehicle: FZR
-        name: FZ2
+      - vehicle: FZR
         h_tres: 20
-      - id: fx2
-        vehicle: FXR
-        name: FX2
+      - vehicle: FXR
         h_tres: 23
-      - id: xr2
-        vehicle: XRR
-        name: XR2
+      - vehicle: XRR
         h_tres: 24
-      - id: f1a4ef
-        vehicle: F1A4EF
-      - id: 882a02
-        vehicle: 882A02
-      - id: "79e657"
-        vehicle: "79E657"
-      - id: 93b221
-        vehicle: 93B221
-      - id: 511c29
-        vehicle: 511C29
+      - vehicle: F1A4EF
+      - vehicle: 882A02
+      - vehicle: "79E657"
+      - vehicle: 93B221
+      - vehicle: 511C29
 
   - name: GTR
     description: Unrestricted GTR and GT3
@@ -305,42 +239,31 @@ classes:
       - vehicle: FXR
       - vehicle: XRR
       - vehicle: FZR
-      - id: 6c995f
-        vehicle: 6C995F
-      - id: c4cf5c
-        vehicle: C4CF5C
-      - id: 898a50
-        vehicle: 898A50
-      - id: fac497
-        vehicle: FAC497
-      - id: "639406"
-        vehicle: "639406"
-      - id: 82b303
-        vehicle: 82B303
+      - vehicle: 6C995F
+      - vehicle: C4CF5C
+      - vehicle: 898A50
+      - vehicle: FAC497
+      - vehicle: "639406"
+      - vehicle: 82B303
 
   - name: Prototype
     description: Premier prototypes
     vehicles:
-      - id: 8a8457
-        vehicle: 8A8457
-      - id: 1bcf4f
-        vehicle: 1BCF4F
+      - vehicle: 8A8457
+      - vehicle: 1BCF4F
 
   - name: Open Wheel
     description: Single-seater open-wheel formula cars
     vehicles:
       - vehicle: FOX
       # FORMULA XR-E (FOXE)
-      - id: b7b8dc
-        vehicle: "B7B8DC"
+      - vehicle: "B7B8DC"
       # Formula SR-Z3 (FOSZ)
-      - id: 9ad68b
-        vehicle: "9AD68B"
+      - vehicle: "9AD68B"
 
   - name: Bananini
     vehicles:
-      - id: 8df466
-        vehicle: "8DF466"
+      - vehicle: "8DF466"
 
   - name: RC Minis
     vehicles:

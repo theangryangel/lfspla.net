@@ -12,10 +12,8 @@ export interface ZincCatalogueVehicle {
   h_mass: number;
   /** Intake air restriction percentage (`0`-`50`). */
   h_tres: number;
-  /** ZINC's slug identifier (e.g. `xfg`, `fxo3`, `fz2`). */
-  id: string;
-  /** Display name for this entry (ZINC override if set, otherwise the base vehicle's name). */
-  name: string;
+  /** Stable ZINC vehicle spec id. */
+  id: number;
   /** Permitted tyre compounds on every wheel; empty means unrestricted. */
   tyres: string[];
   /** Base Live for Speed vehicle (code, name, license, image). */

@@ -1,3 +1,24 @@
 kind: ZincTrack
 track: AS1
 times: [live]
+combos:
+  - id: aston-cadet
+    class: Beginner
+    length: { laps: 3 }
+    races: 2
+    start: random
+  - id: aston-cadet-entry
+    class: Entry
+    length: { laps: 3 }
+    races: 2
+    start: random
+  - id: aston-cadet-tb3-tbo
+    class: TB3
+    length: { laps: 3 }
+    races: 2
+    start: random
+  - id: aston-cadet-tbo
+    class: TBO
+    length: { laps: 3 }
+    races: 2
+    start: random

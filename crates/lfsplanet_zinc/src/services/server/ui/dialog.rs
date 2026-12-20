@@ -13,9 +13,9 @@ const HEADER_HEIGHT: u16 = LINE_HEIGHT;
 const LINE_HEIGHT: u16 = BUTTON_HEIGHT;
 const CONTROL_HEIGHT: u16 = BUTTON_HEIGHT;
 const PAGE_WIDTH: u16 = 14;
-const BACK_WIDTH: u16 = 6;
 const CLOSE_WIDTH: u16 = 14;
 const ARROW_WIDTH: u16 = 8;
+const FOOTER_BUTTON_WIDTH: u16 = 12;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::services::server) enum Align {
@@ -83,10 +83,6 @@ fn table_header_style() -> BtnStyle {
 
 fn control_style() -> BtnStyle {
     BtnStyle::default().dark().white()
-}
-
-fn primary_control_style() -> BtnStyle {
-    BtnStyle::default().dark().green()
 }
 
 /// Wrap by visible characters, keeping LFS colour codes attached and carrying
@@ -255,11 +251,10 @@ pub(in crate::services::server) fn table_row_styled<M>(
 pub(in crate::services::server) struct Dialog<M> {
     title: String,
     width: Option<u16>,
-    back: Option<M>,
     close: Option<M>,
     body: Vec<Body<M>>,
-    footer: Vec<(String, M)>,
     pagination: Option<Pagination<M>>,
+    footer_buttons: Vec<Node<M>>,
 }
 
 struct Pagination<M> {
@@ -280,17 +275,11 @@ impl<M> Dialog<M> {
         Self {
             title: title.into(),
             width: None,
-            back: None,
             close: None,
             body: Vec::new(),
-            footer: Vec::new(),
             pagination: None,
+            footer_buttons: Vec::new(),
         }
-    }
-
-    pub(in crate::services::server) fn back(mut self, msg: M) -> Self {
-        self.back = Some(msg);
-        self
     }
 
     pub(in crate::services::server) fn close(mut self, msg: M) -> Self {
@@ -319,14 +308,9 @@ impl<M> Dialog<M> {
         self
     }
 
-    /// A choice in the body, for a class browser or other drill-down view.
+    /// A choice in the body, for a command list or menu.
     pub(in crate::services::server) fn choice(mut self, label: impl Into<String>, msg: M) -> Self {
         self.body.push(Body::Choice(label.into(), msg));
-        self
-    }
-
-    pub(in crate::services::server) fn button(mut self, label: &str, msg: M) -> Self {
-        self.footer.push((label.to_owned(), msg));
         self
     }
 
@@ -350,6 +334,23 @@ impl<M> Dialog<M> {
             prev: arrow("<", page.checked_sub(1)),
             next: arrow(">", (page + 1 < pages).then_some(page + 1)),
         });
+        self
+    }
+
+    /// Add a compact shortcut button to the footer row (greyed out when `msg` is `None`).
+    pub(in crate::services::server) fn footer_button(
+        mut self,
+        label: &str,
+        msg: Option<M>,
+    ) -> Self {
+        let button = match msg {
+            Some(msg) => ui::clickable(label, control_style(), msg),
+            None => ui::text(label, BtnStyle::default().dark().grey()),
+        }
+        .w(FOOTER_BUTTON_WIDTH)
+        .h(CONTROL_HEIGHT)
+        .flex_shrink(0);
+        self.footer_buttons.push(button);
         self
     }
 
@@ -377,7 +378,7 @@ impl<M> Dialog<M> {
             ),
             None => (None, None, None),
         };
-        let heading = build_heading(&self.title, inner, self.back, self.close, page_label);
+        let heading = build_heading(&self.title, inner, self.close, page_label);
         let mut panel = ui::background(BtnStyle::default().light())
             .w(width)
             .flex()
@@ -408,7 +409,7 @@ impl<M> Dialog<M> {
                 Body::Child(node) => panel.with_child(*node),
             };
         }
-        if let Some(footer) = build_footer(self.footer, prev, next, inner) {
+        if let Some(footer) = build_footer(prev, next, self.footer_buttons, inner) {
             panel = panel.with_child(footer);
         }
         ui::container()
@@ -426,14 +427,10 @@ impl<M> Dialog<M> {
 fn build_heading<M>(
     title: &str,
     inner: u16,
-    back: Option<M>,
     close: Option<M>,
     page_label: Option<String>,
 ) -> Node<M> {
     let mut reserved = 0_u16;
-    if back.is_some() {
-        reserved += BACK_WIDTH + 1;
-    }
     if page_label.is_some() {
         reserved += PAGE_WIDTH + 1;
     }
@@ -451,16 +448,7 @@ fn build_heading<M>(
             }),
     )
     .flex_grow(1);
-    let mut bar = ui::row([]).w(inner).gap(1).mb(1);
-    if let Some(msg) = back {
-        bar = bar.with_child(
-            ui::clickable("<", control_style(), msg)
-                .w(BACK_WIDTH)
-                .h(TITLE_HEIGHT)
-                .flex_shrink(0),
-        );
-    }
-    bar = bar.with_child(title_col);
+    let mut bar = ui::row([title_col]).w(inner).gap(1).mb(1);
     if let Some(label) = page_label {
         bar = bar.with_child(
             ui::text(label, BtnStyle::default().white().align_right())
@@ -481,40 +469,11 @@ fn build_heading<M>(
 }
 
 fn build_footer<M>(
-    mut buttons: Vec<(String, M)>,
     prev: Option<Node<M>>,
     next: Option<Node<M>>,
+    buttons: Vec<Node<M>>,
     width: u16,
 ) -> Option<Node<M>> {
-    let primary = buttons.pop().map(|(label, msg)| {
-        ui::clickable(label, primary_control_style(), msg)
-            .h(CONTROL_HEIGHT)
-            .flex_grow(1)
-    });
-    let mut left: Vec<Node<M>> = buttons
-        .into_iter()
-        .map(|(label, msg)| {
-            let btn_width = u16::try_from(preferred_width(&label).saturating_add(4))
-                .unwrap_or(24)
-                .clamp(18, 36);
-            ui::clickable(label, control_style(), msg)
-                .w(btn_width)
-                .h(CONTROL_HEIGHT)
-                .flex_shrink(0)
-        })
-        .collect();
-    left.extend(prev);
-    left.extend(next);
-
-    match (left.is_empty(), primary) {
-        (true, None) => None,
-        (true, Some(primary)) => Some(ui::row([primary]).w(width).mt(1)),
-        (false, None) => Some(ui::row(left).w(width).gap(1).mt(1)),
-        (false, Some(primary)) => Some(
-            ui::row([ui::row(left).gap(1).flex_shrink(0), primary])
-                .w(width)
-                .gap(1)
-                .mt(1),
-        ),
-    }
+    let items: Vec<Node<M>> = prev.into_iter().chain(next).chain(buttons).collect();
+    (!items.is_empty()).then(|| ui::row(items).w(width).gap(1).mt(1))
 }

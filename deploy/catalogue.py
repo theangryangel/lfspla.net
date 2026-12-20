@@ -95,13 +95,21 @@ server.shell(
     _env=storage_environment,
 )
 
+# Retired standalone ZINC vehicle catalogue and per-combo files (replaced by
+# classes.yaml and combos embedded in tracks/*.yaml).
+files.file(
+    name="Remove obsolete ZINC vehicles catalogue",
+    path=f"{config_dir}/zinc/vehicles.yaml",
+    present=False,
+)
+
 server.shell(
     name="Seed locations, tracks, standard vehicles, community cards, badges and ZINC catalogue",
     commands=[
         f"{app_root}/lfsplanet --config {config_dir}/config.yaml seed "
         f"{config_dir}/tracks/*.yaml {config_dir}/vehicles/*.yaml "
         f"{config_dir}/community/*.yaml {config_dir}/badges/*.yaml "
-        f"{config_dir}/zinc/vehicles.yaml {config_dir}/zinc/tracks/*.yaml {config_dir}/zinc/combos/*.yaml"
+        f"{config_dir}/zinc/classes.yaml {config_dir}/zinc/tracks/*.yaml"
     ],
     _sudo_user=app_user,
     _env=storage_environment,

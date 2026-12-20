@@ -41,9 +41,9 @@
 	const hasClasses = $derived(classes.length > 0);
 
 	const fastestByVehicle = $derived.by(() => {
-		const map = new Map<string, ZincFastestLap>();
+		const map = new Map<number, ZincFastestLap>();
 		for (const lap of data.fastestLaps) {
-			if (lap.zinc_vehicle_id) map.set(lap.zinc_vehicle_id, lap);
+			if (lap.zinc_vehicle_id !== null) map.set(lap.zinc_vehicle_id, lap);
 		}
 		return map;
 	});
@@ -224,13 +224,8 @@
 									<Table.Cell class="py-3 whitespace-normal">
 										<div class="flex flex-wrap items-center gap-1.5">
 											<span class="font-semibold text-foreground">
-												{item.name}
+												{item.vehicle.name}
 											</span>
-											{#if item.name !== item.vehicle.name}
-												<span class="font-mono text-xs text-muted-foreground">
-													{item.vehicle.code}
-												</span>
-											{/if}
 											{#each handicaps as label (label)}
 												<span
 													class="rounded-xs bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-800 dark:bg-amber-400/15 dark:text-amber-200"

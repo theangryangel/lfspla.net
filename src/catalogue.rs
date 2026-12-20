@@ -18,8 +18,7 @@ use lfsplanet_hotlaps::{
     services::catalogue::{self as eras, EraSource, PendingEras, eras::EraChange},
 };
 use lfsplanet_zinc::services::catalogue::{
-    self as zinc, SourceCombo, SourceTrack, SourceVehicles, ZincComboDefinition,
-    ZincTrackDefinition, ZincVehiclesDefinition,
+    self as zinc, SourceClasses, SourceTrack, ZincClassesDefinition, ZincTrackDefinition,
 };
 use object_store::ObjectStore;
 use sea_orm::{DatabaseConnection, DatabaseTransaction};
@@ -34,9 +33,8 @@ enum Document {
     Vehicle(VehicleDefinition),
     Era(EraDefinition),
     CommunityCard(CommunityCardDefinition),
-    ZincVehicles(ZincVehiclesDefinition),
+    ZincClasses(ZincClassesDefinition),
     ZincTrack(ZincTrackDefinition),
-    ZincCombo(ZincComboDefinition),
 }
 
 /// Loaded and validated documents, grouped by owning crate.
@@ -45,9 +43,8 @@ pub(crate) struct Batch {
     core: Vec<SourceDefinition<CatalogueDefinition>>,
     eras: Vec<EraSource>,
     cards: Vec<SourceCard>,
-    zinc_vehicles: Vec<SourceVehicles>,
+    zinc_classes: Vec<SourceClasses>,
     zinc_tracks: Vec<SourceTrack>,
-    zinc_combos: Vec<SourceCombo>,
 }
 
 /// Load and validate every file before the catalogue changes.
@@ -76,9 +73,9 @@ pub(crate) fn load(paths: &[PathBuf]) -> anyhow::Result<Batch> {
             Document::CommunityCard(definition) => {
                 batch.cards.push(SourceDefinition { source, definition });
             }
-            Document::ZincVehicles(definition) => {
+            Document::ZincClasses(definition) => {
                 batch
-                    .zinc_vehicles
+                    .zinc_classes
                     .push(SourceDefinition { source, definition });
             }
             Document::ZincTrack(definition) => {
@@ -86,17 +83,12 @@ pub(crate) fn load(paths: &[PathBuf]) -> anyhow::Result<Batch> {
                     .zinc_tracks
                     .push(SourceDefinition { source, definition });
             }
-            Document::ZincCombo(definition) => {
-                batch
-                    .zinc_combos
-                    .push(SourceDefinition { source, definition });
-            }
         }
     }
     core::load::validate(&batch.core)?;
     eras::load::prepare(&mut batch.eras)?;
     cards::validate(&batch.cards)?;
-    zinc::validate(&batch.zinc_vehicles, &batch.zinc_tracks, &batch.zinc_combos)?;
+    zinc::validate(&batch.zinc_classes, &batch.zinc_tracks)?;
     Ok(batch)
 }
 
@@ -152,13 +144,7 @@ pub(crate) async fn apply_in(
     let cards = cards::apply(transaction, &batch.cards, object_store, dry_run).await?;
     // Always runs: it also checks ranking badge references the shared kinds may break.
     let eras = eras::seed_in(transaction, &batch.eras, dry_run, review).await?;
-    let zinc = zinc::apply(
-        transaction,
-        &batch.zinc_vehicles,
-        &batch.zinc_tracks,
-        &batch.zinc_combos,
-    )
-    .await?;
+    let zinc = zinc::apply(transaction, &batch.zinc_classes, &batch.zinc_tracks).await?;
     Ok(Pending {
         core,
         eras,
@@ -208,18 +194,21 @@ mod tests {
     #[test]
     fn zinc_assets_validate() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/zinc");
-        let mut paths = vec![root.join("vehicles.yaml")];
-        for dir in ["tracks", "combos"] {
-            for entry in std::fs::read_dir(root.join(dir)).unwrap() {
-                let path = entry.unwrap().path();
-                if path.extension().is_some_and(|ext| ext == "yaml") {
-                    paths.push(path);
-                }
+        let mut paths = vec![root.join("classes.yaml")];
+        for entry in std::fs::read_dir(root.join("tracks")).unwrap() {
+            let path = entry.unwrap().path();
+            if path.extension().is_some_and(|ext| ext == "yaml") {
+                paths.push(path);
             }
         }
         let batch = load(&paths).unwrap();
-        assert_eq!(batch.zinc_vehicles.len(), 1);
+        assert_eq!(batch.zinc_classes.len(), 1);
         assert!(!batch.zinc_tracks.is_empty());
-        assert!(!batch.zinc_combos.is_empty());
+        assert!(
+            batch
+                .zinc_tracks
+                .iter()
+                .any(|t| !t.definition.combos.is_empty())
+        );
     }
 }

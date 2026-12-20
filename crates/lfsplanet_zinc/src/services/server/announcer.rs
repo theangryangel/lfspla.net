@@ -6,7 +6,7 @@ use anyhow::ensure;
 use insim::identifiers::ConnectionId;
 use insim_extra::kitcar::{Context, Effects, Input, Service};
 
-use super::zinc::licence::MTC_MAX_BYTES;
+use super::zinc::driver::MTC_MAX_BYTES;
 use crate::settings::AnnouncerSettings;
 
 #[derive(Debug)]

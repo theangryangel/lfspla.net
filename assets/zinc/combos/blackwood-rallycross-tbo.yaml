@@ -1,6 +1,0 @@
-kind: ZincCombo
-track: bl3
-length: { laps: 3 }
-races: 2
-start: random
-vehicles: [9e7fba]

@@ -47,21 +47,20 @@
 	);
 
 	const vehicleOptions = $derived.by(() => {
-		const byId = new Map<string, string>();
+		const byCode = new Map<string, string>();
 		for (const cls of data.classes) {
 			for (const v of cls.vehicles) {
-				if (!byId.has(v.id)) {
+				const code = v.vehicle.code;
+				if (!byCode.has(code)) {
 					const label =
-						v.name !== v.vehicle.code
-							? `${v.name} (${v.vehicle.code})`
-							: v.vehicle.code;
-					byId.set(v.id, label);
+						v.vehicle.name !== code ? `${v.vehicle.name} (${code})` : code;
+					byCode.set(code, label);
 				}
 			}
 		}
-		return [...byId.entries()]
-			.sort(([, a], [, b]) => a.localeCompare(b))
-			.map(([value, label]) => ({ value, label }));
+		return [...byCode.entries()]
+			.map(([value, label]) => ({ value, label }))
+			.sort((a, b) => a.label.localeCompare(b.label));
 	});
 
 	const definitions = $derived<FilterDefinition[]>([

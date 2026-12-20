@@ -76,15 +76,12 @@
 							<Thumbnail src={entry.vehicle.image?.url} />
 							<div class="flex flex-1 flex-col gap-3 p-3 text-sm">
 								<div>
-									<h4 class="break-words text-sm font-medium">{entry.name}</h4>
+									<h4 class="break-words text-sm font-medium">
+										{entry.vehicle.name}
+									</h4>
 									<p class="mt-2 font-mono text-muted-foreground">
 										{entry.vehicle.code}
 									</p>
-									{#if entry.name !== entry.vehicle.name}
-										<p class="mt-1 break-words text-muted-foreground">
-											{entry.vehicle.name}
-										</p>
-									{/if}
 								</div>
 								<div class="flex flex-wrap gap-1.5">
 									<Badge variant="secondary">

@@ -10,8 +10,8 @@ use lfsplanet_core::track_id::TrackId;
 use lfsplanet_zinc::{
     models::{
         combo::{self, ComboFilter, ComboOrder},
-        combo_vehicle, stats, track as zinc_track, vehicle as zinc_vehicle,
-        vehicle_class as zinc_vehicle_class,
+        stats, track as zinc_track, vehicle as zinc_vehicle, vehicle_class as zinc_vehicle_class,
+        vehicle_class_vehicle,
     },
     race_length::RaceLength,
     safety::SafetyMode,
@@ -37,13 +37,11 @@ pub(super) fn router() -> OpenApiRouter<ZincApiState> {
 /// A ZINC vehicle variant, with optional performance and tyre restrictions.
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub(crate) struct ZincCatalogueVehicle {
-    /// ZINC's slug identifier (e.g. `xfg`, `fxo3`, `fz2`).
-    id: String,
-    /// Display name for this entry (ZINC override if set, otherwise the base vehicle's name).
-    name: String,
+    /// Stable ZINC vehicle spec id.
+    id: i64,
     /// Vehicle class label (e.g. `Beginner`, `Entry`, `TB3`, `TBO`, `GT2`, `GTR`), if assigned.
     #[schema(required)]
-    class: Option<String>,
+    pub(crate) class: Option<String>,
     /// Base Live for Speed vehicle (code, name, license, image).
     vehicle: VehicleSummary,
     /// Added ballast in kilograms (`0`-`200`).
@@ -52,6 +50,23 @@ pub(crate) struct ZincCatalogueVehicle {
     h_tres: i16,
     /// Permitted tyre compounds on every wheel; empty means unrestricted.
     tyres: Vec<String>,
+}
+
+impl ZincCatalogueVehicle {
+    pub(crate) fn from_model(
+        row: &zinc_vehicle::Model,
+        vehicle: VehicleSummary,
+        class: Option<String>,
+    ) -> Self {
+        Self {
+            id: row.id,
+            class,
+            vehicle,
+            h_mass: row.h_mass,
+            h_tres: row.h_tres,
+            tyres: row.tyres.names().into_iter().map(str::to_owned).collect(),
+        }
+    }
 }
 
 /// A ZINC vehicle class (e.g. `Beginner`, `Entry`, `TB3`, `TBO`, `GT2`).
@@ -116,25 +131,33 @@ pub(crate) async fn list_vehicles(
         .order_by_asc(zinc_vehicle_class::Column::Name)
         .all(&state.database)
         .await?;
-
-    let mut vehicles = load_catalogue_vehicles(&state, None).await?;
-    vehicles.sort_by(|a, b| {
-        a.name
-            .to_ascii_lowercase()
-            .cmp(&b.name.to_ascii_lowercase())
-            .then_with(|| a.id.cmp(&b.id))
-    });
+    let memberships = vehicle_class_vehicle::Entity::find()
+        .all(&state.database)
+        .await?;
+    let vehicles_by_id: HashMap<i64, ZincCatalogueVehicle> = load_active_vehicles(&state)
+        .await?
+        .into_iter()
+        .map(|v| (v.id, v))
+        .collect();
 
     let mut by_class: HashMap<String, Vec<ZincCatalogueVehicle>> = HashMap::new();
-    for vehicle in vehicles {
-        let key = vehicle
-            .class
-            .clone()
-            .unwrap_or_else(|| "Unclassified".to_owned());
-        by_class.entry(key).or_default().push(vehicle);
+    for m in memberships {
+        if let Some(mut vehicle) = vehicles_by_id.get(&m.zinc_vehicle_id).cloned() {
+            vehicle.class = Some(m.class_name.clone());
+            by_class.entry(m.class_name).or_default().push(vehicle);
+        }
+    }
+    for list in by_class.values_mut() {
+        list.sort_by(|a, b| {
+            a.vehicle
+                .name
+                .to_ascii_lowercase()
+                .cmp(&b.vehicle.name.to_ascii_lowercase())
+                .then_with(|| a.id.cmp(&b.id))
+        });
     }
 
-    let mut classes: Vec<ZincVehicleClass> = class_rows
+    let classes: Vec<ZincVehicleClass> = class_rows
         .into_iter()
         .filter_map(|row| {
             let vehicles = by_class.remove(&row.name).unwrap_or_default();
@@ -146,25 +169,6 @@ pub(crate) async fn list_vehicles(
             })
         })
         .collect();
-
-    let mut extras: Vec<_> = by_class.into_iter().collect();
-    extras.sort_by(|(a, _), (b, _)| a.cmp(b));
-    let base_order = classes
-        .iter()
-        .map(|c| c.sort_order)
-        .max()
-        .map_or(0, |max| max.saturating_add(1));
-    classes.extend(
-        extras
-            .into_iter()
-            .enumerate()
-            .map(|(idx, (name, vehicles))| ZincVehicleClass {
-                name,
-                description: None,
-                sort_order: base_order.saturating_add(i16::try_from(idx).unwrap_or(0)),
-                vehicles,
-            }),
-    );
 
     Ok(Json(ListResponse::from(classes)))
 }
@@ -178,7 +182,7 @@ pub(crate) struct ComboQuery {
     location: Option<String>,
     /// Restrict to combos that include at least one vehicle in this class (e.g. `TB3`).
     class: Option<String>,
-    /// Restrict to combos allowing this ZINC vehicle id or base vehicle code (e.g. `fxo3` or `FXO`).
+    /// Restrict to combos allowing this ZINC vehicle id or base vehicle code (e.g. `42` or `FXO`).
     vehicle: Option<String>,
 }
 
@@ -219,10 +223,10 @@ pub(crate) async fn list_combos(
     let hydrated = hydrate_combos(&state, combos).await?;
 
     let all_laps = stats::fastest_laps(&state.database).await?;
-    let mut laps_by_key: HashMap<(TrackId, Option<&str>, &str), &stats::FastestLap> =
+    let mut laps_by_key: HashMap<(TrackId, Option<&str>, i64), &stats::FastestLap> =
         HashMap::with_capacity(all_laps.len());
     for row in &all_laps {
-        let Some(zv_id) = row.zinc_vehicle_id.as_deref() else {
+        let Some(zv_id) = row.zinc_vehicle_id else {
             continue;
         };
         let key = (row.track_id, row.layout.as_deref(), zv_id);
@@ -237,7 +241,7 @@ pub(crate) async fn list_combos(
                 .iter()
                 .filter_map(|v| {
                     laps_by_key
-                        .get(&(*track_id, combo.circuit.layout.as_deref(), v.id.as_str()))
+                        .get(&(*track_id, combo.circuit.layout.as_deref(), v.id))
                         .copied()
                 })
                 .min_by_key(|lap| (lap.best_lap_ms, lap.set_at, lap.round_id))
@@ -287,7 +291,7 @@ pub(crate) async fn get_combo(
         return Err(ApiError::not_found("combo_not_found", "Combo"));
     };
 
-    let allowed_ids: Vec<String> = combo.vehicles.iter().map(|v| v.id.clone()).collect();
+    let allowed_ids: Vec<i64> = combo.vehicles.iter().map(|v| v.id).collect();
     let lap_rows = stats::circuit_fastest_laps(
         &state.database,
         track_id,
@@ -311,6 +315,39 @@ pub(crate) async fn get_combo(
     }))
 }
 
+async fn load_combo_vehicles(
+    state: &ZincApiState,
+    combo_ids: &[String],
+) -> Result<HashMap<String, Vec<ZincCatalogueVehicle>>, ApiError> {
+    let resolved = combo::load_vehicles(&state.database, combo_ids).await?;
+    let summaries = VehicleSummary::load_by_ids(
+        &state.database,
+        resolved
+            .values()
+            .flatten()
+            .map(|entry| entry.vehicle.vehicle_id),
+    )
+    .await?;
+
+    let mut vehicles_by_combo: HashMap<String, Vec<ZincCatalogueVehicle>> =
+        HashMap::with_capacity(resolved.len());
+    for (combo_id, items) in resolved {
+        let vehicles = items
+            .into_iter()
+            .filter_map(|item| {
+                let vehicle = summaries.get(&item.vehicle.vehicle_id)?.clone();
+                Some(ZincCatalogueVehicle::from_model(
+                    &item.vehicle,
+                    vehicle,
+                    item.class_name,
+                ))
+            })
+            .collect();
+        let _ = vehicles_by_combo.insert(combo_id, vehicles);
+    }
+    Ok(vehicles_by_combo)
+}
+
 async fn hydrate_combos(
     state: &ZincApiState,
     combos: Vec<combo::Model>,
@@ -330,30 +367,7 @@ async fn hydrate_combos(
         TrackSummary::load_by_ids(&state.database, zinc_tracks.values().map(|t| t.track_id))
             .await?;
 
-    let combo_vehicles = combo_vehicle::Entity::find()
-        .filter(combo_vehicle::Column::ComboId.is_in(combo_ids))
-        .all(&state.database)
-        .await?;
-    let needed_vehicle_ids: HashSet<String> = combo_vehicles
-        .iter()
-        .map(|row| row.zinc_vehicle_id.clone())
-        .collect();
-    let vehicles_by_id: HashMap<String, ZincCatalogueVehicle> =
-        load_catalogue_vehicles(state, Some(&needed_vehicle_ids))
-            .await?
-            .into_iter()
-            .map(|v| (v.id.clone(), v))
-            .collect();
-
-    let mut vehicles_by_combo: HashMap<String, Vec<ZincCatalogueVehicle>> = HashMap::new();
-    for entry in combo_vehicles {
-        if let Some(vehicle) = vehicles_by_id.get(&entry.zinc_vehicle_id).cloned() {
-            vehicles_by_combo
-                .entry(entry.combo_id)
-                .or_default()
-                .push(vehicle);
-        }
-    }
+    let mut vehicles_by_combo = load_combo_vehicles(state, &combo_ids).await?;
 
     let mut items = Vec::with_capacity(combos.len());
     for row in combos {
@@ -370,9 +384,10 @@ async fn hydrate_combos(
                 .unwrap_or("")
                 .cmp(b.class.as_deref().unwrap_or(""))
                 .then_with(|| {
-                    a.name
+                    a.vehicle
+                        .name
                         .to_ascii_lowercase()
-                        .cmp(&b.name.to_ascii_lowercase())
+                        .cmp(&b.vehicle.name.to_ascii_lowercase())
                 })
                 .then_with(|| a.id.cmp(&b.id))
         });
@@ -413,20 +428,11 @@ async fn hydrate_combos(
     Ok(items)
 }
 
-async fn load_catalogue_vehicles(
-    state: &ZincApiState,
-    filter_ids: Option<&HashSet<String>>,
-) -> Result<Vec<ZincCatalogueVehicle>, ApiError> {
-    let rows = match filter_ids {
-        Some(ids) if ids.is_empty() => return Ok(Vec::new()),
-        Some(ids) => {
-            zinc_vehicle::Entity::find()
-                .filter(zinc_vehicle::Column::Id.is_in(ids.iter().cloned()))
-                .all(&state.database)
-                .await?
-        }
-        None => zinc_vehicle::Entity::find().all(&state.database).await?,
-    };
+async fn load_active_vehicles(state: &ZincApiState) -> Result<Vec<ZincCatalogueVehicle>, ApiError> {
+    let rows = zinc_vehicle::Entity::find()
+        .filter(zinc_vehicle::Column::Active.eq(true))
+        .all(&state.database)
+        .await?;
     if rows.is_empty() {
         return Ok(Vec::new());
     }
@@ -437,16 +443,37 @@ async fn load_catalogue_vehicles(
     Ok(rows
         .into_iter()
         .filter_map(|row| {
-            let vehicle = summaries.get(&row.vehicle_id)?;
-            Some(ZincCatalogueVehicle {
-                id: row.id,
-                name: row.name.unwrap_or_else(|| vehicle.name.clone()),
-                class: row.class,
-                vehicle: vehicle.clone(),
-                h_mass: row.h_mass,
-                h_tres: row.h_tres,
-                tyres: row.tyres.names().into_iter().map(str::to_owned).collect(),
-            })
+            let vehicle = summaries.get(&row.vehicle_id)?.clone();
+            Some(ZincCatalogueVehicle::from_model(&row, vehicle, None))
+        })
+        .collect())
+}
+
+pub(crate) async fn load_vehicles_by_ids(
+    state: &ZincApiState,
+    ids: impl IntoIterator<Item = i64>,
+) -> Result<HashMap<i64, ZincCatalogueVehicle>, ApiError> {
+    let ids: HashSet<i64> = ids.into_iter().collect();
+    if ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let rows = zinc_vehicle::Entity::find()
+        .filter(zinc_vehicle::Column::Id.is_in(ids))
+        .all(&state.database)
+        .await?;
+    if rows.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let summaries =
+        VehicleSummary::load_by_ids(&state.database, rows.iter().map(|v| v.vehicle_id)).await?;
+    Ok(rows
+        .into_iter()
+        .filter_map(|row| {
+            let vehicle = summaries.get(&row.vehicle_id)?.clone();
+            Some((
+                row.id,
+                ZincCatalogueVehicle::from_model(&row, vehicle, None),
+            ))
         })
         .collect())
 }

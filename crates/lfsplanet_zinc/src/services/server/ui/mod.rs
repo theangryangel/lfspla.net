@@ -4,20 +4,17 @@ pub(crate) mod cars;
 pub(super) mod dialog;
 mod help;
 pub(crate) mod prompts;
-pub(crate) mod rank;
+pub(crate) mod stats;
 pub(crate) mod top;
 pub(crate) mod topbar;
 
 use insim::identifiers::ConnectionId;
 use insim_extra::{
     kitcar::Context,
-    ui::{self, Child, Node, Ui},
+    ui::{self, Node, Ui},
 };
 
 use super::zinc::{Msg, OpenDialog, Panel, Zinc};
-use cars::CarsOut;
-use rank::RankCard;
-use top::TopOut;
 
 const BUTTON_HEIGHT: u16 = 5;
 
@@ -43,19 +40,14 @@ pub(crate) fn view(
             zinc.motd().is_some(),
         )),
         Some(OpenDialog::Welcome(page)) => zinc.motd().map(|motd| motd.render(ucid, *page)),
-        Some(OpenDialog::Cars(_)) => zinc.cars_page(ucid, cx).map(|page| {
-            cars::render(&page, |out| match out {
-                CarsOut::Close => Msg::Close(Panel::Cars, ucid),
-                action => Msg::CarsNavigate(ucid, action),
-            })
-        }),
-        Some(OpenDialog::Rank(rank)) => Some(ui.child(
-            Child::with_props(rank, RankCard::default).on(move |()| Msg::Close(Panel::Rank, ucid)),
+        Some(OpenDialog::Cars(_)) => zinc
+            .cars_page(ucid, cx)
+            .map(|page| cars::render(ucid, &page)),
+        Some(OpenDialog::Stats) => Some(stats::render(
+            zinc.driver(ucid),
+            Msg::Close(Panel::Stats, ucid),
         )),
-        Some(OpenDialog::Top(top)) => Some(top::render(top, |out| match out {
-            TopOut::Page(page) => Msg::TopPage(ucid, page),
-            TopOut::Close => Msg::Close(Panel::Top, ucid),
-        })),
+        Some(OpenDialog::Top(top)) => Some(top::render(ucid, top)),
         None => None,
     };
     if let Some(dialog) = dialog {

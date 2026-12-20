@@ -11,18 +11,17 @@ use sea_orm::DatabaseConnection;
 use time::OffsetDateTime;
 use tokio::{sync::mpsc, task::JoinHandle};
 
+pub(crate) use super::ui::top::TopTarget;
 use super::{
     replays::{ReplayFetcher, SavedReplay},
     ui::{
         dialog::paginate,
-        rank::Standing,
         top::{TopEntry, TopPage},
     },
-    zinc::licence::Driver,
+    zinc::driver::Driver,
 };
 use crate::{
     models::{PlayerZincStats, stats},
-    safety::SAFETY_NEUTRAL,
     services::record::{DriverName, RaceRecord, Writer, display_name},
 };
 
@@ -222,50 +221,32 @@ impl Store {
         })
     }
 
-    /// Load one driver's rank card from PostgreSQL.
-    pub(crate) async fn load_rank(&self, uname: &str) -> anyhow::Result<Standing> {
+    /// Load one page of `!top` / `!rank` standings from PostgreSQL.
+    pub(crate) async fn load_top(
+        &self,
+        uname: &str,
+        target: TopTarget,
+        per_page: usize,
+    ) -> anyhow::Result<TopPage> {
         let database = self.db()?;
-        let of = usize::try_from(stats::ranked_count(database).await?).unwrap_or(usize::MAX);
-        let (position, driver) = match Player::find_by_username(database, uname).await? {
-            None => (None, Driver::default()),
-            Some(player) => {
-                let (standing, incidents) = tokio::try_join!(
-                    player.zinc_standing(database),
-                    player.zinc_incident_counts(database),
-                )?;
-                let position = standing
-                    .as_ref()
-                    .and_then(|row| usize::try_from(row.position).ok());
-                let driver = Driver {
-                    points: standing.as_ref().map_or(0, |row| to_u32(row.points)),
-                    yellows: to_u32(incidents.yellow_flags),
-                    collisions: to_u32(incidents.collisions),
-                    safety_rating: standing
-                        .as_ref()
-                        .map_or(SAFETY_NEUTRAL, |row| row.safety_rating),
-                };
-                (position, driver)
-            }
+        let me_page = match Player::find_by_username(database, uname).await? {
+            Some(player) => player
+                .zinc_standing(database)
+                .await?
+                .and_then(|row| usize::try_from(row.position).ok())
+                .map(|pos| pos.saturating_sub(1) / per_page),
+            None => None,
         };
-        Ok(Standing {
-            position,
-            of,
-            points: driver.points,
-            yellows: driver.yellows,
-            collisions: driver.collisions,
-            safety_rating: driver.safety_rating,
-        })
-    }
-
-    /// Load one page of `!top` standings from PostgreSQL.
-    pub(crate) async fn load_top(&self, page: usize, per_page: usize) -> anyhow::Result<TopPage> {
-        let database = self.db()?;
+        let requested_page = match target {
+            TopTarget::Page(page) => page,
+            TopTarget::Me => me_page.unwrap_or(0),
+        };
         let limit = u64::try_from(per_page).unwrap_or(u64::MAX);
-        let offset = u64::try_from(page.saturating_mul(per_page)).unwrap_or(u64::MAX);
+        let offset = u64::try_from(requested_page.saturating_mul(per_page)).unwrap_or(u64::MAX);
         let (mut rows, total) = stats::standings_page(database, limit, offset).await?;
         let total_usize = usize::try_from(total).unwrap_or(usize::MAX);
-        let (clamped_page, pages) = paginate(total_usize, per_page, page);
-        if clamped_page != page && total > 0 {
+        let (clamped_page, pages) = paginate(total_usize, per_page, requested_page);
+        if clamped_page != requested_page && total > 0 {
             let clamped_offset =
                 u64::try_from(clamped_page.saturating_mul(per_page)).unwrap_or(u64::MAX);
             rows = stats::standings_page(database, limit, clamped_offset)
@@ -278,12 +259,15 @@ impl Store {
                 position: usize::try_from(row.position).unwrap_or(usize::MAX),
                 uname: row.uname,
                 points: to_u32(row.points),
+                safety_rating: row.safety_rating,
             })
             .collect();
         Ok(TopPage {
             page: clamped_page,
             pages,
             entries,
+            me_uname: uname.to_owned(),
+            me_page,
         })
     }
 }

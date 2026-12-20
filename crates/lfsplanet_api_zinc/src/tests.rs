@@ -191,11 +191,26 @@ async fn combo_detail_vehicles_and_fastest_laps_track_variants(
     )
     .execute(pg)
     .await?;
-    sqlx::query(
-        "INSERT INTO zinc_vehicle (id, vehicle_id, name, class, h_mass, h_tres)
-         VALUES ('fxo3', 'FXO', 'FXO3', 'TB3', 0, 31),
-                ('fxo',  'FXO', NULL,   'TBO', 0, 0)",
+    let fxo3_id: i64 = sqlx::query_scalar(
+        "INSERT INTO zinc_vehicle (vehicle_id, h_mass, h_tres)
+         VALUES ('FXO', 0, 31)
+         RETURNING id",
     )
+    .fetch_one(pg)
+    .await?;
+    let fxo_id: i64 = sqlx::query_scalar(
+        "INSERT INTO zinc_vehicle (vehicle_id, h_mass, h_tres)
+         VALUES ('FXO', 0, 0)
+         RETURNING id",
+    )
+    .fetch_one(pg)
+    .await?;
+    sqlx::query(
+        "INSERT INTO zinc_vehicle_class_vehicle (class_name, zinc_vehicle_id)
+         VALUES ('TB3', $1), ('TBO', $2)",
+    )
+    .bind(fxo3_id)
+    .bind(fxo_id)
     .execute(pg)
     .await?;
     sqlx::query(
@@ -210,20 +225,20 @@ async fn combo_detail_vehicles_and_fastest_laps_track_variants(
     .execute(pg)
     .await?;
     sqlx::query(
-        "INSERT INTO zinc_combo_vehicle (combo_id, zinc_vehicle_id)
-         VALUES ('bl1-fxo', 'fxo3'), ('bl1-fxo', 'fxo')",
+        "INSERT INTO zinc_combo_class (combo_id, class_name)
+         VALUES ('bl1-fxo', 'TB3'), ('bl1-fxo', 'TBO')",
     )
     .execute(pg)
     .await?;
 
     let mut fxo3 = entry("amy", Some(1), 88_000);
     fxo3.vehicle = Vehicle::Fxo;
-    fxo3.zinc_vehicle_id = Some("fxo3".into());
+    fxo3.zinc_vehicle_id = Some(fxo3_id);
     fxo3.class = Some("TB3".into());
 
     let mut fxo = entry("bob", Some(2), 82_000);
     fxo.vehicle = Vehicle::Fxo;
-    fxo.zinc_vehicle_id = Some("fxo".into());
+    fxo.zinc_vehicle_id = Some(fxo_id);
     fxo.class = Some("TBO".into());
 
     let mut writer = Writer::new(database.clone());
@@ -250,12 +265,12 @@ async fn combo_detail_vehicles_and_fastest_laps_track_variants(
     // /api/v1/zinc/combos returns paginated combos with filters and fastest lap.
     let combos = ok(
         &state,
-        "/api/v1/zinc/combos?q=Blackwood&location=BL&class=TB3&vehicle=fxo3",
+        &format!("/api/v1/zinc/combos?q=Blackwood&location=BL&class=TB3&vehicle={fxo3_id}"),
     )
     .await;
     assert_eq!(combos["pagination"]["total_items"], 1);
     assert_eq!(combos["items"][0]["id"], "bl1-fxo");
-    assert_eq!(combos["items"][0]["fastest_lap"]["zinc_vehicle_id"], "fxo");
+    assert_eq!(combos["items"][0]["fastest_lap"]["zinc_vehicle_id"], fxo_id);
     assert_eq!(combos["items"][0]["fastest_lap"]["best_lap_ms"], 82_000);
     let empty = ok(&state, "/api/v1/zinc/combos?location=KY").await;
     assert_eq!(empty["pagination"]["total_items"], 0);
@@ -266,17 +281,30 @@ async fn combo_detail_vehicles_and_fastest_laps_track_variants(
     assert_eq!(detail["combo"]["id"], "bl1-fxo");
     let combo_laps = detail["fastest_laps"].as_array().unwrap();
     assert_eq!(combo_laps.len(), 2);
-    assert_eq!(combo_laps[0]["zinc_vehicle_id"], "fxo");
+    assert_eq!(combo_laps[0]["zinc_vehicle_id"], fxo_id);
     assert_eq!(
         (
             &combo_laps[1]["zinc_vehicle_id"],
-            &combo_laps[1]["vehicle"]["name"]
+            &combo_laps[1]["vehicle"]["code"]
         ),
-        (&json!("fxo3"), &json!("FXO3"))
+        (&json!(fxo3_id), &json!("FXO"))
     );
     assert_eq!(
         request(&state, "/api/v1/zinc/combos/missing").await.0,
         StatusCode::NOT_FOUND
     );
+
+    // /api/v1/zinc/races/{id} embeds each entry's ZINC vehicle variant and restrictions.
+    let round_id = combo_laps[0]["race_id"].as_i64().unwrap();
+    let race_detail = ok(&state, &format!("/api/v1/zinc/races/{round_id}")).await;
+    let race_results = race_detail["results"].as_array().unwrap();
+    assert_eq!(race_results.len(), 2);
+    assert_eq!(race_results[0]["zinc_vehicle"]["id"], fxo3_id);
+    assert_eq!(race_results[0]["zinc_vehicle"]["h_mass"], 0);
+    assert_eq!(race_results[0]["zinc_vehicle"]["h_tres"], 31);
+    assert_eq!(race_results[0]["zinc_vehicle"]["tyres"], json!([]));
+    assert_eq!(race_results[1]["zinc_vehicle"]["id"], fxo_id);
+    assert_eq!(race_results[1]["zinc_vehicle"]["h_mass"], 0);
+    assert_eq!(race_results[1]["zinc_vehicle"]["h_tres"], 0);
     Ok(())
 }
