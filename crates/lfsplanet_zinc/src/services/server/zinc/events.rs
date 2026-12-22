@@ -2,7 +2,9 @@
 
 use insim::{
     identifiers::{ConnectionId, PlayerId},
-    insim::{Con, Flg, FlgType, Mso, Obh, PenaltyInfo, PlayerType, RaceConfirmFlags, Res},
+    insim::{
+        Con, Flg, FlgType, Mso, Obh, PenaltyInfo, PlayerType, RaceConfirmFlags, RaceFlags, Res,
+    },
 };
 use insim_extra::{
     director::{DirectorEvent, Handicap, Layout},
@@ -317,7 +319,7 @@ pub(super) fn session_started(
 ) -> Effects<Msg> {
     let world = cx.world();
     let effects = zinc.finish_race(world).and(zinc.recheck_tyres(cx));
-    let SessionKind::Race { laps, .. } = event.kind else {
+    let SessionKind::Race { laps, flags, .. } = event.kind else {
         return effects;
     };
     let combo = zinc.active_combo(cx);
@@ -326,9 +328,10 @@ pub(super) fn session_started(
         _ => None,
     });
     let meta = combo.map(|combo| combo.meta.clone());
+    let must_pit = flags.contains(RaceFlags::MUST_PIT);
     zinc.race = RaceLength::try_from(laps)
         .ok()
-        .and_then(|length| Race::start(world, layout, length, meta, zinc.xp_rate));
+        .and_then(|length| Race::start(world, layout, length, must_pit, meta, zinc.xp_rate));
     if zinc.race.is_none() {
         tracing::warn!(?laps, "a race started that can't be recorded");
     }

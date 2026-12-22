@@ -6,11 +6,12 @@
 //! effect on the next rotation without restarting ZINC, and recency survives
 //! restarts.
 //!
-//! From the eligible pool (excluding the active combo and, when possible, the
-//! same LFS track site), the least-recently-played half (with never-played
-//! combos first) is drawn by `weight`, scaled down by a soft class-recency
-//! decay across the last four distinct combos so back-to-back same-class
-//! streaks stay rare without outright banning repeats.
+//! From the eligible pool (excluding the active combo, preferring the active
+//! class while within `combos_per_class`, and avoiding the same LFS track site
+//! when possible), the least-recently-played half (with never-played combos
+//! first) is drawn by `weight`, scaled down by a soft class-recency decay
+//! across the last four distinct combos so back-to-back same-class blocks stay
+//! rare without outright banning repeats.
 
 use std::{
     collections::{HashMap, HashSet},
@@ -30,9 +31,6 @@ use crate::{
     models::{combo, track as zinc_track, vehicle as zinc_vehicle},
     safety::SafetyMode,
 };
-
-/// Shortened post-finish grace window once every live entrant has finished.
-pub(crate) const AUTO_END_SETTLE: Duration = Duration::from_secs(10);
 
 /// One allowed ZINC vehicle variant on the active combo.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -95,6 +93,11 @@ impl ZincCombo {
 }
 
 impl ZincComboMeta {
+    /// Primary vehicle class of this combo, if any entry belongs to a class.
+    pub(crate) fn primary_class(&self) -> Option<&str> {
+        self.entries.iter().find_map(ZincComboEntry::class)
+    }
+
     /// Resolve which [`ZincComboEntry`] a driver is running on this combo.
     ///
     /// With an observed setup, `handicap` must satisfy the variant even when
@@ -157,7 +160,7 @@ impl LoadedCombo {
             .combo
             .to_director_config(&self.track, combo_vehicles)?
             .practice(practice_duration)
-            .auto_end(restart_after, Some(AUTO_END_SETTLE));
+            .auto_end(restart_after, None);
         let display_name = self
             .track
             .name
@@ -181,6 +184,7 @@ pub(crate) struct DbRotation {
     database: DatabaseConnection,
     practice_duration: Duration,
     restart_after: Duration,
+    combos_per_class: u32,
 }
 
 impl DbRotation {
@@ -188,12 +192,18 @@ impl DbRotation {
         database: DatabaseConnection,
         practice_duration: Duration,
         restart_after: Duration,
+        combos_per_class: u32,
     ) -> Self {
         Self {
             database,
             practice_duration,
             restart_after,
+            combos_per_class: combos_per_class.max(1),
         }
+    }
+
+    pub(crate) fn combos_per_class(&self) -> u32 {
+        self.combos_per_class
     }
 
     /// Pick and load the next combo in rotation.
@@ -201,13 +211,19 @@ impl DbRotation {
         &self,
         current_combo_id: Option<String>,
         current_site: Option<String>,
+        preferred_class: Option<String>,
         player_count: i32,
     ) -> anyhow::Result<ZincCombo> {
-        let chosen_id =
-            pick_next_combo_id(&self.database, current_combo_id, current_site, player_count)
-                .await
-                .context("failed to pick next zinc combo from database")?
-                .ok_or_else(|| anyhow!("no rotatable zinc combos in database"))?;
+        let chosen_id = pick_next_combo_id(
+            &self.database,
+            current_combo_id,
+            current_site,
+            preferred_class,
+            player_count,
+        )
+        .await
+        .context("failed to pick next zinc combo from database")?
+        .ok_or_else(|| anyhow!("no rotatable zinc combos in database"))?;
         let loaded = load_by_id(&self.database, &chosen_id)
             .await
             .context("failed to load selected zinc combo from database")?
@@ -313,6 +329,12 @@ const PICK_NEXT_COMBO_SQL: &str = "WITH candidates AS ( \
             CASE WHEN COALESCE(c.min_players::integer, 0) <= $3 \
                  THEN 0 ELSE c.min_players::integer END AS player_tier, \
             COALESCE(c.id = COALESCE($1::text, r.id), FALSE) AS same_combo, \
+            CASE WHEN $4::text IS NULL THEN FALSE \
+                 ELSE NOT EXISTS ( \
+                     SELECT 1 FROM combo_classes cc \
+                     WHERE cc.combo_id = c.id AND cc.class = $4::text \
+                 ) \
+            END AS other_class, \
             COALESCE(c.site = COALESCE($2::text, r.site), FALSE) AS same_site \
      FROM candidates c \
      JOIN class_penalties cp ON cp.id = c.id \
@@ -323,10 +345,10 @@ const PICK_NEXT_COMBO_SQL: &str = "WITH candidates AS ( \
             ROW_NUMBER() OVER (ORDER BY last_played ASC NULLS FIRST, random()) AS rn, \
             COUNT(*) OVER () AS total \
      FROM eligible \
-     WHERE (player_tier, same_combo, same_site) = ( \
-         SELECT player_tier, same_combo, same_site \
+     WHERE (player_tier, same_combo, other_class, same_site) = ( \
+         SELECT player_tier, same_combo, other_class, same_site \
          FROM eligible \
-         ORDER BY player_tier, same_combo, same_site \
+         ORDER BY player_tier, same_combo, other_class, same_site \
          LIMIT 1 \
      ) \
  ) \
@@ -340,6 +362,7 @@ async fn pick_next_combo_id(
     database: &DatabaseConnection,
     current_combo_id: Option<String>,
     current_site: Option<String>,
+    preferred_class: Option<String>,
     player_count: i32,
 ) -> anyhow::Result<Option<String>> {
     let row = PickedCombo::find_by_statement(Statement::from_sql_and_values(
@@ -349,6 +372,7 @@ async fn pick_next_combo_id(
             current_combo_id.into(),
             current_site.into(),
             player_count.into(),
+            preferred_class.into(),
         ],
     ))
     .one(database)
@@ -617,9 +641,14 @@ mod database_tests {
         let tx = database.begin().await?;
         catalogue::apply(&tx, &[classes], &[track]).await?;
         tx.commit().await?;
-        let rotation = DbRotation::new(database, Duration::from_secs(30), Duration::from_secs(120));
+        let rotation = DbRotation::new(
+            database,
+            Duration::from_secs(30),
+            Duration::from_secs(120),
+            3,
+        );
         let rotated = rotation
-            .next_combo(None, None, 0)
+            .next_combo(None, None, None, 0)
             .await
             .expect("seeded combo rotates");
         let meta = &rotated.meta;
@@ -665,7 +694,8 @@ mod database_tests {
         // Avoiding as1 (site AS) also avoids as3 (same site), leaving only bl1.
         for _ in 0..10 {
             let picked =
-                pick_next_combo_id(&database, Some("as1".into()), Some("AS".into()), 1).await?;
+                pick_next_combo_id(&database, Some("as1".into()), Some("AS".into()), None, 1)
+                    .await?;
             assert_eq!(picked.as_deref(), Some("bl1"));
         }
 
@@ -673,7 +703,8 @@ mod database_tests {
         // none of them is so1 (weight: 0) or bl1.
         for _ in 0..20 {
             let picked =
-                pick_next_combo_id(&database, Some("bl1".into()), Some("BL".into()), 4).await?;
+                pick_next_combo_id(&database, Some("bl1".into()), Some("BL".into()), None, 4)
+                    .await?;
             assert!(matches!(picked.as_deref(), Some("as1" | "as3" | "fe1")));
         }
 
@@ -720,12 +751,44 @@ mod database_tests {
         catalogue::apply(&tx, &[classes], &tracks).await?;
         tx.commit().await?;
 
-        // Coming off as1-tbo, fe1-gtr (weight 1.0) should heavily outdraw
-        // bl1-tbo (weight 0.15), while bl1-tbo remains possible (not banned).
+        // Within a class block, preferred_class sticks to another combo in the
+        // same class when one exists, and falls through instead of repeating
+        // the active combo when no other combo exists in that class.
+        for _ in 0..10 {
+            let picked = pick_next_combo_id(
+                &database,
+                Some("as1-tbo".into()),
+                Some("AS".into()),
+                Some("TBO".into()),
+                4,
+            )
+            .await?;
+            assert_eq!(picked.as_deref(), Some("bl1-tbo"));
+
+            let fallback = pick_next_combo_id(
+                &database,
+                Some("fe1-gtr".into()),
+                Some("FE".into()),
+                Some("GTR".into()),
+                4,
+            )
+            .await?;
+            assert!(matches!(fallback.as_deref(), Some("as1-tbo" | "bl1-tbo")));
+        }
+
+        // Coming off as1-tbo with no preferred class, fe1-gtr (weight 1.0)
+        // should heavily outdraw bl1-tbo (weight 0.15), while bl1-tbo remains
+        // possible (not banned).
         let mut gtr_picks = 0_u32;
         for _ in 0..200 {
-            let picked =
-                pick_next_combo_id(&database, Some("as1-tbo".into()), Some("AS".into()), 4).await?;
+            let picked = pick_next_combo_id(
+                &database,
+                Some("as1-tbo".into()),
+                Some("AS".into()),
+                None,
+                4,
+            )
+            .await?;
             if picked.as_deref() == Some("fe1-gtr") {
                 gtr_picks += 1;
             }

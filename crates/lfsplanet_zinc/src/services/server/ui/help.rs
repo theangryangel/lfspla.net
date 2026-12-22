@@ -35,6 +35,10 @@ pub(crate) fn render(ucid: ConnectionId, admin: bool, has_motd: bool) -> Node<Ms
         dialog = dialog
             .line("Admin commands")
             .choice(
+                "!advance - Advance to the next stage",
+                Msg::HelpCommand(ucid, Cmd::Advance),
+            )
+            .choice(
                 "!rotate - Move to the next combo now",
                 Msg::HelpCommand(ucid, Cmd::Rotate { combo: None }),
             )

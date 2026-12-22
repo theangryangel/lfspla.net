@@ -109,17 +109,11 @@ files.template(
     site_domain=site_domain,
     state_dir=state_dir,
     object_store_root=object_store_root,
-    max_spr_upload_bytes=host.data.max_spr_upload_bytes,
-    webhook_workers=host.data.webhook_workers,
     oauth_client_id=oauth_client_id,
     oauth_client_secret=oauth_client_secret,
     zinc_insim_address=host.data.get("zinc_insim_address"),
     zinc_admin_password=host.data.get("zinc_admin_password"),
-    zinc_restart_after_seconds=host.data.zinc_restart_after_seconds,
-    zinc_practice_seconds=host.data.zinc_practice_seconds,
-    zinc_join_url=host.data.get("zinc_join_url"),
     zinc_replay_base_url=host.data.get("zinc_replay_base_url"),
-    zinc_motd=host.data.get("zinc_motd"),
 )
 
 files.template(
