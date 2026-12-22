@@ -259,8 +259,6 @@ classes:
       # FORMULA XR-E (FOXE)
       - vehicle: "B7B8DC"
         h_tres: 40
-      # Formula SR-Z3 (FOSZ)
-      - vehicle: "9AD68B"
 
   - name: Bananini
     vehicles:
