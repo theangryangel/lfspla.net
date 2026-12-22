@@ -22,9 +22,6 @@ pub struct ZincSettings {
     pub restart_after_seconds: u64,
     /// Practice before the first race on each combo, in seconds. Zero disables it.
     pub practice_seconds: u64,
-    /// Consecutive combos to run in the same vehicle class before rotating to
-    /// a different class. Set to 1 to rotate class every combo.
-    pub combos_per_class: u32,
     /// Optional LFS join link (e.g. `lfs://join=Server%20Name`) shown as a
     /// "Join server" button on the website.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -49,7 +46,6 @@ impl Default for ZincSettings {
             admin_password: None,
             restart_after_seconds: 120,
             practice_seconds: 120,
-            combos_per_class: 3,
             join_url: None,
             replay_base_url: None,
             motd: None,
@@ -68,7 +64,6 @@ impl std::fmt::Debug for ZincSettings {
             )
             .field("restart_after_seconds", &self.restart_after_seconds)
             .field("practice_seconds", &self.practice_seconds)
-            .field("combos_per_class", &self.combos_per_class)
             .field("join_url", &self.join_url)
             .field("replay_base_url", &self.replay_base_url)
             .field("motd", &self.motd)

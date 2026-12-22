@@ -6,12 +6,13 @@
 //! effect on the next rotation without restarting ZINC, and recency survives
 //! restarts.
 //!
-//! From the eligible pool (excluding the active combo, preferring the active
-//! class while within `combos_per_class`, and avoiding the same LFS track site
-//! when possible), the least-recently-played half (with never-played combos
-//! first) is drawn by `weight`, scaled down by a soft class-recency decay
-//! across the last four distinct combos so back-to-back same-class blocks stay
-//! rare without outright banning repeats.
+//! From the eligible pool (excluding the active combo and avoiding the same
+//! LFS track site when possible), the least-recently-played half (with
+//! never-played combos first) is drawn by `weight`, scaled down by a soft
+//! class-recency decay across the last four distinct combos so back-to-back
+//! same-class repeats stay rare without outright banning them. For lobby
+//! votes, [`DbRotation::next_ballot`] picks one combo in the active class and
+//! the remaining slots from distinct other classes.
 
 use std::{
     collections::{HashMap, HashSet},
@@ -184,7 +185,6 @@ pub(crate) struct DbRotation {
     database: DatabaseConnection,
     practice_duration: Duration,
     restart_after: Duration,
-    combos_per_class: u32,
 }
 
 impl DbRotation {
@@ -192,18 +192,12 @@ impl DbRotation {
         database: DatabaseConnection,
         practice_duration: Duration,
         restart_after: Duration,
-        combos_per_class: u32,
     ) -> Self {
         Self {
             database,
             practice_duration,
             restart_after,
-            combos_per_class: combos_per_class.max(1),
         }
-    }
-
-    pub(crate) fn combos_per_class(&self) -> u32 {
-        self.combos_per_class
     }
 
     /// Pick and load the next combo in rotation.
@@ -211,24 +205,81 @@ impl DbRotation {
         &self,
         current_combo_id: Option<String>,
         current_site: Option<String>,
-        preferred_class: Option<String>,
         player_count: i32,
     ) -> anyhow::Result<ZincCombo> {
-        let chosen_id = pick_next_combo_id(
+        let chosen = pick_next_combo(
             &self.database,
             current_combo_id,
             current_site,
-            preferred_class,
+            None,
+            Vec::new(),
+            Vec::new(),
             player_count,
         )
         .await
         .context("failed to pick next zinc combo from database")?
         .ok_or_else(|| anyhow!("no rotatable zinc combos in database"))?;
-        let loaded = load_by_id(&self.database, &chosen_id)
+        let loaded = load_by_id(&self.database, &chosen.id)
             .await
             .context("failed to load selected zinc combo from database")?
-            .ok_or_else(|| anyhow!("selected combo '{chosen_id}' no longer exists"))?;
+            .ok_or_else(|| anyhow!("selected combo '{}' no longer exists", chosen.id))?;
         loaded.to_zinc_combo(self.practice_duration, self.restart_after)
+    }
+
+    /// Pick up to `count` distinct candidate combos for a lobby vote: the
+    /// first prefers `current_class` (when present) so players can stick with
+    /// similar vehicles, and the remaining slots prefer distinct classes
+    /// different from `current_class` and from each other.
+    pub(crate) async fn next_ballot(
+        &self,
+        current_combo_id: Option<String>,
+        current_site: Option<String>,
+        current_class: Option<String>,
+        player_count: i32,
+        count: usize,
+    ) -> anyhow::Result<Vec<ZincCombo>> {
+        let mut picked_ids = Vec::with_capacity(count);
+        let mut exclude_classes = Vec::with_capacity(count);
+
+        for slot in 0..count {
+            let preferred_class = (slot == 0).then(|| current_class.clone()).flatten();
+            let Some(picked) = pick_next_combo(
+                &self.database,
+                current_combo_id.clone(),
+                current_site.clone(),
+                preferred_class,
+                exclude_classes.clone(),
+                picked_ids.clone(),
+                player_count,
+            )
+            .await
+            .context("failed to pick ballot combo from database")?
+            else {
+                break;
+            };
+            picked_ids.push(picked.id);
+            if slot == 0 {
+                if let Some(class) = current_class.as_ref().or(picked.primary_class.as_ref()) {
+                    exclude_classes.push(class.clone());
+                }
+            } else if let Some(class) = picked.primary_class
+                && !exclude_classes.contains(&class)
+            {
+                exclude_classes.push(class);
+            }
+        }
+
+        ensure!(
+            !picked_ids.is_empty(),
+            "no rotatable zinc combos in database"
+        );
+        let loaded = load_by_ids(&self.database, &picked_ids)
+            .await
+            .context("failed to load ballot zinc combos from database")?;
+        loaded
+            .into_iter()
+            .map(|combo| combo.to_zinc_combo(self.practice_duration, self.restart_after))
+            .collect()
     }
 
     /// Load a specific combo by id/slug for an admin `!rotate <id>`.
@@ -260,6 +311,7 @@ impl DbRotation {
 #[derive(Debug, FromQueryResult)]
 struct PickedCombo {
     id: String,
+    primary_class: Option<String>,
 }
 
 const PICK_NEXT_COMBO_SQL: &str = "WITH candidates AS ( \
@@ -268,7 +320,7 @@ const PICK_NEXT_COMBO_SQL: &str = "WITH candidates AS ( \
      FROM zinc_combo c \
      JOIN zinc_track t ON t.id = c.zinc_track_id \
      LEFT JOIN zinc_round r ON r.combo_id = c.id \
-     WHERE c.enabled = TRUE AND c.weight > 0 \
+     WHERE c.enabled = TRUE AND c.weight > 0 AND NOT (c.id = ANY($6::text[])) \
      GROUP BY c.id, t.track_id, c.weight, c.min_players \
  ), \
  recent AS ( \
@@ -335,6 +387,12 @@ const PICK_NEXT_COMBO_SQL: &str = "WITH candidates AS ( \
                      WHERE cc.combo_id = c.id AND cc.class = $4::text \
                  ) \
             END AS other_class, \
+            CASE WHEN cardinality($5::text[]) = 0 THEN FALSE \
+                 ELSE EXISTS ( \
+                     SELECT 1 FROM combo_classes cc \
+                     WHERE cc.combo_id = c.id AND cc.class = ANY($5::text[]) \
+                 ) \
+            END AS excluded_class, \
             COALESCE(c.site = COALESCE($2::text, r.site), FALSE) AS same_site \
      FROM candidates c \
      JOIN class_penalties cp ON cp.id = c.id \
@@ -345,26 +403,29 @@ const PICK_NEXT_COMBO_SQL: &str = "WITH candidates AS ( \
             ROW_NUMBER() OVER (ORDER BY last_played ASC NULLS FIRST, random()) AS rn, \
             COUNT(*) OVER () AS total \
      FROM eligible \
-     WHERE (player_tier, same_combo, other_class, same_site) = ( \
-         SELECT player_tier, same_combo, other_class, same_site \
+     WHERE (player_tier, same_combo, other_class, excluded_class, same_site) = ( \
+         SELECT player_tier, same_combo, other_class, excluded_class, same_site \
          FROM eligible \
-         ORDER BY player_tier, same_combo, other_class, same_site \
+         ORDER BY player_tier, same_combo, other_class, excluded_class, same_site \
          LIMIT 1 \
      ) \
  ) \
- SELECT id \
+ SELECT ranked.id, \
+        (SELECT cc.class FROM combo_classes cc WHERE cc.combo_id = ranked.id ORDER BY cc.class LIMIT 1) AS primary_class \
  FROM ranked \
  WHERE rn <= (total + 1) / 2 OR last_played IS NULL \
  ORDER BY -LN(GREATEST(random(), 1e-12)) / (weight * class_decay) \
  LIMIT 1";
 
-async fn pick_next_combo_id(
+async fn pick_next_combo(
     database: &DatabaseConnection,
     current_combo_id: Option<String>,
     current_site: Option<String>,
     preferred_class: Option<String>,
+    exclude_classes: Vec<String>,
+    exclude_ids: Vec<String>,
     player_count: i32,
-) -> anyhow::Result<Option<String>> {
+) -> anyhow::Result<Option<PickedCombo>> {
     let row = PickedCombo::find_by_statement(Statement::from_sql_and_values(
         DbBackend::Postgres,
         PICK_NEXT_COMBO_SQL,
@@ -373,11 +434,13 @@ async fn pick_next_combo_id(
             current_site.into(),
             player_count.into(),
             preferred_class.into(),
+            exclude_classes.into(),
+            exclude_ids.into(),
         ],
     ))
     .one(database)
     .await?;
-    Ok(row.map(|picked| picked.id))
+    Ok(row)
 }
 
 async fn load_rotatable(database: &DatabaseConnection) -> anyhow::Result<Vec<LoadedCombo>> {
@@ -394,14 +457,26 @@ async fn load_by_id(
     database: &DatabaseConnection,
     id: &str,
 ) -> anyhow::Result<Option<LoadedCombo>> {
-    let Some(model) = combo::Entity::find_by_id(id.to_owned())
-        .one(database)
+    Ok(load_by_ids(database, &[id.to_owned()]).await?.pop())
+}
+
+async fn load_by_ids(
+    database: &DatabaseConnection,
+    ids: &[String],
+) -> anyhow::Result<Vec<LoadedCombo>> {
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let models = combo::Entity::find()
+        .filter(combo::Column::Id.is_in(ids.iter().cloned()))
+        .all(database)
+        .await?;
+    let mut by_id: HashMap<String, LoadedCombo> = hydrate_combos(database, models)
         .await?
-    else {
-        return Ok(None);
-    };
-    let mut loaded = hydrate_combos(database, vec![model]).await?;
-    Ok(loaded.pop())
+        .into_iter()
+        .map(|loaded| (loaded.combo.id.clone(), loaded))
+        .collect();
+    Ok(ids.iter().filter_map(|id| by_id.remove(id)).collect())
 }
 
 async fn load_combo_entries(
@@ -641,14 +716,9 @@ mod database_tests {
         let tx = database.begin().await?;
         catalogue::apply(&tx, &[classes], &[track]).await?;
         tx.commit().await?;
-        let rotation = DbRotation::new(
-            database,
-            Duration::from_secs(30),
-            Duration::from_secs(120),
-            3,
-        );
+        let rotation = DbRotation::new(database, Duration::from_secs(30), Duration::from_secs(120));
         let rotated = rotation
-            .next_combo(None, None, None, 0)
+            .next_combo(None, None, 0)
             .await
             .expect("seeded combo rotates");
         let meta = &rotated.meta;
@@ -693,18 +763,34 @@ mod database_tests {
         // At 1 player, fe1 (min_players: 4) and so1 (weight: 0) are excluded.
         // Avoiding as1 (site AS) also avoids as3 (same site), leaving only bl1.
         for _ in 0..10 {
-            let picked =
-                pick_next_combo_id(&database, Some("as1".into()), Some("AS".into()), None, 1)
-                    .await?;
+            let picked = pick_next_combo(
+                &database,
+                Some("as1".into()),
+                Some("AS".into()),
+                None,
+                Vec::new(),
+                Vec::new(),
+                1,
+            )
+            .await?
+            .map(|p| p.id);
             assert_eq!(picked.as_deref(), Some("bl1"));
         }
 
         // At 4 players avoiding bl1 (site BL), only as1, as3, fe1 are eligible;
         // none of them is so1 (weight: 0) or bl1.
         for _ in 0..20 {
-            let picked =
-                pick_next_combo_id(&database, Some("bl1".into()), Some("BL".into()), None, 4)
-                    .await?;
+            let picked = pick_next_combo(
+                &database,
+                Some("bl1".into()),
+                Some("BL".into()),
+                None,
+                Vec::new(),
+                Vec::new(),
+                4,
+            )
+            .await?
+            .map(|p| p.id);
             assert!(matches!(picked.as_deref(), Some("as1" | "as3" | "fe1")));
         }
 
@@ -751,28 +837,34 @@ mod database_tests {
         catalogue::apply(&tx, &[classes], &tracks).await?;
         tx.commit().await?;
 
-        // Within a class block, preferred_class sticks to another combo in the
-        // same class when one exists, and falls through instead of repeating
-        // the active combo when no other combo exists in that class.
+        // preferred_class sticks to another combo in the same class when one
+        // exists, and falls through instead of repeating the active combo when
+        // no other combo exists in that class.
         for _ in 0..10 {
-            let picked = pick_next_combo_id(
+            let picked = pick_next_combo(
                 &database,
                 Some("as1-tbo".into()),
                 Some("AS".into()),
                 Some("TBO".into()),
+                Vec::new(),
+                Vec::new(),
                 4,
             )
-            .await?;
+            .await?
+            .map(|p| p.id);
             assert_eq!(picked.as_deref(), Some("bl1-tbo"));
 
-            let fallback = pick_next_combo_id(
+            let fallback = pick_next_combo(
                 &database,
                 Some("fe1-gtr".into()),
                 Some("FE".into()),
                 Some("GTR".into()),
+                Vec::new(),
+                Vec::new(),
                 4,
             )
-            .await?;
+            .await?
+            .map(|p| p.id);
             assert!(matches!(fallback.as_deref(), Some("as1-tbo" | "bl1-tbo")));
         }
 
@@ -781,14 +873,17 @@ mod database_tests {
         // possible (not banned).
         let mut gtr_picks = 0_u32;
         for _ in 0..200 {
-            let picked = pick_next_combo_id(
+            let picked = pick_next_combo(
                 &database,
                 Some("as1-tbo".into()),
                 Some("AS".into()),
                 None,
+                Vec::new(),
+                Vec::new(),
                 4,
             )
-            .await?;
+            .await?
+            .map(|p| p.id);
             if picked.as_deref() == Some("fe1-gtr") {
                 gtr_picks += 1;
             }
@@ -797,6 +892,72 @@ mod database_tests {
             gtr_picks > 140,
             "expected fresh GTR class to dominate over repeated TBO, got {gtr_picks}/200"
         );
+        Ok(())
+    }
+
+    #[sqlx::test(migrator = "lfsplanet_core::db::MIGRATOR")]
+    #[cfg_attr(not(feature = "test-database"), ignore = "requires PostgreSQL")]
+    async fn next_ballot_picks_one_same_class_and_two_different_classes(
+        pool: sqlx::PgPool,
+    ) -> anyhow::Result<()> {
+        let database = SqlxPostgresConnector::from_sqlx_postgres_pool(pool);
+        lfsplanet_core::catalogue::fixtures::tracks(&database).await?;
+        lfsplanet_core::catalogue::fixtures::vehicles(&database).await?;
+        let classes = catalogue::SourceClasses {
+            source: "classes.yaml".into(),
+            definition: serde_saphyr::from_str(
+                "classes:\n  - name: TBO\n    vehicles:\n      - vehicle: XRT\n  - name: GTR\n    vehicles:\n      - vehicle: FZR\n  - name: Open\n    vehicles:\n      - vehicle: FOX\n",
+            )?,
+        };
+        let tracks = [
+            (
+                "as1.yaml",
+                "track: AS1\ncombos:\n  - id: as1-tbo\n    class: TBO\n    length: { laps: 3 }\n",
+            ),
+            (
+                "bl1.yaml",
+                "track: BL1\ncombos:\n  - id: bl1-tbo\n    class: TBO\n    length: { laps: 3 }\n",
+            ),
+            (
+                "fe1.yaml",
+                "track: FE1\ncombos:\n  - id: fe1-gtr\n    class: GTR\n    length: { laps: 3 }\n",
+            ),
+            (
+                "so1.yaml",
+                "track: SO1\ncombos:\n  - id: so1-open\n    class: Open\n    length: { laps: 3 }\n",
+            ),
+        ]
+        .into_iter()
+        .map(|(source, yaml)| -> anyhow::Result<_> {
+            Ok(catalogue::SourceTrack {
+                source: source.into(),
+                definition: serde_saphyr::from_str(yaml)?,
+            })
+        })
+        .collect::<anyhow::Result<Vec<_>>>()?;
+        let tx = database.begin().await?;
+        catalogue::apply(&tx, &[classes], &tracks).await?;
+        tx.commit().await?;
+
+        let rotation = DbRotation::new(database, Duration::from_secs(30), Duration::from_secs(120));
+        for _ in 0..10 {
+            let ballot = rotation
+                .next_ballot(
+                    Some("as1-tbo".into()),
+                    Some("AS".into()),
+                    Some("TBO".into()),
+                    4,
+                    3,
+                )
+                .await?;
+            assert_eq!(ballot.len(), 3);
+            assert_eq!(ballot[0].meta.combo_id, "bl1-tbo");
+            let other_ids: HashSet<&str> = ballot[1..]
+                .iter()
+                .map(|c| c.meta.combo_id.as_str())
+                .collect();
+            assert_eq!(other_ids, HashSet::from(["fe1-gtr", "so1-open"]));
+        }
         Ok(())
     }
 }

@@ -223,6 +223,9 @@ pub(super) fn join_request(zinc: &mut Zinc, npl: &Npl, cx: &Context<'_>) -> Effe
         reject(npl.ucid, why)
     };
 
+    if zinc.lobby_vote().is_some() {
+        return refuse("^3Vote for the next combo first".into());
+    }
     let Some(meta) = (!zinc.is_setting_up(cx))
         .then(|| zinc.active_combo_meta(cx))
         .flatten()

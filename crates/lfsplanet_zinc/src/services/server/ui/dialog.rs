@@ -252,6 +252,8 @@ pub(in crate::services::server) struct Dialog<M> {
     title: String,
     width: Option<u16>,
     close: Option<M>,
+    badge: Option<(String, BtnStyle)>,
+    backdrop: bool,
     body: Vec<Body<M>>,
     pagination: Option<Pagination<M>>,
     footer_buttons: Vec<Node<M>>,
@@ -276,6 +278,8 @@ impl<M> Dialog<M> {
             title: title.into(),
             width: None,
             close: None,
+            badge: None,
+            backdrop: false,
             body: Vec::new(),
             pagination: None,
             footer_buttons: Vec::new(),
@@ -284,6 +288,22 @@ impl<M> Dialog<M> {
 
     pub(in crate::services::server) fn close(mut self, msg: M) -> Self {
         self.close = Some(msg);
+        self
+    }
+
+    /// Right-aligned status label in the title bar (e.g. a countdown).
+    pub(in crate::services::server) fn badge(
+        mut self,
+        label: impl Into<String>,
+        style: BtnStyle,
+    ) -> Self {
+        self.badge = Some((label.into(), style));
+        self
+    }
+
+    /// Paint a full-viewport dark backdrop behind the dialog.
+    pub(in crate::services::server) fn backdrop(mut self) -> Self {
+        self.backdrop = true;
         self
     }
 
@@ -372,11 +392,11 @@ impl<M> Dialog<M> {
         let inner = inner_width(width);
         let (page_label, prev, next) = match self.pagination {
             Some(pagination) => (
-                Some(pagination.label),
+                Some((pagination.label, BtnStyle::default().white().align_right())),
                 Some(pagination.prev),
                 Some(pagination.next),
             ),
-            None => (None, None, None),
+            None => (self.badge, None, None),
         };
         let heading = build_heading(&self.title, inner, self.close, page_label);
         let mut panel = ui::background(BtnStyle::default().light())
@@ -412,7 +432,12 @@ impl<M> Dialog<M> {
         if let Some(footer) = build_footer(prev, next, self.footer_buttons, inner) {
             panel = panel.with_child(footer);
         }
-        ui::container()
+        let outer = if self.backdrop {
+            ui::background(BtnStyle::default().dark())
+        } else {
+            ui::container()
+        };
+        outer
             .always_on()
             .position_fixed()
             .inset(0)
@@ -428,10 +453,10 @@ fn build_heading<M>(
     title: &str,
     inner: u16,
     close: Option<M>,
-    page_label: Option<String>,
+    badge: Option<(String, BtnStyle)>,
 ) -> Node<M> {
     let mut reserved = 0_u16;
-    if page_label.is_some() {
+    if badge.is_some() {
         reserved += PAGE_WIDTH + 1;
     }
     if close.is_some() {
@@ -449,9 +474,9 @@ fn build_heading<M>(
     )
     .flex_grow(1);
     let mut bar = ui::row([title_col]).w(inner).gap(1).mb(1);
-    if let Some(label) = page_label {
+    if let Some((label, style)) = badge {
         bar = bar.with_child(
-            ui::text(label, BtnStyle::default().white().align_right())
+            ui::text(label, style)
                 .w(PAGE_WIDTH)
                 .h(TITLE_HEIGHT)
                 .flex_shrink(0),

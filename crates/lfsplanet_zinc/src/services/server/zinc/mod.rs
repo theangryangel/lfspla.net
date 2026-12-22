@@ -32,6 +32,7 @@ use insim_extra::{
     },
     world::event::{Connected, Disconnected, WorldReady},
 };
+use rand::seq::IndexedRandom;
 
 use self::{driver::Driver, race::Race};
 use super::{
@@ -79,12 +80,61 @@ pub(crate) enum Cmd {
 /// Delay before retrying an automatic combo rotation after a database error.
 const ROTATION_RETRY_DELAY: Duration = Duration::from_secs(5);
 
+/// How long players have to vote for the next combo in the lobby.
+pub(crate) const LOBBY_VOTE_DURATION: Duration = Duration::from_secs(30);
+
+/// Number of combo options presented in a lobby vote.
+const BALLOT_SIZE: usize = 3;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-enum LoadTask {
+pub(super) enum LoadTask {
     Driver(ConnectionId),
     Top(ConnectionId),
     Rotate,
     RetryRotate,
+    LobbyVoteEnd,
+}
+
+/// Active lobby vote between candidate combos.
+#[derive(Debug, Clone)]
+pub(crate) struct LobbyVote {
+    pub(crate) options: Vec<ZincCombo>,
+    pub(crate) votes: HashMap<ConnectionId, usize>,
+    pub(crate) ends_at: Instant,
+}
+
+impl LobbyVote {
+    pub(crate) fn vote_count(&self, index: usize) -> usize {
+        self.votes
+            .values()
+            .filter(|&&choice| choice == index)
+            .count()
+    }
+
+    pub(crate) fn vote_of(&self, ucid: ConnectionId) -> Option<usize> {
+        self.votes.get(&ucid).copied()
+    }
+
+    fn all_voted(&self, world: &insim_extra::world::World) -> bool {
+        world.connection_count() > 0
+            && world
+                .connections()
+                .all(|conn| self.votes.contains_key(&conn.ucid))
+    }
+
+    fn pick_winner(mut self) -> (ZincCombo, usize) {
+        let counts: Vec<usize> = (0..self.options.len())
+            .map(|idx| self.vote_count(idx))
+            .collect();
+        let max_votes = counts.iter().copied().max().unwrap_or(0);
+        let tied: Vec<usize> = counts
+            .iter()
+            .enumerate()
+            .filter_map(|(idx, &count)| (count == max_votes).then_some(idx))
+            .collect();
+        let winner_idx = tied.choose(&mut rand::rng()).copied().unwrap_or(0);
+        (self.options.swap_remove(winner_idx), max_votes)
+    }
 }
 
 #[derive(Debug)]
@@ -100,8 +150,8 @@ pub(crate) struct Zinc {
     rotation: Option<DbRotation>,
     /// The combo currently applied to the director.
     active_combo: Option<ZincCombo>,
-    /// How many consecutive combos have run in the active combo's class.
-    class_streak: u32,
+    /// Active lobby vote between candidate combos, if any.
+    lobby_vote: Option<LobbyVote>,
     /// Whether a rotation load is currently in flight.
     loading_combo: bool,
     drivers: HashMap<ConnectionId, DriverState>,
@@ -187,7 +237,28 @@ pub(crate) enum Msg {
         ucid: Option<ConnectionId>,
         result: Result<Box<ZincCombo>, String>,
     },
+    BallotLoaded(Result<Vec<ZincCombo>, String>),
+    LobbyVote {
+        ucid: ConnectionId,
+        option: usize,
+    },
+    LobbyVoteEnded,
     RetryRotate,
+}
+
+pub(super) fn spec_packet(
+    world: &insim_extra::world::World,
+    ucid: ConnectionId,
+    ptype: insim::insim::PlayerType,
+    pname: &str,
+) -> Option<insim::insim::Mst> {
+    if ptype.contains(insim::insim::PlayerType::AI) {
+        Some(insim::insim::Mst::new(format!("/spec {pname}")))
+    } else {
+        world
+            .connection(ucid)
+            .map(insim_extra::world::ConnectionInfo::spec)
+    }
 }
 
 fn map_err_string<T>(result: anyhow::Result<T>) -> Result<T, String> {
@@ -288,7 +359,7 @@ impl Zinc {
             store: Store::default(),
             rotation: None,
             active_combo: None,
-            class_streak: 0,
+            lobby_vote: None,
             loading_combo: false,
             drivers: HashMap::new(),
             player_setups: HashMap::new(),
@@ -382,9 +453,30 @@ impl Zinc {
         self.active_combo(cx).map(|combo| &combo.meta)
     }
 
+    pub(crate) fn lobby_vote(&self) -> Option<&LobbyVote> {
+        self.lobby_vote.as_ref()
+    }
+
     #[cfg(test)]
     pub(crate) fn set_loading_combo(&mut self, loading: bool) {
         self.loading_combo = loading;
+    }
+
+    fn apply_combo(&mut self, combo: ZincCombo, ucid: Option<ConnectionId>) -> Effects<Msg> {
+        let config = combo.config.clone();
+        let effects = ucid.map_or_else(Effects::none, |ucid| {
+            Effects::new().message(format!("^3Moving on to {}", combo.meta.combo_id), ucid)
+        });
+        self.active_combo = Some(combo);
+        effects.director(DirectorCommand::apply(config))
+    }
+
+    fn schedule_rotate_retry(cx: &Context<'_>) -> Effects<Msg> {
+        Effects::new().schedule(
+            LoadTask::RetryRotate,
+            cx.now() + ROTATION_RETRY_DELAY,
+            Msg::RetryRotate,
+        )
     }
 
     fn rotate_loaded(
@@ -395,41 +487,123 @@ impl Zinc {
     ) -> Effects<Msg> {
         self.loading_combo = false;
         match result {
-            Ok(combo) => {
-                let config = combo.config.clone();
-                let effects = ucid.map_or_else(Effects::none, |ucid| {
-                    Effects::new().message(format!("^3Moving on to {}", combo.meta.combo_id), ucid)
-                });
-                let prev_class = self
-                    .active_combo
-                    .as_ref()
-                    .and_then(|active| active.meta.primary_class());
-                let next_class = combo.meta.primary_class();
-                self.class_streak = if prev_class.is_some() && prev_class == next_class {
-                    self.class_streak.saturating_add(1)
-                } else {
-                    1
-                };
-                self.active_combo = Some(*combo);
-                effects.director(DirectorCommand::apply(config))
-            }
+            Ok(combo) => self.apply_combo(*combo, ucid),
             Err(error) => {
                 tracing::warn!(?ucid, %error, "failed to load combo");
-                if let Some(ucid) = ucid {
-                    Effects::new().message(format!("^1{error}"), ucid)
-                } else {
-                    Effects::new().schedule(
-                        LoadTask::RetryRotate,
-                        cx.now() + ROTATION_RETRY_DELAY,
-                        Msg::RetryRotate,
-                    )
+                match ucid {
+                    Some(ucid) => Effects::new().message(format!("^1{error}"), ucid),
+                    None => Self::schedule_rotate_retry(cx),
                 }
             }
         }
     }
 
-    pub(super) fn rotate_now(&mut self, cx: &Context<'_>) -> Effects<Msg> {
-        self.start_rotation(None, None, cx)
+    pub(super) fn ensure_initial_rotation(&mut self, cx: &Context<'_>) -> Effects<Msg> {
+        if self.active_combo.is_some() || self.loading_combo || self.lobby_vote.is_some() {
+            return Effects::none();
+        }
+        self.start_initial_rotation(cx)
+    }
+
+    fn start_initial_rotation(&mut self, cx: &Context<'_>) -> Effects<Msg> {
+        if self.rotation.is_none() {
+            return Effects::none();
+        }
+        if cx.world().lobby_track().is_some() {
+            self.start_lobby_vote(cx)
+        } else {
+            // End any pre-existing session so LFS returns to the lobby, where
+            // `lobby_entered` opens the vote (or rotates directly if empty).
+            Effects::new().packet(insim_extra::commands::end())
+        }
+    }
+
+    pub(super) fn start_lobby_vote(&mut self, cx: &Context<'_>) -> Effects<Msg> {
+        if cx.world().connection_count() == 0 {
+            return self.start_rotation(None, None, cx);
+        }
+        let current_class = self
+            .active_combo
+            .as_ref()
+            .and_then(|active| active.meta.primary_class().map(str::to_owned));
+        self.spawn_rotation(cx, |rotation, combo_id, site, players| async move {
+            Msg::BallotLoaded(map_err_string(
+                rotation
+                    .next_ballot(combo_id, site, current_class, players, BALLOT_SIZE)
+                    .await,
+            ))
+        })
+    }
+
+    fn ballot_loaded(
+        &mut self,
+        result: Result<Vec<ZincCombo>, String>,
+        cx: &Context<'_>,
+    ) -> Effects<Msg> {
+        self.loading_combo = false;
+        match result {
+            Ok(mut options) if !options.is_empty() => {
+                if options.len() == 1
+                    || cx.world().connection_count() == 0
+                    || cx.world().lobby_track().is_none()
+                {
+                    return self.apply_combo(options.remove(0), None);
+                }
+                let ends_at = cx.now() + LOBBY_VOTE_DURATION;
+                self.lobby_vote = Some(LobbyVote {
+                    options,
+                    votes: HashMap::new(),
+                    ends_at,
+                });
+                Effects::new().schedule(LoadTask::LobbyVoteEnd, ends_at, Msg::LobbyVoteEnded)
+            }
+            Ok(_) => Self::schedule_rotate_retry(cx),
+            Err(error) => {
+                tracing::warn!(%error, "failed to load combo ballot");
+                Self::schedule_rotate_retry(cx)
+            }
+        }
+    }
+
+    fn cast_lobby_vote(
+        &mut self,
+        ucid: ConnectionId,
+        option: usize,
+        cx: &Context<'_>,
+    ) -> Effects<Msg> {
+        if cx.world().connection(ucid).is_none() {
+            return Effects::none();
+        }
+        let Some(vote) = &mut self.lobby_vote else {
+            return Effects::none();
+        };
+        if option >= vote.options.len() {
+            return Effects::none();
+        }
+        let _ = vote.votes.insert(ucid, option);
+        if vote.all_voted(cx.world()) {
+            self.finish_lobby_vote()
+        } else {
+            Effects::none()
+        }
+    }
+
+    fn finish_lobby_vote(&mut self) -> Effects<Msg> {
+        let Some(vote) = self.lobby_vote.take() else {
+            return Effects::none();
+        };
+        let (winner, votes) = vote.pick_winner();
+        let label = winner.display_name().to_owned();
+        let message = if votes == 0 {
+            format!("^3Next up: ^7{label}")
+        } else {
+            let plural = if votes == 1 { "" } else { "s" };
+            format!("^3Vote complete: ^7{label} ^8({votes} vote{plural})")
+        };
+        Effects::new()
+            .cancel(LoadTask::LobbyVoteEnd)
+            .message(message, ConnectionId::ALL)
+            .and(self.apply_combo(winner, None))
     }
 
     fn start_rotation(
@@ -438,10 +612,28 @@ impl Zinc {
         ucid: Option<ConnectionId>,
         cx: &Context<'_>,
     ) -> Effects<Msg> {
+        self.spawn_rotation(cx, |rotation, combo_id, site, players| async move {
+            let result = map_err_string(
+                match combo {
+                    Some(id) => rotation.load_combo(&id).await,
+                    None => rotation.next_combo(combo_id, site, players).await,
+                }
+                .map(Box::new),
+            );
+            Msg::RotateLoaded { ucid, result }
+        })
+    }
+
+    fn spawn_rotation<F, Fut>(&mut self, cx: &Context<'_>, load: F) -> Effects<Msg>
+    where
+        F: FnOnce(DbRotation, Option<String>, Option<String>, i32) -> Fut,
+        Fut: std::future::Future<Output = Msg> + Send + 'static,
+    {
         let Some(rotation) = self.rotation.clone() else {
             return Effects::none();
         };
         self.loading_combo = true;
+        self.lobby_vote = None;
         let current_combo_id = self
             .active_combo
             .as_ref()
@@ -449,35 +641,14 @@ impl Zinc {
         let current_site = self
             .active_combo
             .as_ref()
-            .map(|active| track_site(active.config.track).to_owned());
-        let preferred_class = self
-            .active_combo
-            .as_ref()
-            .filter(|_| self.class_streak < rotation.combos_per_class())
-            .and_then(|active| active.meta.primary_class().map(str::to_owned));
+            .map(|active| track_site(active.config.track).to_owned())
+            .or_else(|| cx.world().track().map(|track| track_site(track).to_owned()));
         let player_count = i32::try_from(cx.world().connection_count()).unwrap_or(i32::MAX);
-        Effects::new().cancel(LoadTask::RetryRotate).keyed_task(
-            LoadTask::Rotate,
-            move |_| async move {
-                let result = map_err_string(
-                    match combo {
-                        Some(id) => rotation.load_combo(&id).await,
-                        None => {
-                            rotation
-                                .next_combo(
-                                    current_combo_id,
-                                    current_site,
-                                    preferred_class,
-                                    player_count,
-                                )
-                                .await
-                        }
-                    }
-                    .map(Box::new),
-                );
-                Msg::RotateLoaded { ucid, result }
-            },
-        )
+        let fut = load(rotation, current_combo_id, current_site, player_count);
+        Effects::new()
+            .cancel(LoadTask::RetryRotate)
+            .cancel(LoadTask::LobbyVoteEnd)
+            .keyed_task(LoadTask::Rotate, move |_| fut)
     }
 
     fn clear_connection(&mut self, ucid: ConnectionId) {
@@ -552,6 +723,7 @@ pub(crate) fn router(zinc: Zinc) -> Router<Zinc, Msg> {
         .on(events::collided)
         .on(events::object_hit)
         .on(events::track_changed)
+        .on(events::lobby_entered)
         .on(events::session_started)
         .on(events::session_ended)
         .on(events::message_out)
@@ -578,8 +750,8 @@ fn started(zinc: &mut Zinc, _: &Started, cx: &Context<'_>) -> Effects<Msg> {
         effects =
             effects.and(zinc.load_connecting_driver(conn.ucid, &conn.uname, &conn.pname, true));
     }
-    if zinc.active_combo.is_none() && !zinc.loading_combo && cx.world().track().is_some() {
-        effects = effects.and(zinc.rotate_now(cx));
+    if cx.world().track().is_some() {
+        effects = effects.and(zinc.ensure_initial_rotation(cx));
     }
     effects
         .request_all(TinyType::Npl, |res: insim::Result<Vec<Npl>>| {
@@ -595,11 +767,7 @@ fn started(zinc: &mut Zinc, _: &Started, cx: &Context<'_>) -> Effects<Msg> {
     reason = "Router::on passes inputs by reference"
 )]
 fn world_ready(zinc: &mut Zinc, _: &WorldReady, cx: &Context<'_>) -> Effects<Msg> {
-    if zinc.active_combo.is_none() && !zinc.loading_combo {
-        zinc.rotate_now(cx)
-    } else {
-        Effects::none()
-    }
+    zinc.ensure_initial_rotation(cx)
 }
 
 /// Flush any in-progress race that already has results before disconnecting.
@@ -632,10 +800,17 @@ fn joined(zinc: &mut Zinc, event: &Connected, cx: &Context<'_>) -> Effects<Msg> 
     ))
 }
 
-fn left(zinc: &mut Zinc, event: &Disconnected, _: &Context<'_>) -> Effects<Msg> {
+fn left(zinc: &mut Zinc, event: &Disconnected, cx: &Context<'_>) -> Effects<Msg> {
     let ucid = event.ucid;
     zinc.clear_connection(ucid);
-    zinc.set_dialog(ucid, None).cancel(LoadTask::Driver(ucid))
+    let mut effects = zinc.set_dialog(ucid, None).cancel(LoadTask::Driver(ucid));
+    if let Some(vote) = &mut zinc.lobby_vote {
+        let _ = vote.votes.remove(&ucid);
+        if cx.world().connection_count() == 0 || vote.all_voted(cx.world()) {
+            effects = effects.and(zinc.finish_lobby_vote());
+        }
+    }
+    effects
 }
 
 fn message(zinc: &mut Zinc, msg: Msg, cx: &Context<'_>) -> Effects<Msg> {
@@ -717,8 +892,11 @@ fn message(zinc: &mut Zinc, msg: Msg, cx: &Context<'_>) -> Effects<Msg> {
             Effects::none()
         }
         Msg::RotateLoaded { ucid, result } => zinc.rotate_loaded(ucid, result, cx),
-        Msg::RetryRotate if zinc.loading_combo => Effects::none(),
-        Msg::RetryRotate => zinc.rotate_now(cx),
+        Msg::BallotLoaded(result) => zinc.ballot_loaded(result, cx),
+        Msg::LobbyVote { ucid, option } => zinc.cast_lobby_vote(ucid, option, cx),
+        Msg::LobbyVoteEnded => zinc.finish_lobby_vote(),
+        Msg::RetryRotate if zinc.loading_combo || zinc.lobby_vote.is_some() => Effects::none(),
+        Msg::RetryRotate => zinc.start_initial_rotation(cx),
     }
 }
 

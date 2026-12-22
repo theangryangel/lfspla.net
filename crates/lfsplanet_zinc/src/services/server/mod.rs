@@ -50,7 +50,6 @@ pub async fn run(
         database.clone(),
         settings.practice_duration(),
         settings.restart_after(),
-        settings.combos_per_class,
     );
     rotation.ensure_ready().await?;
     let replay_fetcher = settings

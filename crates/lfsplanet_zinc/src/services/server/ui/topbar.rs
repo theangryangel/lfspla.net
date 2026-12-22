@@ -76,12 +76,16 @@ pub(crate) fn render(
     );
     let secondary = secondary_items();
     let text = pick_slide(&primary, &secondary, zinc, cx, ui);
-    if in_lobby
+    if in_lobby && zinc.is_setting_up(cx) {
+        lobby_bar("^3Loading next track", text)
+    } else if in_lobby
         && matches!(cx.director().phase, DirectorPhase::Ready { .. })
-        && !zinc.is_setting_up(cx)
         && let Some(venue) = zinc.active_combo(cx).map(ZincCombo::display_name)
     {
-        lobby_bar(venue, text)
+        lobby_bar(
+            &format!("^7{}", fit_chars(venue, text_capacity(VENUE_WIDTH))),
+            text,
+        )
     } else {
         button(text, right)
     }
@@ -108,10 +112,14 @@ fn venue_pill(venue: &str) -> Node<Msg> {
         .flex_shrink(0)
 }
 
-fn lobby_bar(venue: &str, status: String) -> Node<Msg> {
+fn lobby_bar(left_pill: &str, status: String) -> Node<Msg> {
     let style = BtnStyle::default().light().white();
     ui::row([
-        venue_pill(venue),
+        ui::text(left_pill, style)
+            .key("topbar-venue")
+            .w(VENUE_WIDTH)
+            .h(BUTTON_HEIGHT)
+            .flex_shrink(0),
         ui::text(status, style)
             .key("topbar-status")
             .w(WIDTH)
