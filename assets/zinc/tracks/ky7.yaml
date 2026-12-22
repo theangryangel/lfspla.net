@@ -19,3 +19,7 @@ combos:
     class: Open Wheel
     length: { laps: 3 }
     races: 2
+    times:
+      - set: { at: "09:00" }
+      - set: { at: "12:00" }
+      - set: { at: "15:00" }

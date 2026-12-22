@@ -18,6 +18,10 @@ combos:
     class: Open Wheel
     length: { laps: 4 }
     races: 2
+    times:
+      - set: { at: "09:00" }
+      - set: { at: "12:00" }
+      - set: { at: "15:00" }
   - id: blackwood-gp-ronys
     class: Ronys
     length: { laps: 3 }

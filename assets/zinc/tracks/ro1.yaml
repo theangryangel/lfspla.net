@@ -14,3 +14,9 @@ combos:
     class: Open Wheel
     length: { laps: 4 }
     races: 2
+    times:
+      - set: { at: "05:00", date: 21 Jun, utc: 1 }
+      - set: { at: "08:00", date: 21 Jun, utc: 1 }
+      - set: { at: "12:00", date: 21 Jun, utc: 1 }
+      - set: { at: "17:00", date: 21 Jun, utc: 1 }
+      - set: { at: "20:30", date: 21 Jun, utc: 1 }

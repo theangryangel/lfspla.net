@@ -22,6 +22,10 @@ combos:
     length: { laps: 3 }
     races: 2
     min_players: 3
+    times:
+      - set: { at: "09:00" }
+      - set: { at: "12:00" }
+      - set: { at: "15:00" }
   - id: aston-national-gt2-gtr
     class: GT2
     length: { laps: 3 }
