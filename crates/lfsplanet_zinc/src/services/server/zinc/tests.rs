@@ -11,7 +11,7 @@ use insim::{
 use insim_extra::{
     director::{
         DirectorConfig, DirectorEvent, DirectorPhase, DirectorStatus, Handicap, Layout, NextStage,
-        RaceEnded, Ready,
+        PracticeEnded, RaceEnded, Ready,
     },
     kitcar::{Input, Service},
     world::World,
@@ -965,6 +965,60 @@ fn director_rotation_and_error_retries() {
         &cx,
     );
     assert_eq!(auto_err.timers().count(), 1);
+}
+
+#[test]
+fn session_ending_into_lobby_rotates_to_next_combo() {
+    let mut h = Harness::with_bob("BL1");
+    h.zinc.state_mut().rotation = Some(DbRotation::new(
+        sea_orm::DatabaseConnection::default(),
+        Duration::from_secs(30),
+        Duration::from_secs(120),
+        3,
+    ));
+    let combo = named_combo("BL1".parse().unwrap(), "Blackwood GP");
+    h.zinc.state_mut().active_combo = Some(combo.clone());
+
+    // In-session stage transitions (practice -> race, race 1/2 -> race 2/2 via /restart)
+    // do not have a lobby track and do not rotate.
+    h.start_race("BL1", Some(&combo));
+    let _ = h.update(
+        Input::Director(DirectorEvent::PracticeEnded(PracticeEnded)),
+        Some(&combo),
+    );
+    let _ = h.update(
+        Input::Director(DirectorEvent::RaceEnded(RaceEnded {
+            round: 1,
+            total: Some(2),
+        })),
+        Some(&combo),
+    );
+    assert!(!h.zinc.state().loading_combo);
+
+    // Ending into the lobby (e.g. vote to end on race 1/2, or final round /end) rotates.
+    let _ = h.feed_with(
+        Sta {
+            track: "BL1".parse().unwrap(),
+            ..Default::default()
+        },
+        Some(&combo),
+    );
+    let _ = h.update(
+        Input::Director(DirectorEvent::RaceEnded(RaceEnded {
+            round: 1,
+            total: Some(2),
+        })),
+        Some(&combo),
+    );
+    assert!(h.zinc.state().loading_combo);
+
+    // Practice ending into the lobby (e.g. vote to end during practice) also rotates.
+    h.zinc.state_mut().set_loading_combo(false);
+    let _ = h.update(
+        Input::Director(DirectorEvent::PracticeEnded(PracticeEnded)),
+        Some(&combo),
+    );
+    assert!(h.zinc.state().loading_combo);
 }
 
 #[test]

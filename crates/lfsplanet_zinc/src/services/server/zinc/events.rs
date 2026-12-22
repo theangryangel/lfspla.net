@@ -419,7 +419,16 @@ pub(super) fn director_event(
 ) -> Effects<Msg> {
     match event {
         DirectorEvent::Ready(_) => zinc.announce_venue_if_changed(cx),
-        DirectorEvent::RaceEnded(ended) if ended.is_final() => zinc.rotate_now(cx),
+        // Normal stage transitions (practice -> race, race 1/2 -> race 2/2) use
+        // `/restart` and stay in-session. Any managed session ending into the
+        // lobby (final round `/end`, vote to end, manual `/end`) rotates.
+        DirectorEvent::PracticeEnded(_)
+        | DirectorEvent::QualifyingEnded(_)
+        | DirectorEvent::RaceEnded(_)
+            if cx.world().lobby_track().is_some() && !zinc.loading_combo =>
+        {
+            zinc.rotate_now(cx)
+        }
         _ => Effects::none(),
     }
 }
