@@ -11,7 +11,7 @@ use insim_extra::{
     kitcar::{Context, Effects},
     world::{
         World,
-        event::{SessionEnded, SessionStarted, TrackChanged},
+        event::{LobbyEntered, SessionEnded, SessionStarted, TrackChanged},
         game::SessionKind,
         race::{FinishStatus, RaceEvent},
     },
@@ -23,6 +23,7 @@ use super::{
     Msg, Zinc,
     driver::{MTC_MAX_BYTES, fit_chat},
     race::{Incident, IncidentFeedback, Race},
+    spec_packet,
 };
 use crate::{
     models::incident::IncidentKind,
@@ -312,12 +313,29 @@ pub(super) fn track_changed(zinc: &mut Zinc, _: &TrackChanged, cx: &Context<'_>)
     zinc.announce_venue_if_changed(cx)
 }
 
+#[allow(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "Router::on passes inputs by reference"
+)]
+pub(super) fn lobby_entered(zinc: &mut Zinc, _: &LobbyEntered, cx: &Context<'_>) -> Effects<Msg> {
+    zinc.ensure_initial_rotation(cx)
+}
+
 pub(super) fn session_started(
     zinc: &mut Zinc,
     event: &SessionStarted,
     cx: &Context<'_>,
 ) -> Effects<Msg> {
     let world = cx.world();
+    if zinc.lobby_vote().is_some() || zinc.loading_combo {
+        let effects = world
+            .players()
+            .filter_map(|player| spec_packet(world, player.ucid, player.ptype, &player.pname))
+            .fold(Effects::none(), Effects::packet);
+        return effects
+            .packet(insim_extra::commands::end())
+            .message("^3Vote still in progress", ConnectionId::ALL);
+    }
     let effects = zinc.finish_race(world).and(zinc.recheck_tyres(cx));
     let SessionKind::Race { laps, flags, .. } = event.kind else {
         return effects;
@@ -421,13 +439,16 @@ pub(super) fn director_event(
         DirectorEvent::Ready(_) => zinc.announce_venue_if_changed(cx),
         // Normal stage transitions (practice -> race, race 1/2 -> race 2/2) use
         // `/restart` and stay in-session. Any managed session ending into the
-        // lobby (final round `/end`, vote to end, manual `/end`) rotates.
+        // lobby (final round `/end`, vote to end, manual `/end`) starts a lobby
+        // vote (or rotates directly if nobody is connected).
         DirectorEvent::PracticeEnded(_)
         | DirectorEvent::QualifyingEnded(_)
         | DirectorEvent::RaceEnded(_)
-            if cx.world().lobby_track().is_some() && !zinc.loading_combo =>
+            if cx.world().lobby_track().is_some()
+                && !zinc.loading_combo
+                && zinc.lobby_vote.is_none() =>
         {
-            zinc.rotate_now(cx)
+            zinc.start_lobby_vote(cx)
         }
         _ => Effects::none(),
     }

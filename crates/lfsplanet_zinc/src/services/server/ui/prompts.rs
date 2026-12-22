@@ -105,6 +105,9 @@ fn vote_row(on_vote: impl Fn(bool) -> Msg) -> Node<Msg> {
 
 fn countdown(zinc: &Zinc, cx: &Context<'_>, ui: &mut Ui<'_, Msg>, compact: bool) -> Option<String> {
     if zinc.is_setting_up(cx) {
+        if !compact && cx.world().session().is_none() {
+            return None;
+        }
         return Some(
             if compact {
                 "^3Loading next track"

@@ -61,10 +61,8 @@ impl Zinc {
         ) else {
             return Effects::none();
         };
-        let spec = if npl.ptype.contains(insim::insim::PlayerType::AI) {
-            insim::insim::Mst::new(format!("/spec {}", npl.pname))
-        } else {
-            conn.spec()
+        let Some(spec) = super::spec_packet(cx.world(), conn.ucid, npl.ptype, &npl.pname) else {
+            return Effects::none();
         };
         Effects::new().packet(spec).message(why, conn.ucid)
     }

@@ -14,7 +14,6 @@ zinc:
   admin_password: hunter2 # optional; needed for track changes
   restart_after_seconds: 120
   practice_seconds: 120 # before the first race per combo; 0 disables
-  combos_per_class: 3 # consecutive combos per vehicle class before switching; 1 rotates every combo
   join_url: "lfs://join=..." # optional website join link
   replay_base_url: "https://www.lfs.net/static/replays/457954" # optional; mirrors saved race .mpr files into attachment storage
   announcer: # optional

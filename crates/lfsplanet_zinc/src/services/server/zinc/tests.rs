@@ -974,7 +974,6 @@ fn session_ending_into_lobby_rotates_to_next_combo() {
         sea_orm::DatabaseConnection::default(),
         Duration::from_secs(30),
         Duration::from_secs(120),
-        3,
     ));
     let combo = named_combo("BL1".parse().unwrap(), "Blackwood GP");
     h.zinc.state_mut().active_combo = Some(combo.clone());
@@ -1109,4 +1108,182 @@ fn still_racing_entrants_classify_behind_finishers() {
     assert_eq!(summary("carol"), (EntryStatus::Finished, Some(3), 2));
     assert_eq!(summary("dave"), (EntryStatus::Dnf, None, 0));
     assert_eq!(summary("eve"), (EntryStatus::Dnf, None, 0));
+}
+
+#[test]
+fn lobby_vote_resolves_on_all_voted_disconnect_and_timeout() {
+    let mut h = Harness::with_bob("BL1");
+    let _ = h.feed(Ncn {
+        ucid: ConnectionId(3),
+        uname: "alice".into(),
+        pname: "Alice".into(),
+        ..Default::default()
+    });
+    let _ = h.feed(Sta {
+        track: "BL1".parse().unwrap(),
+        ..Default::default()
+    });
+    let ballot = || {
+        vec![
+            named_combo("AS1".parse().unwrap(), "Aston Cadet"),
+            named_combo("FE1".parse().unwrap(), "Fern Bay Club"),
+        ]
+    };
+
+    // Changing vote + early finish once every connected player has voted.
+    let _ = h.update(Input::Msg(Msg::BallotLoaded(Ok(ballot()))), None);
+    let _ = h.update(
+        Input::Msg(Msg::LobbyVote {
+            ucid: ConnectionId(2),
+            option: 0,
+        }),
+        None,
+    );
+    let _ = h.update(
+        Input::Msg(Msg::LobbyVote {
+            ucid: ConnectionId(2),
+            option: 1,
+        }),
+        None,
+    );
+    let finished = h.update(
+        Input::Msg(Msg::LobbyVote {
+            ucid: ConnectionId(3),
+            option: 1,
+        }),
+        None,
+    );
+    assert!(h.zinc.state().lobby_vote().is_none());
+    assert_eq!(
+        h.zinc
+            .state()
+            .active_combo
+            .as_ref()
+            .map(ZincCombo::display_name),
+        Some("Fern Bay Club")
+    );
+    assert!(
+        finished
+            .director_commands()
+            .any(|cmd| matches!(cmd, DirectorCommand::Apply(_)))
+    );
+
+    // Timeout with 0 votes picks one of the ballot options and clears the vote.
+    let _ = h.update(Input::Msg(Msg::BallotLoaded(Ok(ballot()))), None);
+    let timed_out = h.update(Input::Msg(Msg::LobbyVoteEnded), None);
+    assert!(h.zinc.state().lobby_vote().is_none());
+    assert!(matches!(
+        h.zinc
+            .state()
+            .active_combo
+            .as_ref()
+            .map(ZincCombo::display_name),
+        Some("Aston Cadet" | "Fern Bay Club")
+    ));
+    assert!(
+        timed_out
+            .director_commands()
+            .any(|cmd| matches!(cmd, DirectorCommand::Apply(_)))
+    );
+
+    // Last non-voter disconnecting triggers early finish immediately.
+    let _ = h.update(Input::Msg(Msg::BallotLoaded(Ok(ballot()))), None);
+    let _ = h.update(
+        Input::Msg(Msg::LobbyVote {
+            ucid: ConnectionId(2),
+            option: 0,
+        }),
+        None,
+    );
+    let left = h.feed(Cnl {
+        ucid: ConnectionId(3),
+        ..Default::default()
+    });
+    assert!(h.zinc.state().lobby_vote().is_none());
+    assert_eq!(
+        h.zinc
+            .state()
+            .active_combo
+            .as_ref()
+            .map(ZincCombo::display_name),
+        Some("Aston Cadet")
+    );
+    assert!(
+        left.director_commands()
+            .any(|cmd| matches!(cmd, DirectorCommand::Apply(_)))
+    );
+}
+
+#[test]
+fn startup_mid_session_ends_to_lobby_then_starts_vote() {
+    let mut h = Harness::with_bob("BL1");
+    h.zinc.state_mut().rotation = Some(DbRotation::new(
+        sea_orm::DatabaseConnection::default(),
+        Duration::from_secs(30),
+        Duration::from_secs(120),
+    ));
+    // Server is mid-race when ZINC connects (no active_combo yet).
+    h.start_race("BL1", None);
+    let effects = h.update(Input::Started, None);
+    assert!(
+        effects
+            .packets_sent()
+            .any(|p| matches!(p, Packet::Mst(mst) if mst.msg == "/end")),
+        "mid-session startup should send /end instead of applying a combo directly"
+    );
+    assert!(!h.zinc.state().loading_combo);
+
+    // Once LFS lands in the lobby, LobbyEntered kicks off the ballot load.
+    let _ = h.feed(Sta {
+        track: "BL1".parse().unwrap(),
+        ..Default::default()
+    });
+    assert!(h.zinc.state().loading_combo);
+}
+
+#[test]
+fn lobby_vote_rejects_joins_and_specs_if_session_starts_early() {
+    let mut h = Harness::with_bob("BL1");
+    let combo = named_combo("BL1".parse().unwrap(), "Blackwood GP");
+    h.zinc.state_mut().active_combo = Some(combo.clone());
+    let _ = h.feed(Sta {
+        track: "BL1".parse().unwrap(),
+        ..Default::default()
+    });
+    let opt_a = named_combo("AS1".parse().unwrap(), "Aston Cadet");
+    let opt_b = named_combo("FE1".parse().unwrap(), "Fern Bay Club");
+    let _ = h.update(Input::Msg(Msg::BallotLoaded(Ok(vec![opt_a, opt_b]))), None);
+    assert!(h.zinc.state().lobby_vote().is_some());
+
+    // Joining the grid during a vote is rejected.
+    let rejected = h.join_req(2, Vehicle::Xfg, Some(&combo));
+    assert_rejects(&rejected);
+
+    // If players who stayed seated ready up and LFS starts a session anyway,
+    // ZINC immediately /specs them and sends /end while keeping the vote alive.
+    let _ = h.feed(Npl {
+        ucid: ConnectionId(2),
+        plid: BOB_PLID,
+        nump: 1,
+        cname: Vehicle::Xfg,
+        ..Default::default()
+    });
+    let started = h.feed(Rst {
+        track: "BL1".parse().unwrap(),
+        racelaps: RaceLaps::Laps(3),
+        ..Default::default()
+    });
+    assert!(
+        started
+            .packets_sent()
+            .any(|p| matches!(p, Packet::Mst(mst) if mst.msg == "/spec bob")),
+        "should /spec seated players who started during a vote"
+    );
+    assert!(
+        started
+            .packets_sent()
+            .any(|p| matches!(p, Packet::Mst(mst) if mst.msg == "/end")),
+        "should /end the session to return to the lobby vote"
+    );
+    assert!(h.zinc.state().lobby_vote().is_some());
 }

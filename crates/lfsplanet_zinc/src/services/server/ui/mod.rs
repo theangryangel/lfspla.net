@@ -7,6 +7,7 @@ pub(crate) mod prompts;
 pub(crate) mod stats;
 pub(crate) mod top;
 pub(crate) mod topbar;
+mod vote;
 
 use insim::identifiers::ConnectionId;
 use insim_extra::{
@@ -26,6 +27,11 @@ pub(crate) fn view(
     cx: &Context<'_>,
 ) -> Option<Node<Msg>> {
     let _ = cx.world().connection(ucid)?;
+    if cx.world().lobby_track().is_some()
+        && let Some(vote) = zinc.lobby_vote()
+    {
+        return Some(vote::render(ucid, vote, ui));
+    }
     let mut root = ui::container()
         .with_child(topbar::render(zinc, ucid, cx, ui))
         .with_child(prompts::render(zinc, ucid, cx, ui));
