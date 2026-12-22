@@ -13,10 +13,11 @@ zinc:
   insim_address: 127.0.0.1:29999 # start InSim in LFS with /insim 29999
   admin_password: hunter2 # optional; needed for track changes
   restart_after_seconds: 120
-  practice_seconds: 30 # before the first race per combo; 0 disables
+  practice_seconds: 120 # before the first race per combo; 0 disables
+  combos_per_class: 3 # consecutive combos per vehicle class before switching; 1 rotates every combo
   join_url: "lfs://join=..." # optional website join link
   replay_base_url: "https://www.lfs.net/static/replays/457954" # optional; mirrors saved race .mpr files into attachment storage
-  announcer: # set null or messages: [] to disable
+  announcer: # optional
     interval_seconds: 300
     messages:
       - "^7Visit ^3lfspla.net ^7- type ^3!cars ^7for this venue's cars and setup requirements."
@@ -49,13 +50,14 @@ Combo changes take effect on the next rotation without restarting ZINC; ladder c
 
 - `!cars` / `!track`, `!rank` / `!stats`, `!top`, `!help`
 - `!motd`: reopen the configured welcome message
+- `!advance` (admin): end the current stage early and move on (practice → race, or end the active race)
 - `!rotate` / `!rotate <id>` (admin): move to the next combo immediately, or jump to a specific combo by id/slug
 - `!xp` / `!xp rate <1-255>` (admin): inspect or set the XP multiplier for races starting from now (scales finish and podium bonuses, leaves SR unchanged, resets to `1x` on restart)
 
 ## In-game prompts
 
 Each combo begins with practice before its first race, controlled by
-`zinc.practice_seconds` (default `30`; `0` disables practice). During
+`zinc.practice_seconds` (default `120`; `0` disables practice). During
 practice the prompt block shows a live countdown to the race start.
 Restart and qualifying votes are blocked for players; host actions (UCID 0)
 are allowed so the director can restart from practice into racing.

@@ -28,6 +28,5 @@ export interface ZincRaceResult {
   safety_rating_after: number;
   status: LfsplanetApi.EntryStatus;
   vehicle: LfsplanetApi.ZincVehicle;
-  /** ZINC vehicle variant (with performance and tyre restrictions), if matched against the combo. */
   zinc_vehicle: LfsplanetApi.ZincCatalogueVehicle | null;
 }

@@ -7,6 +7,7 @@
 //! ends, while the world still holds the results.
 
 use std::{
+    cmp::Reverse,
     collections::{HashMap, HashSet},
     time::{Duration, Instant},
 };
@@ -89,6 +90,7 @@ pub(crate) struct Race {
     track: insim::core::track::Track,
     layout: Option<String>,
     length: RaceLength,
+    must_pit: bool,
     started_at: OffsetDateTime,
     entrants: HashMap<EntrantId, Entrant>,
     /// Drivers who earned finish points this race (by lower-case username):
@@ -133,6 +135,7 @@ impl Race {
         world: &World,
         layout: Option<String>,
         length: RaceLength,
+        must_pit: bool,
         meta: Option<ZincComboMeta>,
         xp_rate: u8,
     ) -> Option<Self> {
@@ -145,6 +148,7 @@ impl Race {
                 (!trimmed.is_empty()).then(|| trimmed.to_owned())
             }),
             length,
+            must_pit,
             started_at: OffsetDateTime::now_utc(),
             entrants: HashMap::new(),
             awarded: HashSet::new(),
@@ -560,56 +564,20 @@ impl Race {
     /// The race as it ended, read from `world` while it still holds the
     /// results. One entry per driver: their best, if they rejoined. `None` if
     /// nobody was classified.
+    ///
+    /// Entrants still on track (`FinishStatus::Racing`) when the post-finish
+    /// grace period expires are classified behind the crossers as `+N laps`
+    /// finishers rather than DNFs, provided they completed at least one lap
+    /// (and a mandatory pit stop if required).
     pub(crate) fn finish(self, world: &World) -> Option<FinishedRace> {
         let safety_mode = self.safety_mode();
         let (upvotes, downvotes) = self.vote_counts();
         let mut best: HashMap<String, EntryRecord> = HashMap::new();
-        let candidates = self.entrants.into_iter().filter_map(|(id, entrant)| {
-            let state = world.entrant(id)?;
-            let (status, finish_position, confirm, race_time) = match &state.status {
-                FinishStatus::Finished {
-                    ttime,
-                    confirm,
-                    result_num,
-                    ..
-                } => {
-                    let confirm = entrant.confirm.unwrap_or(*confirm);
-                    let position = result_num
-                        .filter(|&n| n != 255 && !confirm.intersects(DISQUALIFIED))
-                        .and_then(|n| n.checked_add(1));
-                    let status = if position.is_some() {
-                        EntryStatus::Finished
-                    } else {
-                        EntryStatus::Dnf
-                    };
-                    (status, position, Some(confirm), position.map(|_| *ttime))
-                }
-                FinishStatus::Racing | FinishStatus::Dnf => (EntryStatus::Dnf, None, None, None),
+        for (id, entrant) in self.entrants {
+            let Some(entry) = build_entry(world, id, entrant, self.meta.as_ref(), self.must_pit)
+            else {
+                continue;
             };
-            let matched = self
-                .meta
-                .as_ref()
-                .and_then(|meta| meta.resolve_entry(entrant.vehicle, entrant.handicap));
-            Some(EntryRecord {
-                driver: entrant.driver,
-                vehicle: entrant.vehicle,
-                zinc_vehicle_id: matched.map(|entry| entry.zinc_vehicle_id),
-                class: matched.and_then(|entry| entry.class().map(str::to_owned)),
-                class_position: None,
-                grid_position: state.grid_position,
-                status,
-                finish_position,
-                confirm,
-                race_time,
-                best_lap: state.best_lap,
-                best_lap_number: state.best_lap_num,
-                laps_done: state.laps_done,
-                pit_stops: state.pit_stops.len(),
-                points: 0,
-                safety_delta: 0,
-            })
-        });
-        for entry in candidates {
             let key = entry.driver.uname.to_lowercase();
             let rank = |entry: &EntryRecord| {
                 (
@@ -625,18 +593,32 @@ impl Race {
                 }
             }
         }
+        // Require at least one actual finisher before recording the race or
+        // classifying still-racing entrants behind them.
+        let Some(last_position) = best
+            .values()
+            .filter_map(|entry| entry.finish_position)
+            .max()
+        else {
+            tracing::info!(track = %self.track, "race ended without results; not recorded");
+            return None;
+        };
+        let mut awarded = self.awarded;
+        classify_still_racing(
+            &mut best,
+            last_position,
+            safety_mode.incident_cap(),
+            &self.incident_x,
+            &mut awarded,
+        );
         let mut entries: Vec<EntryRecord> = best
             .into_iter()
             .map(|(key, entry)| EntryRecord {
-                points: u32::from(self.awarded.contains(&key)),
+                points: u32::from(awarded.contains(&key)),
                 ..entry
             })
             .collect();
-        if !entries.iter().any(|entry| entry.finish_position.is_some()) {
-            tracing::info!(track = %self.track, "race ended without results; not recorded");
-            return None;
-        }
-        let point_awards = award_points(&mut entries, &self.awarded, self.xp_rate);
+        let point_awards = award_points(&mut entries, &awarded, self.xp_rate);
         let safety_awards = score_safety(safety_mode, &mut entries, &self.incidents);
         let replay = self.replay;
         Some(FinishedRace {
@@ -658,6 +640,109 @@ impl Race {
             point_awards,
             safety_awards,
         })
+    }
+}
+
+/// Build an [`EntryRecord`] for one entrant from the final `world` state.
+fn build_entry(
+    world: &World,
+    id: EntrantId,
+    entrant: Entrant,
+    meta: Option<&ZincComboMeta>,
+    must_pit: bool,
+) -> Option<EntryRecord> {
+    let state = world.entrant(id)?;
+    let (status, finish_position, confirm, race_time) = match &state.status {
+        FinishStatus::Finished {
+            ttime,
+            confirm,
+            result_num,
+            ..
+        } => {
+            let confirm = entrant.confirm.unwrap_or(*confirm);
+            let position = result_num
+                .filter(|&n| n != 255 && !confirm.intersects(DISQUALIFIED))
+                .and_then(|n| n.checked_add(1));
+            let status = if position.is_some() {
+                EntryStatus::Finished
+            } else {
+                EntryStatus::Dnf
+            };
+            (status, position, Some(confirm), position.map(|_| *ttime))
+        }
+        FinishStatus::Racing
+            if state.laps_done >= 1 && (!must_pit || !state.pit_stops.is_empty()) =>
+        {
+            (EntryStatus::Finished, None, None, None)
+        }
+        FinishStatus::Racing | FinishStatus::Dnf => (EntryStatus::Dnf, None, None, None),
+    };
+    let matched = meta.and_then(|meta| meta.resolve_entry(entrant.vehicle, entrant.handicap));
+    Some(EntryRecord {
+        driver: entrant.driver,
+        vehicle: entrant.vehicle,
+        zinc_vehicle_id: matched.map(|entry| entry.zinc_vehicle_id),
+        class: matched.and_then(|entry| entry.class().map(str::to_owned)),
+        class_position: None,
+        grid_position: state.grid_position,
+        status,
+        finish_position,
+        confirm,
+        race_time,
+        best_lap: state.best_lap,
+        best_lap_number: state.best_lap_num,
+        laps_done: state.laps_done,
+        pit_stops: state.pit_stops.len(),
+        points: 0,
+        safety_delta: 0,
+    })
+}
+
+/// Assign finishing positions behind `last_position` to still-racing entrants
+/// that qualified as `+N laps` finishers, ordered by laps completed.
+fn classify_still_racing(
+    best: &mut HashMap<String, EntryRecord>,
+    mut last_position: u8,
+    incident_cap: Option<u8>,
+    incident_x: &HashMap<String, u8>,
+    awarded: &mut HashSet<String>,
+) {
+    let mut keys: Vec<String> = best
+        .iter()
+        .filter(|(_, entry)| {
+            entry.status == EntryStatus::Finished && entry.finish_position.is_none()
+        })
+        .map(|(key, _)| key.clone())
+        .collect();
+    keys.sort_by(|a, b| {
+        let ea = &best[a];
+        let eb = &best[b];
+        (
+            Reverse(ea.laps_done),
+            ea.best_lap.unwrap_or(Duration::MAX),
+            ea.grid_position.unwrap_or(u8::MAX),
+            a,
+        )
+            .cmp(&(
+                Reverse(eb.laps_done),
+                eb.best_lap.unwrap_or(Duration::MAX),
+                eb.grid_position.unwrap_or(u8::MAX),
+                b,
+            ))
+    });
+    for key in keys {
+        let Some(next_pos) = last_position.checked_add(1) else {
+            break;
+        };
+        last_position = next_pos;
+        if let Some(entry) = best.get_mut(&key) {
+            entry.finish_position = Some(next_pos);
+            let capped =
+                incident_cap.is_some_and(|cap| incident_x.get(&key).copied().unwrap_or(0) >= cap);
+            if !capped {
+                let _ = awarded.insert(key);
+            }
+        }
     }
 }
 

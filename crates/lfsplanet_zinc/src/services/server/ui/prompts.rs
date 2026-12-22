@@ -103,12 +103,6 @@ fn vote_row(on_vote: impl Fn(bool) -> Msg) -> Node<Msg> {
     }))
 }
 
-fn racers_on_track(cx: &Context<'_>) -> bool {
-    cx.world()
-        .live_entrants()
-        .any(|entrant| matches!(entrant.status, FinishStatus::Racing))
-}
-
 fn countdown(zinc: &Zinc, cx: &Context<'_>, ui: &mut Ui<'_, Msg>, compact: bool) -> Option<String> {
     if zinc.is_setting_up(cx) {
         return Some(
@@ -144,9 +138,7 @@ fn countdown(zinc: &Zinc, cx: &Context<'_>, ui: &mut Ui<'_, Msg>, compact: bool)
             grace_until: Some(at),
         } => {
             let secs = ui.countdown(at);
-            let racing = racers_on_track(cx);
-            let urgent = !racing || secs <= URGENT_SECS;
-            let max_prefix = if racing { "up to " } else { "" };
+            let urgent = secs <= URGENT_SECS;
             let bang = if urgent { "!" } else { "" };
             let last_race = director.rounds.is_some_and(|(done, of)| done + 1 >= of);
             let colour = if urgent {
@@ -161,7 +153,7 @@ fn countdown(zinc: &Zinc, cx: &Context<'_>, ui: &mut Ui<'_, Msg>, compact: bool)
                 (false, true) => "Track changes in",
                 (_, false) => "Restart in",
             };
-            Some(format!("{colour}{label} {max_prefix}{secs}s{bang}"))
+            Some(format!("{colour}{label} {secs}s{bang}"))
         }
         _ => None,
     }

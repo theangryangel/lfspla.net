@@ -22,6 +22,9 @@ pub struct ZincSettings {
     pub restart_after_seconds: u64,
     /// Practice before the first race on each combo, in seconds. Zero disables it.
     pub practice_seconds: u64,
+    /// Consecutive combos to run in the same vehicle class before rotating to
+    /// a different class. Set to 1 to rotate class every combo.
+    pub combos_per_class: u32,
     /// Optional LFS join link (e.g. `lfs://join=Server%20Name`) shown as a
     /// "Join server" button on the website.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -34,7 +37,7 @@ pub struct ZincSettings {
     /// Shown to each player as they connect, until they close it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub motd: Option<MotdSettings>,
-    /// Periodic chat messages. Set to null to disable announcements.
+    /// Periodic chat messages. Disabled when omitted.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub announcer: Option<AnnouncerSettings>,
 }
@@ -45,11 +48,12 @@ impl Default for ZincSettings {
             insim_address: "127.0.0.1:29999".into(),
             admin_password: None,
             restart_after_seconds: 120,
-            practice_seconds: 30,
+            practice_seconds: 120,
+            combos_per_class: 3,
             join_url: None,
             replay_base_url: None,
             motd: None,
-            announcer: Some(AnnouncerSettings::default()),
+            announcer: None,
         }
     }
 }
@@ -64,6 +68,7 @@ impl std::fmt::Debug for ZincSettings {
             )
             .field("restart_after_seconds", &self.restart_after_seconds)
             .field("practice_seconds", &self.practice_seconds)
+            .field("combos_per_class", &self.combos_per_class)
             .field("join_url", &self.join_url)
             .field("replay_base_url", &self.replay_base_url)
             .field("motd", &self.motd)
@@ -94,7 +99,7 @@ impl Default for AnnouncerSettings {
     fn default() -> Self {
         Self {
             interval_seconds: 300,
-            messages: vec!["^7Visit ^3lfspla.net ^7- type ^3!cars ^7for this venue's cars and setup requirements.".into()],
+            messages: Vec::new(),
         }
     }
 }

@@ -62,6 +62,9 @@ pub(crate) enum Cmd {
     Uidebug,
     /// Open the clickable command guide. Again to close.
     Help,
+    /// Advance to the next session stage (practice to race, or end the race).
+    #[chat(admin)]
+    Advance,
     /// Move on to the next track now, or pick a specific combo with !rotate <id>.
     #[chat(admin)]
     Rotate { combo: Option<String> },
@@ -97,6 +100,8 @@ pub(crate) struct Zinc {
     rotation: Option<DbRotation>,
     /// The combo currently applied to the director.
     active_combo: Option<ZincCombo>,
+    /// How many consecutive combos have run in the active combo's class.
+    class_streak: u32,
     /// Whether a rotation load is currently in flight.
     loading_combo: bool,
     drivers: HashMap<ConnectionId, DriverState>,
@@ -283,6 +288,7 @@ impl Zinc {
             store: Store::default(),
             rotation: None,
             active_combo: None,
+            class_streak: 0,
             loading_combo: false,
             drivers: HashMap::new(),
             player_setups: HashMap::new(),
@@ -394,6 +400,16 @@ impl Zinc {
                 let effects = ucid.map_or_else(Effects::none, |ucid| {
                     Effects::new().message(format!("^3Moving on to {}", combo.meta.combo_id), ucid)
                 });
+                let prev_class = self
+                    .active_combo
+                    .as_ref()
+                    .and_then(|active| active.meta.primary_class());
+                let next_class = combo.meta.primary_class();
+                self.class_streak = if prev_class.is_some() && prev_class == next_class {
+                    self.class_streak.saturating_add(1)
+                } else {
+                    1
+                };
                 self.active_combo = Some(*combo);
                 effects.director(DirectorCommand::apply(config))
             }
@@ -434,6 +450,11 @@ impl Zinc {
             .active_combo
             .as_ref()
             .map(|active| track_site(active.config.track).to_owned());
+        let preferred_class = self
+            .active_combo
+            .as_ref()
+            .filter(|_| self.class_streak < rotation.combos_per_class())
+            .and_then(|active| active.meta.primary_class().map(str::to_owned));
         let player_count = i32::try_from(cx.world().connection_count()).unwrap_or(i32::MAX);
         Effects::new().cancel(LoadTask::RetryRotate).keyed_task(
             LoadTask::Rotate,
@@ -443,7 +464,12 @@ impl Zinc {
                         Some(id) => rotation.load_combo(&id).await,
                         None => {
                             rotation
-                                .next_combo(current_combo_id, current_site, player_count)
+                                .next_combo(
+                                    current_combo_id,
+                                    current_site,
+                                    preferred_class,
+                                    player_count,
+                                )
                                 .await
                         }
                     }
@@ -705,7 +731,7 @@ fn help_command(zinc: &mut Zinc, ucid: ConnectionId, cmd: Cmd, cx: &Context<'_>)
         return Effects::none();
     }
     let admin = ucid.local() || connection.is_some_and(|connection| connection.admin);
-    if matches!(cmd, Cmd::Rotate { .. } | Cmd::Xp { .. }) && !admin {
+    if matches!(cmd, Cmd::Advance | Cmd::Rotate { .. } | Cmd::Xp { .. }) && !admin {
         return Effects::new().message("^1This command is for admins only", ucid);
     }
     let uname = connection.map_or_else(String::new, |connection| connection.uname.clone());
@@ -773,6 +799,10 @@ fn run_command(
                 format!("^3XP rate set to {rate}x for races starting from now"),
                 ConnectionId::ALL,
             )
+        }
+        Cmd::Advance => {
+            tracing::info!(%uname, "admin asked to advance stage");
+            Effects::new().director(DirectorCommand::Advance)
         }
         Cmd::Rotate { combo } => {
             if zinc.rotation.is_none() {

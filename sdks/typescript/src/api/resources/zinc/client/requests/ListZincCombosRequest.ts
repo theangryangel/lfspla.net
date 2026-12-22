@@ -11,7 +11,7 @@ export interface ListZincCombosRequest {
   location?: string;
   /** Restrict to combos that include at least one vehicle in this class (e.g. `TB3`). */
   class?: string;
-  /** Restrict to combos allowing this ZINC vehicle id or base vehicle code (e.g. `fxo3` or `FXO`). */
+  /** Restrict to combos allowing this ZINC vehicle id or base vehicle code (e.g. `42` or `FXO`). */
   vehicle?: string;
   /** One-based page number; defaults to 1. */
   page?: number;

@@ -11,20 +11,6 @@ vehicles_source = "../assets/vehicles"
 community_source = "../assets/community"
 badges_source = "../assets/badges"
 zinc_source = "../assets/zinc"
-max_spr_upload_bytes = "2 MiB"
-webhook_workers = 3
-zinc_restart_after_seconds = 120
-zinc_practice_seconds = 30
-zinc_join_url = "lfs://join=lfspla.net%20ZINC"
-zinc_motd = {
-    "title": "ZINC Is Not CTRA",
-    "lines": [
-        "Clean, rotating public racing with points and Safety Rating.",
-        "We heard your feedback - ^3the vehicle ladder is now gone^7.",
-        "Every car on the current track is open to everyone. Points and Safety Rating are for bragging rights only.",
-        "Type ^3!help^7 for commands.",
-    ],
-}
 
 # Frontend releases live in content-addressed directories under
 # `frontend_dir/releases`, with `frontend_dir/current` symlinked to the live one.

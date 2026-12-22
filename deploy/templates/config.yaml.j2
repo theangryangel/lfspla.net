@@ -13,7 +13,7 @@ storage:
 
 hotlaps:
   allow_test_validation: false
-  max_spr_upload_bytes: {{ max_spr_upload_bytes | tojson }}
+  max_spr_upload_bytes: "2 MiB"
   allow_uploads: true
   installation_root: {{ (state_dir ~ "/games") | tojson }}
   runtime:
@@ -24,7 +24,7 @@ hotlaps:
     poll_interval_seconds: 2
     timeout_seconds: 300
   webhooks:
-    workers: {{ webhook_workers | tojson }}
+    workers: 3
 {% if oauth_client_id %}
 
 lfs_net:
@@ -32,7 +32,6 @@ lfs_net:
     client_id: {{ oauth_client_id | tojson }}
     client_secret: {{ oauth_client_secret | tojson }}
 {% endif %}
-{% if zinc_insim_address or zinc_join_url %}
 
 zinc:
 {% if zinc_insim_address %}
@@ -41,20 +40,22 @@ zinc:
 {% if zinc_admin_password %}
   admin_password: {{ zinc_admin_password | tojson }}
 {% endif %}
-  restart_after_seconds: {{ zinc_restart_after_seconds | tojson }}
-  practice_seconds: {{ zinc_practice_seconds | tojson }}
-{% if zinc_join_url %}
-  join_url: {{ zinc_join_url | tojson }}
-{% endif %}
+  restart_after_seconds: 120
+  practice_seconds: 120
+  combos_per_class: 3
+  join_url: "lfs://join=lfspla.net%20ZINC"
 {% if zinc_replay_base_url %}
   replay_base_url: {{ zinc_replay_base_url | tojson }}
 {% endif %}
-{% if zinc_motd %}
+  announcer:
+    interval_seconds: 300
+    messages:
+      - "^7Visit ^3lfspla.net ^7- type ^3!cars ^7for this venue's cars and setup requirements."
+      - "^7Not feeling this combo? Vote to ^3End ^7the race to move on."
   motd:
-    title: {{ zinc_motd.title | tojson }}
+    title: "ZINC Is Not CTRA"
     lines:
-{% for line in zinc_motd.lines %}
-      - {{ line | tojson }}
-{% endfor %}
-{% endif %}
-{% endif %}
+      - "Clean, rotating public racing with points and Safety Rating."
+      - "We heard your feedback - ^3the vehicle ladder is now gone^7."
+      - "Every car on the current track is open to everyone. Points and Safety Rating are for bragging rights only."
+      - "Type ^3!help^7 for commands."

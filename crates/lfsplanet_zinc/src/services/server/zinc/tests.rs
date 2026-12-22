@@ -4,7 +4,7 @@ use insim::{
     Packet,
     core::{speed::ClosingSpeed, track::Track, vehicle::Vehicle},
     insim::{
-        Axi, Cnl, Con, ConInfo, Fin, Flg, FlgType, JrrAction, Mso, MsoUserType, Ncn, Npl, Pit,
+        Axi, Cnl, Con, ConInfo, Fin, Flg, FlgType, JrrAction, Lap, Mso, MsoUserType, Ncn, Npl, Pit,
         PlayerType, Pll, RaceConfirmFlags, RaceLaps, Res, Rst, Sta, TyreCompound,
     },
 };
@@ -965,4 +965,94 @@ fn director_rotation_and_error_retries() {
         &cx,
     );
     assert_eq!(auto_err.timers().count(), 1);
+}
+
+#[test]
+fn still_racing_entrants_classify_behind_finishers() {
+    let mut h = Harness::with_bob("BL1");
+    for (ucid, uname) in [
+        (ConnectionId(3), "alice"),
+        (ConnectionId(4), "carol"),
+        (ConnectionId(5), "dave"),
+        (ConnectionId(6), "eve"),
+    ] {
+        let _ = h.feed(Ncn {
+            ucid,
+            uname: uname.into(),
+            pname: uname.into(),
+            ..Default::default()
+        });
+    }
+
+    // Nobody crossing the line still discards the race even with laps completed.
+    h.start_race("BL1", None);
+    h.spawn_bob(Vehicle::Uf1);
+    let _ = h.feed(Lap {
+        plid: BOB_PLID,
+        lapsdone: 2,
+        ltime: Duration::from_secs(60),
+        ..Default::default()
+    });
+    h.end_to_practice("BL1");
+    assert!(h.records.try_recv().is_err());
+
+    // With a real finisher, still-racing entrants with >=1 lap classify behind them by laps_done;
+    // spectated (Pll) and 0-lap entrants stay DNF.
+    h.start_race("BL1", None);
+    for (ucid, plid) in [
+        (BOB_UCID, BOB_PLID),
+        (ConnectionId(3), PlayerId(6)),
+        (ConnectionId(4), PlayerId(7)),
+        (ConnectionId(5), PlayerId(8)),
+        (ConnectionId(6), PlayerId(9)),
+    ] {
+        let _ = h.feed(Npl {
+            ucid,
+            plid,
+            nump: 1,
+            cname: Vehicle::Uf1,
+            ..Default::default()
+        });
+    }
+    let _ = h.feed(Fin {
+        plid: BOB_PLID,
+        lapsdone: 3,
+        ..Default::default()
+    });
+    let _ = h.feed(Res {
+        plid: BOB_PLID,
+        uname: "bob".into(),
+        lapsdone: 3,
+        resultnum: 0,
+        confirm: RaceConfirmFlags::CONFIRMED,
+        ..Default::default()
+    });
+    for (plid, lapsdone) in [(PlayerId(6), 2), (PlayerId(7), 1), (PlayerId(8), 2)] {
+        let _ = h.feed(Lap {
+            plid,
+            lapsdone,
+            ltime: Duration::from_secs(60),
+            ..Default::default()
+        });
+    }
+    let _ = h.feed(Pll {
+        plid: PlayerId(8),
+        ..Default::default()
+    });
+    h.end_to_practice("BL1");
+
+    let record = h.records.try_recv().expect("race recorded");
+    let summary = |name: &str| {
+        let e = record
+            .entries
+            .iter()
+            .find(|e| e.driver.uname == name)
+            .unwrap();
+        (e.status, e.finish_position, e.points)
+    };
+    assert_eq!(summary("bob"), (EntryStatus::Finished, Some(1), 4));
+    assert_eq!(summary("alice"), (EntryStatus::Finished, Some(2), 3));
+    assert_eq!(summary("carol"), (EntryStatus::Finished, Some(3), 2));
+    assert_eq!(summary("dave"), (EntryStatus::Dnf, None, 0));
+    assert_eq!(summary("eve"), (EntryStatus::Dnf, None, 0));
 }
