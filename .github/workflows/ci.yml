@@ -43,7 +43,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: backend
-      - uses: j178/prek-action@v3.1.2
+      - uses: j178/prek-action@v3.1.3
       - name: Run formatting and lint hooks
         run: prek run --all-files --show-diff-on-failure --skip clippy
       - name: Run clippy
