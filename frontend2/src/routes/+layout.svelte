@@ -6,8 +6,10 @@
 	import HelpSidebar from '#lib/components/app/HelpSidebar.svelte';
 	import HelpButton from '#lib/components/app/HelpButton.svelte';
 	import LoadingProgress from '#lib/components/app/LoadingProgress.svelte';
+	import ArrowRightIcon from '@lucide/svelte/icons/arrow-right';
 	import MoonIcon from '@lucide/svelte/icons/moon';
 	import SunIcon from '@lucide/svelte/icons/sun';
+	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 
 	import '../app.css';
@@ -64,6 +66,12 @@
 
 	const api = setApi();
 	const session = setSession(() => data.me, api);
+
+	const liveEvent = $derived(data.zincLiveEvent);
+	const onLiveEventPage = $derived(
+		liveEvent !== null &&
+			page.url.pathname === `/zinc/events/${encodeURIComponent(liveEvent.id)}`,
+	);
 
 	const pageTitle = $derived(
 		page.status === 404
@@ -226,6 +234,43 @@
 				</div>
 			</div>
 		</header>
+		{#if liveEvent}
+			<aside
+				aria-label="Live ZINC special event"
+				class="dark border-b border-time-pb/35 bg-zinc-950 text-white"
+			>
+				<div
+					class="mx-auto flex max-w-screen-2xl flex-wrap items-center justify-between gap-3 px-4 py-2.5 text-sm md:px-6"
+				>
+					<div class="flex min-w-0 items-center gap-2.5">
+						<Badge class="border-time-pb/30 bg-time-pb/15 text-time-pb">
+							<span
+								class="size-2 animate-pulse rounded-full bg-time-pb"
+								aria-hidden="true"
+							></span>
+							Live event
+						</Badge>
+						<p class="truncate">
+							<strong class="font-semibold text-white">{liveEvent.name}</strong>
+							{#if liveEvent.details.format === 'endurance'}
+								<span class="text-white/75">
+									- {liveEvent.details.circuit.name} ({liveEvent.details.hours}h)
+								</span>
+							{/if}
+						</p>
+					</div>
+					{#if !onLiveEventPage}
+						<a
+							href="/zinc/events/{encodeURIComponent(liveEvent.id)}"
+							class="inline-flex shrink-0 items-center gap-1 font-medium text-brand-yellow underline-offset-4 hover:underline"
+						>
+							View live standings
+							<ArrowRightIcon class="size-3.5" aria-hidden="true" />
+						</a>
+					{/if}
+				</div>
+			</aside>
+		{/if}
 		{#if session.error}
 			<p
 				role="alert"

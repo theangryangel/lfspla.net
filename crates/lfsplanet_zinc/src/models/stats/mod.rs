@@ -3,6 +3,7 @@
 //! Standings rank by points, then wins, then player id: the order ZINC uses in
 //! game. Every race here had results; ZINC writes nothing else.
 
+mod events;
 mod laps;
 mod races;
 mod standings;
@@ -10,6 +11,7 @@ mod standings;
 use lfsplanet_core::models::Player;
 use sea_orm::{ConnectionTrait, DbBackend, DbErr, FromQueryResult, Statement, Value};
 
+pub use events::{EventStanding, event_standings};
 pub use laps::{FastestLap, circuit_fastest_laps, fastest_laps};
 pub use races::{
     DriverRace, IncidentCounts, RaceFilter, RaceResult, RaceSummary, race, race_incidents, races,

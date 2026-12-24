@@ -29,6 +29,8 @@ export namespace PaginatedResponseZincCombo {
       /** Effective safety rating policy for this combo (`standard`, `relaxed`, or `suspended`). */
       safety_mode: LfsplanetApi.SafetyMode;
       start_order: string;
+      /** Time-of-day settings that this combo rolls between when loaded. Empty leaves the server's clock unchanged. */
+      times: LfsplanetApi.ZincTimeSetting[];
       /** Allowed vehicles on this combo, ordered by class then name. */
       vehicles: LfsplanetApi.ZincCatalogueVehicle[];
       /** Relative rotation weight (`0` = manual `!rotate` only, `1` = normal). */

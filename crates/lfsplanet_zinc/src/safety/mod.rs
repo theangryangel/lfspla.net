@@ -29,9 +29,9 @@ pub const SAFETY_NEUTRAL: i16 = 250;
 pub const CONTACT_MERGE_WINDOW: Duration = Duration::from_millis(2_500);
 
 /// Closing speed thresholds (m/s) for contact severity classification and scoring.
-pub(crate) const CONTACT_LIGHT_MPS: f32 = 1.5;
+pub const CONTACT_LIGHT_MPS: f32 = 1.5;
 const CONTACT_RELAXED_MIN_MPS: f32 = 3.5;
-pub(crate) const CONTACT_HEAVY_MPS: f32 = 5.0;
+pub const CONTACT_HEAVY_MPS: f32 = 5.0;
 const CONTACT_SEVERE_MPS: f32 = 12.0;
 const DEFAULT_CLOSING_SPEED_MPS: f32 = 4.0;
 
@@ -268,8 +268,10 @@ pub fn compute_race_delta(mode: SafetyMode, human_starters: usize, entry: &Scori
     for incident in &entry.incidents {
         match incident.kind {
             IncidentKind::YellowFlag => {
-                let hit = if mode == SafetyMode::Relaxed { 3 } else { 6 };
-                record_penalty(hit, incident.lap);
+                if human_starters >= 2 {
+                    let hit = if mode == SafetyMode::Relaxed { 3 } else { 6 };
+                    record_penalty(hit, incident.lap);
+                }
             }
             IncidentKind::Penalty => record_penalty(15, incident.lap),
             IncidentKind::TeleportToPits => record_penalty(5, incident.lap),

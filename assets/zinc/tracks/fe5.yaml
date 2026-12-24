@@ -1,33 +1,54 @@
 kind: ZincTrack
 track: FE5
-safety: relaxed
-times:
-  - live
-  - set: { at: "09:00", speed: 20 }
-  - set: { at: "12:00" }
-  - set: { at: "17:10", date: 21 Mar, utc: -5, speed: 30 }
-  - set: { at: "21:00", date: 21 Mar, utc: -5 }
 combos:
   - id: fern-bay-rallycross
     class: Beginner
     length: { laps: 3 }
     races: 2
     start: random
+    safety: relaxed
+    times:
+      - live
+      - set: { at: "09:00", speed: 20 }
+      - set: { at: "12:00" }
+      - set: { at: "17:10", date: 21 Mar, utc: -5, speed: 30 }
+      - set: { at: "21:00", date: 21 Mar, utc: -5 }
   - id: fern-bay-rallycross-entry
     class: Entry
     vehicles: [UF1, 1DFF72]
     length: { laps: 3 }
     races: 2
     start: random
+    safety: relaxed
+    times:
+      - live
+      - set: { at: "09:00", speed: 20 }
+      - set: { at: "12:00" }
+      - set: { at: "17:10", date: 21 Mar, utc: -5, speed: 30 }
+      - set: { at: "21:00", date: 21 Mar, utc: -5 }
   - id: fern-bay-rallycross-tb3
     class: TB3
     vehicles: [F7BE47, RB4]
     length: { laps: 3 }
     races: 2
     start: random
+    safety: relaxed
+    times:
+      - live
+      - set: { at: "09:00", speed: 20 }
+      - set: { at: "12:00" }
+      - set: { at: "17:10", date: 21 Mar, utc: -5, speed: 30 }
+      - set: { at: "21:00", date: 21 Mar, utc: -5 }
   - id: fern-bay-rallycross-tbo
     class: TBO
     vehicles: [9E7FBA]
     length: { laps: 3 }
     races: 2
     start: random
+    safety: relaxed
+    times:
+      - live
+      - set: { at: "09:00", speed: 20 }
+      - set: { at: "12:00" }
+      - set: { at: "17:10", date: 21 Mar, utc: -5, speed: 30 }
+      - set: { at: "21:00", date: 21 Mar, utc: -5 }

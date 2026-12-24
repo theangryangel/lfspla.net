@@ -172,7 +172,7 @@ impl LoadedCombo {
             combo_id: self.combo.id.clone(),
             display_name,
             author: self.track.author.clone(),
-            safety_mode: self.combo.effective_safety_mode(&self.track),
+            safety_mode: self.combo.safety_mode,
             entries: self.entries.clone(),
         };
         Ok(ZincCombo { config, meta })
@@ -598,8 +598,8 @@ mod tests {
                 start_order: "finish".into(),
                 must_pit: false,
                 races: 1,
-                times: None,
-                safety_mode: None,
+                times: serde_json::json!([]),
+                safety_mode: SafetyMode::Standard,
                 min_players: None,
                 enabled: true,
                 weight: 1.0,
@@ -610,8 +610,6 @@ mod tests {
                 name: None,
                 layout: None,
                 author: None,
-                times: serde_json::json!([]),
-                safety_mode: SafetyMode::Standard,
             },
             fallback_track_name: None,
             entries: vec![

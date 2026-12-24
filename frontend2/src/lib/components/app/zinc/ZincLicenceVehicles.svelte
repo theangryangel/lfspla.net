@@ -1,10 +1,8 @@
 <script lang="ts">
 	import type { ZincVehicleClass } from '#lib/api.js';
-	import { handicapLabels } from '#lib/zinc.js';
 	import ChoiceSelect from '#lib/components/app/ChoiceSelect.svelte';
-	import Thumbnail from '#lib/components/app/Thumbnail.svelte';
 	import Empty from '#lib/components/app/Empty.svelte';
-	import { Badge } from '#lib/components/ui/badge/index.js';
+	import ZincVehicleCard from '#lib/components/app/zinc/ZincVehicleCard.svelte';
 
 	let { classes }: { classes: ZincVehicleClass[] } = $props();
 	let selectedClass = $state('');
@@ -68,42 +66,7 @@
 					class="grid grid-cols-1 gap-3 @min-[560px]:grid-cols-3 @min-[1024px]:grid-cols-6"
 				>
 					{#each cls.vehicles as entry (entry.id)}
-						{@const handicaps = handicapLabels(entry)}
-
-						<article
-							class="flex h-full min-w-0 flex-col overflow-hidden rounded-sm border bg-card text-card-foreground"
-						>
-							<Thumbnail src={entry.vehicle.image?.url} />
-							<div class="flex flex-1 flex-col gap-3 p-3 text-sm">
-								<div>
-									<h4 class="break-words text-sm font-medium">
-										{entry.vehicle.name}
-									</h4>
-									<p class="mt-2 font-mono text-muted-foreground">
-										{entry.vehicle.code}
-									</p>
-								</div>
-								<div class="flex flex-wrap gap-1.5">
-									<Badge variant="secondary">
-										{entry.vehicle.license.toUpperCase()}
-									</Badge>
-								</div>
-								{#if handicaps.length}
-									<div class="flex flex-wrap gap-1.5">
-										{#each handicaps as label (label)}
-											<Badge
-												variant="outline"
-												class="border-amber-500/40 bg-amber-500/10 text-amber-800 dark:border-brand-yellow/40 dark:bg-brand-yellow/10 dark:text-brand-yellow"
-											>
-												{label}
-											</Badge>
-										{/each}
-									</div>
-								{:else}
-									<p class="text-muted-foreground">Unrestricted setup</p>
-								{/if}
-							</div>
-						</article>
+						<ZincVehicleCard {entry} />
 					{/each}
 				</div>
 			</section>

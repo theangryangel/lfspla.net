@@ -17,7 +17,7 @@ use insim_extra::{
 
 use super::zinc::{Msg, OpenDialog, Panel, Zinc};
 
-const BUTTON_HEIGHT: u16 = 5;
+pub(crate) const BUTTON_HEIGHT: u16 = 5;
 
 /// Temporary prompts and the player's open dialog, if any.
 pub(crate) fn view(
@@ -46,9 +46,13 @@ pub(crate) fn view(
             zinc.motd().is_some(),
         )),
         Some(OpenDialog::Welcome(page)) => zinc.motd().map(|motd| motd.render(ucid, *page)),
-        Some(OpenDialog::Cars(_)) => zinc
-            .cars_page(ucid, cx)
-            .map(|page| cars::render(ucid, &page)),
+        Some(OpenDialog::Cars(_)) => zinc.cars_page(ucid, cx).map(|page| {
+            cars::render(
+                &page,
+                |p| Msg::CarsPage(ucid, p),
+                Msg::Close(Panel::Cars, ucid),
+            )
+        }),
         Some(OpenDialog::Stats) => Some(stats::render(
             zinc.driver(ucid),
             Msg::Close(Panel::Stats, ucid),

@@ -1,6 +1,0 @@
-kind: ZincTrack
-track: RO3
-times:
-  - set: { at: "04:05", date: 21 Jun, utc: 1, speed: 15 }
-  - set: { at: "04:25", date: 21 Jun, utc: 1, speed: 25 }
-  - set: { at: "08:00", date: 21 Jun, utc: 1, speed: 15 }

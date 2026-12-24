@@ -1,5 +1,6 @@
 export type { GetZincComboRequest } from "./GetZincComboRequest.js";
 export type { GetZincDriverRequest } from "./GetZincDriverRequest.js";
+export type { GetZincEventRequest } from "./GetZincEventRequest.js";
 export type { GetZincRaceRequest } from "./GetZincRaceRequest.js";
 export type { ListZincCombosRequest } from "./ListZincCombosRequest.js";
 export type { ListZincNationStandingsRequest } from "./ListZincNationStandingsRequest.js";

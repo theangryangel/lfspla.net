@@ -1,11 +1,5 @@
 kind: ZincTrack
 track: FE1
-times:
-  - live
-  - set: { at: "09:00", speed: 20 }
-  - set: { at: "12:00" }
-  - set: { at: "17:10", date: 21 Mar, utc: -5, speed: 30 }
-  - set: { at: "21:00", date: 21 Mar, utc: -5 }
 combos:
   - id: fern-bay-club
     class: Beginner
@@ -13,9 +7,21 @@ combos:
     races: 2
     start: reverse
     must_pit: true
+    times:
+      - live
+      - set: { at: "09:00", speed: 20 }
+      - set: { at: "12:00" }
+      - set: { at: "17:10", date: 21 Mar, utc: -5, speed: 30 }
+      - set: { at: "21:00", date: 21 Mar, utc: -5 }
   - id: fern-bay-club-entry
     class: Entry
     length: { laps: 3 }
     races: 2
     start: reverse
     must_pit: true
+    times:
+      - live
+      - set: { at: "09:00", speed: 20 }
+      - set: { at: "12:00" }
+      - set: { at: "17:10", date: 21 Mar, utc: -5, speed: 30 }
+      - set: { at: "21:00", date: 21 Mar, utc: -5 }

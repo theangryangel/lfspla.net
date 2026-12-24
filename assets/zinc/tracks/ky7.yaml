@@ -1,20 +1,26 @@
 kind: ZincTrack
 track: Ky7
-times:
-  - live
-  - set: { at: "09:00", speed: 20 }
-  - set: { at: "12:00" }
-  - set: { at: "17:00", date: 21 Mar, utc: 9, speed: 30 }
-  - set: { at: "21:00", date: 21 Mar, utc: 9 }
 combos:
   - id: kyoto-sportscar-gt2
     class: GT2
     length: { laps: 3 }
     races: 2
+    times:
+      - live
+      - set: { at: "09:00", speed: 20 }
+      - set: { at: "12:00" }
+      - set: { at: "17:00", date: 21 Mar, utc: 9, speed: 30 }
+      - set: { at: "21:00", date: 21 Mar, utc: 9 }
   - id: kyoto-sportscar-gtr
     class: GTR
     length: { laps: 3 }
     races: 2
+    times:
+      - live
+      - set: { at: "09:00", speed: 20 }
+      - set: { at: "12:00" }
+      - set: { at: "17:00", date: 21 Mar, utc: 9, speed: 30 }
+      - set: { at: "21:00", date: 21 Mar, utc: 9 }
   - id: kyoto-sportscar-open-wheel
     class: Open Wheel
     length: { laps: 3 }

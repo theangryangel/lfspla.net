@@ -31,15 +31,15 @@ classes:
 
 const SAMPLE_TRACK: &str = r#"
 track: SO1
-times:
-  - set: { at: "17:00", date: 21 Mar, speed: 60 }
-  - live
 combos:
   - id: south-city-classic
     length: { laps: 5 }
     start: reverse
     must_pit: true
     min_players: 4
+    times:
+      - set: { at: "17:00", date: 21 Mar, speed: 60 }
+      - live
     classes: [Starter, TBO]
     vehicles:
       - vehicle: LX4

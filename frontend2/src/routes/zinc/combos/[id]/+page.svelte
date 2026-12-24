@@ -1,4 +1,5 @@
 <script lang="ts">
+	import ClockIcon from '@lucide/svelte/icons/clock';
 	import BackLink from '#lib/components/app/BackLink.svelte';
 	import ZincHeader from '#lib/components/app/zinc/ZincHeader.svelte';
 	import ZincSeriesBar from '#lib/components/app/zinc/ZincSeriesBar.svelte';
@@ -8,17 +9,18 @@
 	import TableFrame from '#lib/components/app/TableFrame.svelte';
 	import Thumbnail from '#lib/components/app/Thumbnail.svelte';
 	import DriverCell from '#lib/components/app/zinc/DriverCell.svelte';
+	import ZincVehicleBadges from '#lib/components/app/zinc/ZincVehicleBadges.svelte';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import * as Table from '#lib/components/ui/table/index.js';
 	import * as ToggleGroup from '#lib/components/ui/toggle-group/index.js';
 	import type { ZincFastestLap } from '#lib/api.js';
 	import { lapTime } from '#lib/format.js';
 	import {
-		handicapLabels,
 		raceLength,
 		rotationWeightLabel,
 		safetyModeLabel,
 		startOrderLabel,
+		timeSettingLabel,
 		windLabel,
 	} from '#lib/zinc.js';
 	import type { PageProps } from './$types';
@@ -160,6 +162,25 @@
 							: `Weight ${rotationWeightLabel(data.combo.weight)}`}
 					</Badge>
 				</div>
+
+				{#if data.combo.times.length > 0}
+					<div class="flex flex-wrap items-center gap-1.5">
+						<span
+							class="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground"
+						>
+							<ClockIcon class="size-3.5" aria-hidden="true" />
+							{data.combo.times.length === 1 ? 'Time of day' : 'Times of day'}
+						</span>
+						{#each data.combo.times as time, index (index)}
+							<Badge
+								variant="outline"
+								class="font-mono text-xs text-muted-foreground"
+							>
+								{timeSettingLabel(time)}
+							</Badge>
+						{/each}
+					</div>
+				{/if}
 			</div>
 		</div>
 	</PageIdentity>
@@ -216,7 +237,6 @@
 						</Table.Header>
 						<Table.Body>
 							{#each visibleVehicles as item (item.id)}
-								{@const handicaps = handicapLabels(item)}
 								{@const lap = fastestByVehicle.get(item.id)}
 								{@const isFastest =
 									lap != null && lap.best_lap_ms === fastestVisibleMs}
@@ -226,13 +246,7 @@
 											<span class="font-semibold text-foreground">
 												{item.vehicle.name}
 											</span>
-											{#each handicaps as label (label)}
-												<span
-													class="rounded-xs bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-800 dark:bg-amber-400/15 dark:text-amber-200"
-												>
-													{label}
-												</span>
-											{/each}
+											<ZincVehicleBadges vehicle={item} compact />
 										</div>
 									</Table.Cell>
 

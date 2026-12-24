@@ -174,4 +174,15 @@ fn solo_recovery_requires_completed_laps_and_keeps_incident_penalties() {
     let incident = with_incidents(vec![incident(IncidentKind::Collision, Some(2), Some(15.0))]);
     // Four clean minutes earn +0.04 at solo scale; severe contact still costs -0.28.
     assert_eq!(compute_race_delta(SafetyMode::Standard, 1, &incident), -24);
+
+    // Solo yellow flags are ignored (no SR penalty, still earns clean solo recovery).
+    let solo_yellow = with_incidents(vec![self::incident(
+        IncidentKind::YellowFlag,
+        Some(2),
+        None,
+    )]);
+    assert_eq!(
+        compute_race_delta(SafetyMode::Standard, 1, &solo_yellow),
+        compute_race_delta(SafetyMode::Standard, 1, &clean_finish(5))
+    );
 }

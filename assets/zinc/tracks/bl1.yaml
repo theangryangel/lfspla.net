@@ -1,19 +1,24 @@
 kind: ZincTrack
 track: BL1
-times:
-  - live
-  - set: { at: "06:00" }
-  - set: { at: "09:00", speed: 20 }
-  - set: { at: "12:00" }
 combos:
   - id: blackwood-gp
     class: Beginner
     length: { laps: 3 }
     races: 2
+    times:
+      - live
+      - set: { at: "06:00" }
+      - set: { at: "09:00", speed: 20 }
+      - set: { at: "12:00" }
   - id: blackwood-gp-entry
     class: Entry
     length: { laps: 3 }
     races: 2
+    times:
+      - live
+      - set: { at: "06:00" }
+      - set: { at: "09:00", speed: 20 }
+      - set: { at: "12:00" }
   - id: blackwood-gp-fox
     class: Open Wheel
     length: { laps: 4 }
@@ -26,11 +31,26 @@ combos:
     class: Ronys
     length: { laps: 3 }
     races: 2
+    times:
+      - live
+      - set: { at: "06:00" }
+      - set: { at: "09:00", speed: 20 }
+      - set: { at: "12:00" }
   - id: blackwood-gp-super-touring
     class: Super Touring
     length: { laps: 3 }
     races: 2
+    times:
+      - live
+      - set: { at: "06:00" }
+      - set: { at: "09:00", speed: 20 }
+      - set: { at: "12:00" }
   - id: blackwood-gp-tbo-super-touring
     class: TBO
     length: { laps: 3 }
     races: 2
+    times:
+      - live
+      - set: { at: "06:00" }
+      - set: { at: "09:00", speed: 20 }
+      - set: { at: "12:00" }

@@ -1,17 +1,23 @@
 kind: ZincTrack
 track: SO1
-times:
-  - live
-  - set: { at: "09:00", speed: 20 }
-  - set: { at: "12:00" }
-  - set: { at: "17:05", date: 21 Mar, utc: 0, speed: 30 }
-  - set: { at: "21:00", date: 21 Mar, utc: 0 }
 combos:
   - id: south-city-classic-ronys
     class: Ronys
     length: { laps: 5 }
     races: 2
+    times:
+      - live
+      - set: { at: "09:00", speed: 20 }
+      - set: { at: "12:00" }
+      - set: { at: "17:05", date: 21 Mar, utc: 0, speed: 30 }
+      - set: { at: "21:00", date: 21 Mar, utc: 0 }
   - id: south-city-classic-tb3
     class: TB3
     length: { laps: 5 }
     races: 2
+    times:
+      - live
+      - set: { at: "09:00", speed: 20 }
+      - set: { at: "12:00" }
+      - set: { at: "17:05", date: 21 Mar, utc: 0, speed: 30 }
+      - set: { at: "21:00", date: 21 Mar, utc: 0 }

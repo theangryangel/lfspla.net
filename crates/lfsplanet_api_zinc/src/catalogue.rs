@@ -8,6 +8,7 @@ use axum::{
 };
 use lfsplanet_core::track_id::TrackId;
 use lfsplanet_zinc::{
+    combo_config::TimeSetting,
     models::{
         combo::{self, ComboFilter, ComboOrder},
         stats, track as zinc_track, vehicle as zinc_vehicle, vehicle_class as zinc_vehicle_class,
@@ -38,12 +39,12 @@ pub(super) fn router() -> OpenApiRouter<ZincApiState> {
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub(crate) struct ZincCatalogueVehicle {
     /// Stable ZINC vehicle spec id.
-    id: i64,
+    pub(crate) id: i64,
     /// Vehicle class label (e.g. `Beginner`, `Entry`, `TB3`, `TBO`, `GT2`, `GTR`), if assigned.
     #[schema(required)]
     pub(crate) class: Option<String>,
     /// Base Live for Speed vehicle (code, name, license, image).
-    vehicle: VehicleSummary,
+    pub(crate) vehicle: VehicleSummary,
     /// Added ballast in kilograms (`0`-`200`).
     h_mass: i16,
     /// Intake air restriction percentage (`0`-`50`).
@@ -80,6 +81,47 @@ pub(crate) struct ZincVehicleClass {
     vehicles: Vec<ZincCatalogueVehicle>,
 }
 
+/// A time-of-day setting that a combo may roll when loaded.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub(crate) enum ZincTimeSetting {
+    /// Real time at the track's location.
+    Live,
+    /// A fixed or accelerated clock setting.
+    Set {
+        /// Clock time as `HH:MM`, if overridden.
+        #[schema(required)]
+        at: Option<String>,
+        /// Calendar date as `21 Mar`, if overridden.
+        #[schema(required)]
+        date: Option<String>,
+        /// Whole hours from UTC, if overridden.
+        #[schema(required)]
+        utc: Option<i8>,
+        /// Time multiplier (`0` = paused, `1` = real time, higher = accelerated).
+        speed: u8,
+    },
+}
+
+impl From<TimeSetting> for ZincTimeSetting {
+    fn from(setting: TimeSetting) -> Self {
+        match setting {
+            TimeSetting::Live => Self::Live,
+            TimeSetting::Set {
+                at,
+                date,
+                utc,
+                speed,
+            } => Self::Set {
+                at: at.map(|t| t.to_string()),
+                date: date.map(|d| d.to_string()),
+                utc,
+                speed,
+            },
+        }
+    }
+}
+
 /// A race combo in ZINC's server rotation.
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub(crate) struct ZincCombo {
@@ -99,6 +141,8 @@ pub(crate) struct ZincCombo {
     /// Optional minimum connected player count required for automatic rotation.
     #[schema(required)]
     min_players: Option<i16>,
+    /// Time-of-day settings that this combo rolls between when loaded. Empty leaves the server's clock unchanged.
+    times: Vec<ZincTimeSetting>,
     /// Allowed vehicles on this combo, ordered by class then name.
     vehicles: Vec<ZincCatalogueVehicle>,
     /// Overall fastest lap recorded on this combo's circuit in one of its allowed vehicles, if any.
@@ -394,7 +438,12 @@ async fn hydrate_combos(
 
         let length =
             RaceLength::from_columns(&row.race_length_kind, Some(row.race_length)).map(Into::into);
-        let safety_mode = row.effective_safety_mode(zt);
+        let safety_mode = row.safety_mode;
+        let times: Vec<ZincTimeSetting> = Vec::<TimeSetting>::deserialize(&row.times)
+            .unwrap_or_default()
+            .into_iter()
+            .map(Into::into)
+            .collect();
         let circuit_name = zt
             .name
             .clone()
@@ -419,6 +468,7 @@ async fn hydrate_combos(
                 weight: row.weight,
                 safety_mode,
                 min_players: row.min_players,
+                times,
                 vehicles,
                 fastest_lap: None,
             },
@@ -447,6 +497,22 @@ async fn load_active_vehicles(state: &ZincApiState) -> Result<Vec<ZincCatalogueV
             Some(ZincCatalogueVehicle::from_model(&row, vehicle, None))
         })
         .collect())
+}
+
+pub(crate) fn sort_vehicles(vehicles: &mut [ZincCatalogueVehicle]) {
+    vehicles.sort_by(|a, b| {
+        a.class
+            .as_deref()
+            .unwrap_or("")
+            .cmp(b.class.as_deref().unwrap_or(""))
+            .then_with(|| {
+                a.vehicle
+                    .name
+                    .to_ascii_lowercase()
+                    .cmp(&b.vehicle.name.to_ascii_lowercase())
+            })
+            .then_with(|| a.id.cmp(&b.id))
+    });
 }
 
 pub(crate) async fn load_vehicles_by_ids(
