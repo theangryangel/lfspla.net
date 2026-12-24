@@ -22,6 +22,11 @@ app_root = host.data.app_root
 config_dir = host.data.config_dir
 _, storage_environment = storage_configuration(host.data)
 replace_existing_eras = host.data.get("replace_existing_eras", False)
+force_catalogue = str(host.data.get("force_catalogue", False)).strip().lower() in {
+    "1",
+    "true",
+    "yes",
+}
 apply_confirmation = "--yes " if replace_existing_eras else ""
 
 era_sync = files.sync(
@@ -106,14 +111,17 @@ files.file(
 server.shell(
     name="Seed locations, tracks, standard vehicles, community cards, badges and ZINC catalogue",
     commands=[
-        f"{app_root}/lfsplanet --config {config_dir}/config.yaml seed "
-        f"{config_dir}/tracks/*.yaml {config_dir}/vehicles/*.yaml "
+        f"set -- {config_dir}/tracks/*.yaml {config_dir}/vehicles/*.yaml "
         f"{config_dir}/community/*.yaml {config_dir}/badges/*.yaml "
-        f"{config_dir}/zinc/classes.yaml {config_dir}/zinc/tracks/*.yaml"
+        f"{config_dir}/zinc/classes.yaml {config_dir}/zinc/tracks/*.yaml; "
+        f'for f in {config_dir}/zinc/events/*.yaml; do if [ -e "$f" ]; then set -- "$@" "$f"; fi; done; '
+        f'{app_root}/lfsplanet --config {config_dir}/config.yaml seed "$@"'
     ],
     _sudo_user=app_user,
     _env=storage_environment,
 )
+
+era_seed_kwargs = {} if force_catalogue else {"_if": era_sync.did_change}
 
 server.shell(
     name="Apply lfsplanet hotlaps era definitions",
@@ -122,7 +130,7 @@ server.shell(
         f"{apply_confirmation}{config_dir}/eras/*.yaml "
         "--yes"
     ],
-    _if=era_sync.did_change,
     _sudo_user=app_user,
     _env=storage_environment,
+    **era_seed_kwargs,
 )
