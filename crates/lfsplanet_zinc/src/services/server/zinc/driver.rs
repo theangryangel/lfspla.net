@@ -8,7 +8,7 @@ use crate::safety::SAFETY_NEUTRAL;
 pub(in crate::services::server) const MTC_MAX_BYTES: usize = 127;
 
 /// Fallback class name for vehicles without a configured class.
-pub(super) const OTHER_VEHICLES_CLASS: &str = "Other vehicles";
+pub(in crate::services::server) const OTHER_VEHICLES_CLASS: &str = "Other vehicles";
 
 fn floor_char_boundary(text: &str, max_bytes: usize) -> usize {
     let mut end = max_bytes.min(text.len());

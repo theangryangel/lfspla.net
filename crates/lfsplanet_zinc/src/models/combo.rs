@@ -40,8 +40,8 @@ pub struct Model {
     pub start_order: String,
     pub must_pit: bool,
     pub races: i32,
-    pub times: Option<Json>,
-    pub safety_mode: Option<SafetyMode>,
+    pub times: Json,
+    pub safety_mode: SafetyMode,
     pub min_players: Option<i16>,
     pub enabled: bool,
     pub weight: f64,
@@ -255,10 +255,6 @@ pub trait ComboOrder: QueryOrder + Sized {
 impl ComboOrder for Select<Entity> {}
 
 impl Model {
-    /// Effective safety policy for this combo, falling back to `track`.
-    pub fn effective_safety_mode(&self, track: &zinc_track::Model) -> SafetyMode {
-        self.safety_mode.unwrap_or(track.safety_mode)
-    }
     /// Convert this stored combo, its [`zinc_track::Model`], and its allowed
     /// vehicles (with optional handicaps) into an `insim_extra` [`DirectorConfig`].
     pub fn to_director_config(
@@ -279,8 +275,7 @@ impl Model {
             .start_order
             .parse()
             .map_err(|error| anyhow!("combo {} has invalid start_order: {error}", self.id))?;
-        let raw_times = self.times.as_ref().unwrap_or(&track.times);
-        let times = Vec::<TimeSetting>::deserialize(raw_times)
+        let times = Vec::<TimeSetting>::deserialize(&self.times)
             .with_context(|| format!("combo {} has invalid times JSON", self.id))?;
         let races = u32::try_from(self.races)
             .ok()

@@ -1013,7 +1013,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d045de693cb712d0b22c6a64be5b953f67b3ce00ab5ad3dd5d8b441886ab8e1a"
 dependencies = [
  "quote",
- "syn 2.0.119",
+ "syn 3.0.10",
 ]
 
 [[package]]
@@ -1345,7 +1345,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb"
 dependencies = [
  "libc",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -2067,7 +2067,7 @@ dependencies = [
 [[package]]
 name = "insim"
 version = "4.1.0"
-source = "git+https://github.com/theangryangel/insim.rs.git?rev=9b597e5b61a98aeb5304a1442d440fd7df2539a3#9b597e5b61a98aeb5304a1442d440fd7df2539a3"
+source = "git+https://github.com/theangryangel/insim.rs.git?rev=e7aff9ad5d865a3430565b5d291adc5e2565baed#e7aff9ad5d865a3430565b5d291adc5e2565baed"
 dependencies = [
  "bitflags",
  "bytes",
@@ -2086,7 +2086,7 @@ dependencies = [
 [[package]]
 name = "insim_core"
 version = "3.0.0"
-source = "git+https://github.com/theangryangel/insim.rs.git?rev=9b597e5b61a98aeb5304a1442d440fd7df2539a3#9b597e5b61a98aeb5304a1442d440fd7df2539a3"
+source = "git+https://github.com/theangryangel/insim.rs.git?rev=e7aff9ad5d865a3430565b5d291adc5e2565baed#e7aff9ad5d865a3430565b5d291adc5e2565baed"
 dependencies = [
  "arrayvec",
  "bitflags",
@@ -2107,7 +2107,7 @@ dependencies = [
 [[package]]
 name = "insim_extra"
 version = "0.2.0"
-source = "git+https://github.com/theangryangel/insim.rs.git?rev=9b597e5b61a98aeb5304a1442d440fd7df2539a3#9b597e5b61a98aeb5304a1442d440fd7df2539a3"
+source = "git+https://github.com/theangryangel/insim.rs.git?rev=e7aff9ad5d865a3430565b5d291adc5e2565baed#e7aff9ad5d865a3430565b5d291adc5e2565baed"
 dependencies = [
  "fixedbitset",
  "futures",
@@ -2123,7 +2123,7 @@ dependencies = [
 [[package]]
 name = "insim_extra_macros"
 version = "0.1.0"
-source = "git+https://github.com/theangryangel/insim.rs.git?rev=9b597e5b61a98aeb5304a1442d440fd7df2539a3#9b597e5b61a98aeb5304a1442d440fd7df2539a3"
+source = "git+https://github.com/theangryangel/insim.rs.git?rev=e7aff9ad5d865a3430565b5d291adc5e2565baed#e7aff9ad5d865a3430565b5d291adc5e2565baed"
 dependencies = [
  "darling 0.24.1",
  "proc-macro2",
@@ -2134,7 +2134,7 @@ dependencies = [
 [[package]]
 name = "insim_macros"
 version = "0.1.0"
-source = "git+https://github.com/theangryangel/insim.rs.git?rev=9b597e5b61a98aeb5304a1442d440fd7df2539a3#9b597e5b61a98aeb5304a1442d440fd7df2539a3"
+source = "git+https://github.com/theangryangel/insim.rs.git?rev=e7aff9ad5d865a3430565b5d291adc5e2565baed#e7aff9ad5d865a3430565b5d291adc5e2565baed"
 dependencies = [
  "darling 0.24.1",
  "proc-macro2",
@@ -2145,7 +2145,7 @@ dependencies = [
 [[package]]
 name = "insim_pth"
 version = "3.1.0"
-source = "git+https://github.com/theangryangel/insim.rs.git?rev=9b597e5b61a98aeb5304a1442d440fd7df2539a3#9b597e5b61a98aeb5304a1442d440fd7df2539a3"
+source = "git+https://github.com/theangryangel/insim.rs.git?rev=e7aff9ad5d865a3430565b5d291adc5e2565baed#e7aff9ad5d865a3430565b5d291adc5e2565baed"
 dependencies = [
  "bitflags",
  "bytes",
@@ -3159,7 +3159,7 @@ dependencies = [
 [[package]]
 name = "outgauge"
 version = "0.1.0"
-source = "git+https://github.com/theangryangel/insim.rs.git?rev=9b597e5b61a98aeb5304a1442d440fd7df2539a3#9b597e5b61a98aeb5304a1442d440fd7df2539a3"
+source = "git+https://github.com/theangryangel/insim.rs.git?rev=e7aff9ad5d865a3430565b5d291adc5e2565baed#e7aff9ad5d865a3430565b5d291adc5e2565baed"
 dependencies = [
  "bitflags",
  "bytes",
@@ -3170,7 +3170,7 @@ dependencies = [
 [[package]]
 name = "outsim"
 version = "0.1.1"
-source = "git+https://github.com/theangryangel/insim.rs.git?rev=9b597e5b61a98aeb5304a1442d440fd7df2539a3#9b597e5b61a98aeb5304a1442d440fd7df2539a3"
+source = "git+https://github.com/theangryangel/insim.rs.git?rev=e7aff9ad5d865a3430565b5d291adc5e2565baed#e7aff9ad5d865a3430565b5d291adc5e2565baed"
 dependencies = [
  "bitflags",
  "bytes",
@@ -3507,7 +3507,7 @@ dependencies = [
  "once_cell",
  "socket2",
  "tracing",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -3809,7 +3809,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -3867,7 +3867,7 @@ dependencies = [
  "security-framework",
  "security-framework-sys",
  "webpki-root-certs",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -4721,7 +4721,7 @@ dependencies = [
  "getrandom 0.3.4",
  "once_cell",
  "rustix",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -5570,7 +5570,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

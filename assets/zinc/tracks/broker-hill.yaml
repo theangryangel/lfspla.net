@@ -3,17 +3,21 @@ name: Broker Hill
 track: WE3X
 layout: Broker Hill 2026 Official
 author: MicroSpecV
-times:
-  - set: { at: "05:15", date: 21 Jun, utc: 1 }
-  - set: { at: "12:00", date: 21 Jun, utc: 1 }
-  - set: { at: "18:30", date: 21 Jun, utc: 1 }
 combos:
   - id: broker-hill
     class: Beginner
     length: { laps: 3 }
     races: 2
     min_players: 3
+    times:
+      - set: { at: "05:15", date: 21 Jun, utc: 1 }
+      - set: { at: "12:00", date: 21 Jun, utc: 1 }
+      - set: { at: "18:30", date: 21 Jun, utc: 1 }
   - class: Entry
     length: { laps: 3 }
     races: 2
     min_players: 3
+    times:
+      - set: { at: "05:15", date: 21 Jun, utc: 1 }
+      - set: { at: "12:00", date: 21 Jun, utc: 1 }
+      - set: { at: "18:30", date: 21 Jun, utc: 1 }

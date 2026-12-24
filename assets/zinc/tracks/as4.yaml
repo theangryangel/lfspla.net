@@ -1,21 +1,33 @@
 kind: ZincTrack
 track: AS4
-times:
-  - live
-  - set: { at: "09:00", speed: 20 }
-  - set: { at: "12:00" }
-  - set: { at: "17:15", date: 21 Mar, utc: 0, speed: 30 }
-  - set: { at: "21:00", date: 21 Mar, utc: 0 }
 combos:
   - id: aston-historic-gt2
     class: GT2
     length: { laps: 2 }
     races: 2
+    times:
+      - live
+      - set: { at: "09:00", speed: 20 }
+      - set: { at: "12:00" }
+      - set: { at: "17:15", date: 21 Mar, utc: 0, speed: 30 }
+      - set: { at: "21:00", date: 21 Mar, utc: 0 }
   - id: aston-historic-gtr
     class: GTR
     length: { laps: 2 }
     races: 2
+    times:
+      - live
+      - set: { at: "09:00", speed: 20 }
+      - set: { at: "12:00" }
+      - set: { at: "17:15", date: 21 Mar, utc: 0, speed: 30 }
+      - set: { at: "21:00", date: 21 Mar, utc: 0 }
   - id: aston-historic-prototype
     class: Prototype
     length: { laps: 2 }
     races: 2
+    times:
+      - live
+      - set: { at: "09:00", speed: 20 }
+      - set: { at: "12:00" }
+      - set: { at: "17:15", date: 21 Mar, utc: 0, speed: 30 }
+      - set: { at: "21:00", date: 21 Mar, utc: 0 }

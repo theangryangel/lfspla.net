@@ -18,7 +18,8 @@ use lfsplanet_hotlaps::{
     services::catalogue::{self as eras, EraSource, PendingEras, eras::EraChange},
 };
 use lfsplanet_zinc::services::catalogue::{
-    self as zinc, SourceClasses, SourceTrack, ZincClassesDefinition, ZincTrackDefinition,
+    self as zinc, SourceClasses, SourceEvent, SourceTrack, ZincClassesDefinition,
+    ZincEventDefinition, ZincTrackDefinition,
 };
 use object_store::ObjectStore;
 use sea_orm::{DatabaseConnection, DatabaseTransaction};
@@ -35,6 +36,7 @@ enum Document {
     CommunityCard(CommunityCardDefinition),
     ZincClasses(ZincClassesDefinition),
     ZincTrack(ZincTrackDefinition),
+    ZincEvent(ZincEventDefinition),
 }
 
 /// Loaded and validated documents, grouped by owning crate.
@@ -45,6 +47,7 @@ pub(crate) struct Batch {
     cards: Vec<SourceCard>,
     zinc_classes: Vec<SourceClasses>,
     zinc_tracks: Vec<SourceTrack>,
+    zinc_events: Vec<SourceEvent>,
 }
 
 /// Load and validate every file before the catalogue changes.
@@ -83,12 +86,18 @@ pub(crate) fn load(paths: &[PathBuf]) -> anyhow::Result<Batch> {
                     .zinc_tracks
                     .push(SourceDefinition { source, definition });
             }
+            Document::ZincEvent(definition) => {
+                batch
+                    .zinc_events
+                    .push(SourceDefinition { source, definition });
+            }
         }
     }
     core::load::validate(&batch.core)?;
     eras::load::prepare(&mut batch.eras)?;
     cards::validate(&batch.cards)?;
     zinc::validate(&batch.zinc_classes, &batch.zinc_tracks)?;
+    zinc::validate_events(&batch.zinc_events)?;
     Ok(batch)
 }
 
@@ -144,7 +153,8 @@ pub(crate) async fn apply_in(
     let cards = cards::apply(transaction, &batch.cards, object_store, dry_run).await?;
     // Always runs: it also checks ranking badge references the shared kinds may break.
     let eras = eras::seed_in(transaction, &batch.eras, dry_run, review).await?;
-    let zinc = zinc::apply(transaction, &batch.zinc_classes, &batch.zinc_tracks).await?;
+    let mut zinc = zinc::apply(transaction, &batch.zinc_classes, &batch.zinc_tracks).await?;
+    zinc.events = zinc::apply_events(transaction, &batch.zinc_events).await?;
     Ok(Pending {
         core,
         eras,
@@ -195,10 +205,16 @@ mod tests {
     fn zinc_assets_validate() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/zinc");
         let mut paths = vec![root.join("classes.yaml")];
-        for entry in std::fs::read_dir(root.join("tracks")).unwrap() {
-            let path = entry.unwrap().path();
-            if path.extension().is_some_and(|ext| ext == "yaml") {
-                paths.push(path);
+        for dir in ["tracks", "events"] {
+            let folder = root.join(dir);
+            if !folder.exists() {
+                continue;
+            }
+            for entry in std::fs::read_dir(folder).unwrap() {
+                let path = entry.unwrap().path();
+                if path.extension().is_some_and(|ext| ext == "yaml") {
+                    paths.push(path);
+                }
             }
         }
         let batch = load(&paths).unwrap();

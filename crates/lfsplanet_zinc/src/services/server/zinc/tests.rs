@@ -3,6 +3,7 @@ use std::time::{Duration, Instant};
 use insim::{
     Packet,
     core::{speed::ClosingSpeed, track::Track, vehicle::Vehicle},
+    identifiers::PlayerId,
     insim::{
         Axi, Cnl, Con, ConInfo, Fin, Flg, FlgType, JrrAction, Lap, Mso, MsoUserType, Ncn, Npl, Pit,
         PlayerType, Pll, RaceConfirmFlags, RaceLaps, Res, Rst, Sta, TyreCompound,
@@ -305,9 +306,20 @@ fn incidents_count_only_while_racing_merge_bursts_and_forfeit_points_at_cap() {
     let _ = h.update(Input::Packet(heavy_contact().into()), None);
     assert_eq!((h.driver().yellows, h.driver().collisions), (0, 0));
 
-    // Racing: raised yellow counts, lowered doesn't; rapid contact bursts merge.
+    // Racing solo: yellow flags don't count when you're the only car on track.
     h.start_race("BL1", None);
     h.spawn_bob(Vehicle::Uf1);
+    let _ = h.update(Input::Packet(yellow(true).into()), None);
+    assert_eq!(h.driver().yellows, 0);
+
+    // With another car on track: raised yellow counts, lowered doesn't; rapid contact bursts merge.
+    let _ = h.feed(Npl {
+        ucid: ConnectionId(3),
+        plid: PlayerId(6),
+        cname: Vehicle::Uf1,
+        nump: 2,
+        ..Default::default()
+    });
     let _ = h.update(Input::Packet(yellow(true).into()), None);
     let _ = h.update(Input::Packet(yellow(false).into()), None);
     let _ = h.update(Input::Packet(heavy_contact().into()), None);
@@ -514,7 +526,7 @@ fn tyre_restrictions_enforced_on_join_pit_and_session_start() {
     );
     assert!(!speced_bob(&legal_pit));
     assert_eq!(
-        h.zinc.state().player_setups[&BOB_PLID].tyres,
+        h.zinc.state().guard.setups()[&BOB_PLID].tyres,
         [RoadNormal, RoadSuper, RoadNormal, RoadNormal]
     );
     let illegal_pit = h.feed_with(
@@ -685,7 +697,7 @@ fn race_recording_tracks_results_layout_variants_and_departed_drivers() {
         plid: BOB_PLID,
         ..Default::default()
     });
-    assert!(!h.zinc.state().player_setups.contains_key(&BOB_PLID));
+    assert!(!h.zinc.state().guard.setups().contains_key(&BOB_PLID));
 }
 
 #[test]
@@ -810,7 +822,7 @@ fn startup_players_loaded_hydrates_setups_and_enforces_tyres() {
         ..Default::default()
     };
     let effects = h.update(Input::Msg(Msg::PlayersLoaded(Ok(vec![npl]))), Some(&combo));
-    assert!(h.zinc.state().player_setups.contains_key(&BOB_PLID));
+    assert!(h.zinc.state().guard.setups().contains_key(&BOB_PLID));
     assert!(speced_bob(&effects));
 }
 

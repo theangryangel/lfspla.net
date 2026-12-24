@@ -1,17 +1,23 @@
 kind: ZincTrack
 track: KY4
-times:
-  - live
-  - set: { at: "09:00", speed: 20 }
-  - set: { at: "12:00" }
-  - set: { at: "17:00", date: 21 Mar, utc: 9, speed: 30 }
-  - set: { at: "21:00", date: 21 Mar, utc: 9 }
 combos:
   - id: kyoto-endurance-gtr
     class: GTR
     length: { laps: 2 }
     races: 2
+    times:
+      - live
+      - set: { at: "09:00", speed: 20 }
+      - set: { at: "12:00" }
+      - set: { at: "17:00", date: 21 Mar, utc: 9, speed: 30 }
+      - set: { at: "21:00", date: 21 Mar, utc: 9 }
   - id: kyoto-endurance-prototype
     class: Prototype
     length: { laps: 2 }
     races: 2
+    times:
+      - live
+      - set: { at: "09:00", speed: 20 }
+      - set: { at: "12:00" }
+      - set: { at: "17:00", date: 21 Mar, utc: 9, speed: 30 }
+      - set: { at: "21:00", date: 21 Mar, utc: 9 }

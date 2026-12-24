@@ -5,6 +5,7 @@
 
 mod catalogue;
 mod drivers;
+mod events;
 mod races;
 mod standings;
 
@@ -36,6 +37,7 @@ fn openapi_router() -> OpenApiRouter<ZincApiState> {
     OpenApiRouter::new()
         .merge(standings::router())
         .merge(races::router())
+        .merge(events::router())
         .merge(drivers::router())
         .merge(catalogue::router())
 }

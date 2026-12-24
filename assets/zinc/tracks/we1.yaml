@@ -1,19 +1,22 @@
 kind: ZincTrack
 track: WE1
-times:
-  - live
-  - set: { at: "12:00" }
 combos:
   - id: westhill-national
     class: Beginner
     length: { laps: 3 }
     races: 2
     min_players: 3
+    times:
+      - live
+      - set: { at: "12:00" }
   - id: westhill-national-entry
     class: Entry
     length: { laps: 3 }
     races: 2
     min_players: 3
+    times:
+      - live
+      - set: { at: "12:00" }
   - id: westhill-national-fox
     class: Open Wheel
     length: { laps: 3 }
@@ -28,8 +31,14 @@ combos:
     length: { laps: 3 }
     races: 2
     min_players: 3
+    times:
+      - live
+      - set: { at: "12:00" }
   - id: westhill-national-gtr
     class: GTR
     length: { laps: 3 }
     races: 2
     min_players: 3
+    times:
+      - live
+      - set: { at: "12:00" }

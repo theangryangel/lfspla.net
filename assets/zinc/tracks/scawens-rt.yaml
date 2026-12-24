@@ -3,18 +3,23 @@ name: Scawens RT
 track: WE2X
 layout: Scawens RT 2026 0.8c v4
 author: MicroSpecV
-times:
-  - live
-  - set: { at: "08:00", speed: 15 }
-  - set: { at: "12:00" }
-  - set: { at: "17:00" }
 combos:
   - id: scawens-rt
     class: TBO
     length: { laps: 3 }
     races: 2
     min_players: 3
+    times:
+      - live
+      - set: { at: "08:00", speed: 15 }
+      - set: { at: "12:00" }
+      - set: { at: "17:00" }
   - class: Ronys
     length: { laps: 3 }
     races: 2
     min_players: 3
+    times:
+      - live
+      - set: { at: "08:00", speed: 15 }
+      - set: { at: "12:00" }
+      - set: { at: "17:00" }

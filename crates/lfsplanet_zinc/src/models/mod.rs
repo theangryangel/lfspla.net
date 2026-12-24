@@ -7,6 +7,10 @@ pub mod combo;
 pub mod combo_class;
 pub mod combo_vehicle;
 pub mod entry;
+pub mod event;
+pub mod event_incident;
+pub mod event_lap;
+pub mod event_vehicle;
 pub mod incident;
 pub mod round;
 pub mod stats;
@@ -16,5 +20,6 @@ pub mod vehicle_class;
 pub mod vehicle_class_vehicle;
 
 pub use entry::EntryStatus;
+pub use event::EventConfig;
 pub use incident::IncidentKind;
 pub use stats::PlayerZincStats;

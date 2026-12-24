@@ -7,7 +7,7 @@ use insim::{
     },
 };
 use insim_extra::{
-    director::{DirectorEvent, Handicap, Layout},
+    director::{DirectorEvent, Layout},
     kitcar::{Context, Effects},
     world::{
         World,
@@ -23,13 +23,12 @@ use super::{
     Msg, Zinc,
     driver::{MTC_MAX_BYTES, fit_chat},
     race::{Incident, IncidentFeedback, Race},
-    spec_packet,
 };
 use crate::{
     models::incident::IncidentKind,
     race_length::RaceLength,
     safety::{DISQUALIFIED, SafetyMode, apply_delta, format_delta, format_rating},
-    services::server::{replays::parse_saved_replay, rotation::ZincCombo},
+    services::server::{guard::spec_packet, replays::parse_saved_replay, rotation::ZincCombo},
 };
 
 fn connection_by_uname<'a>(
@@ -237,6 +236,9 @@ pub(super) fn flagged(zinc: &mut Zinc, flg: &Flg, cx: &Context<'_>) -> Effects<M
     };
     match (flg.flag, flg.offon) {
         (FlgType::Yellow, true) => {
+            if cx.world().players().count() <= 1 {
+                return Effects::none();
+            }
             zinc.driver_mut(ucid).yellows += 1;
             record_incident(
                 zinc,
@@ -307,9 +309,7 @@ pub(super) fn object_hit(zinc: &mut Zinc, obh: &Obh, cx: &Context<'_>) -> Effect
 }
 
 pub(super) fn track_changed(zinc: &mut Zinc, _: &TrackChanged, cx: &Context<'_>) -> Effects<Msg> {
-    for variant in zinc.garage_ui.values_mut() {
-        *variant = 0;
-    }
+    zinc.garage_ui.reset_all();
     zinc.announce_venue_if_changed(cx)
 }
 
@@ -390,10 +390,7 @@ pub(super) fn race_event(zinc: &mut Zinc, event: &RaceEvent, cx: &Context<'_>) -
         }
         RaceEvent::EntrantJoined { id, plid } | RaceEvent::EntrantRejoined { id, plid } => {
             if let Some(race) = &mut zinc.race {
-                let handicap = zinc
-                    .player_setups
-                    .get(plid)
-                    .map(|setup| Handicap::new(setup.h_mass, setup.h_tres));
+                let handicap = zinc.guard.handicap(*plid);
                 race.joined(world, *id, *plid, handicap);
             }
             Effects::none()

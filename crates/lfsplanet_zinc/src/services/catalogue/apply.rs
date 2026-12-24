@@ -10,12 +10,12 @@ use sea_orm::{
 };
 
 use super::{
-    Applied, ComboVehicleRef, SourceClasses, SourceTrack, ZincClassesDefinition,
-    ZincComboDefinition, ZincTrackDefinition, ZincVehicleEntry,
+    Applied, ComboVehicleRef, SourceClasses, SourceEvent, SourceTrack, ZincClassesDefinition,
+    ZincComboDefinition, ZincEventDefinition, ZincTrackDefinition, ZincVehicleEntry,
 };
 use crate::models::{
-    combo, combo_class, combo_vehicle, track as zinc_track, vehicle as zinc_vehicle,
-    vehicle_class as zinc_vehicle_class, vehicle_class_vehicle,
+    combo, combo_class, combo_vehicle, event as zinc_event, event_vehicle, track as zinc_track,
+    vehicle as zinc_vehicle, vehicle_class as zinc_vehicle_class, vehicle_class_vehicle,
 };
 
 type SpecKey = (String, i16, i16, Vec<&'static str>);
@@ -568,8 +568,6 @@ async fn apply_track(
         name: definition.name.clone(),
         layout: definition.layout.clone(),
         author: definition.author.as_deref().map(|s| s.trim().to_owned()),
-        times: serde_json::to_value(&definition.times)?,
-        safety_mode: definition.safety,
     };
     if existing.as_ref() == Some(&desired) {
         return Ok(false);
@@ -672,11 +670,7 @@ async fn apply_combo(
         start_order: definition.start.as_str().to_owned(),
         must_pit: definition.must_pit,
         races,
-        times: definition
-            .times
-            .as_ref()
-            .map(serde_json::to_value)
-            .transpose()?,
+        times: serde_json::to_value(&definition.times)?,
         safety_mode: definition.safety,
         min_players,
         enabled: definition.enabled,
@@ -739,4 +733,264 @@ async fn apply_combo(
     }
 
     Ok(true)
+}
+
+/// Apply `ZincEvent` catalogue documents inside the caller's catalogue transaction.
+///
+/// Updates metadata (`name`, `scheduled_at`, `config`) while preserving live
+/// runtime state (`active`, `started_at`, `ends_at`, `finished_at`). Also
+/// backfills unrestricted `zinc_vehicle` rows for standalone event vehicles and
+/// materializes allowed vehicles into `zinc_event_vehicle`.
+pub async fn apply_events(
+    transaction: &DatabaseTransaction,
+    events: &[SourceEvent],
+) -> anyhow::Result<Vec<String>> {
+    if events.is_empty() {
+        return Ok(Vec::new());
+    }
+    let zinc_tracks: HashSet<String> = zinc_track::Entity::find()
+        .select_only()
+        .column(zinc_track::Column::Id)
+        .into_tuple::<String>()
+        .all(transaction)
+        .await?
+        .into_iter()
+        .collect();
+    let canonical_classes: HashMap<String, String> = zinc_vehicle_class::Entity::find()
+        .select_only()
+        .column(zinc_vehicle_class::Column::Name)
+        .into_tuple::<String>()
+        .all(transaction)
+        .await?
+        .into_iter()
+        .map(|name| (name.to_lowercase(), name))
+        .collect();
+    let core_vehicles: HashSet<VehicleId> = core_models::vehicle::Entity::find()
+        .select_only()
+        .column(core_models::vehicle::Column::Id)
+        .into_tuple::<VehicleId>()
+        .all(transaction)
+        .await?
+        .into_iter()
+        .collect();
+
+    let mut standalone_vehicles: HashSet<VehicleId> = HashSet::new();
+    for SourceEvent { source, definition } in events {
+        match &definition.config {
+            crate::models::EventConfig::Endurance {
+                track,
+                classes,
+                vehicles,
+                ..
+            } => {
+                let track_slug = track.trim();
+                ensure!(
+                    zinc_tracks.contains(track_slug),
+                    "zinc event in {} references unknown zinc_track '{track_slug}'; seed assets/zinc/tracks/*.yaml first",
+                    source.display()
+                );
+                for class_name in classes {
+                    let lower = class_name.trim().to_lowercase();
+                    ensure!(
+                        canonical_classes.contains_key(&lower),
+                        "zinc event in {} references unknown zinc vehicle class '{}'",
+                        source.display(),
+                        class_name.trim()
+                    );
+                }
+                for &vehicle in vehicles {
+                    ensure!(
+                        core_vehicles.contains(&VehicleId(vehicle)),
+                        "zinc event in {} references unknown vehicle '{vehicle}'",
+                        source.display()
+                    );
+                    if classes.is_empty() {
+                        let _ = standalone_vehicles.insert(VehicleId(vehicle));
+                    }
+                }
+            }
+        }
+    }
+
+    let unrestricted_ids =
+        ensure_unrestricted_event_vehicles(transaction, &standalone_vehicles).await?;
+
+    let vehicle_code_by_id: HashMap<i64, Vehicle> = zinc_vehicle::Entity::find()
+        .all(transaction)
+        .await?
+        .into_iter()
+        .map(|row| (row.id, row.vehicle_id.0))
+        .collect();
+    let mut class_members: HashMap<String, Vec<(i64, Vehicle)>> = HashMap::new();
+    for row in vehicle_class_vehicle::Entity::find()
+        .all(transaction)
+        .await?
+    {
+        if let Some(&code) = vehicle_code_by_id.get(&row.zinc_vehicle_id) {
+            class_members
+                .entry(row.class_name)
+                .or_default()
+                .push((row.zinc_vehicle_id, code));
+        }
+    }
+
+    let mut changed = Vec::new();
+    for SourceEvent { source, definition } in events {
+        let id = definition.resolved_id(source)?;
+        if apply_event(
+            transaction,
+            &id,
+            definition,
+            &canonical_classes,
+            &class_members,
+            &unrestricted_ids,
+        )
+        .await?
+        {
+            changed.push(id);
+        }
+    }
+    Ok(changed)
+}
+
+async fn ensure_unrestricted_event_vehicles(
+    transaction: &DatabaseTransaction,
+    vehicles: &HashSet<VehicleId>,
+) -> anyhow::Result<HashMap<Vehicle, i64>> {
+    if vehicles.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let existing: HashMap<VehicleId, zinc_vehicle::Model> = zinc_vehicle::Entity::find()
+        .filter(zinc_vehicle::Column::VehicleId.is_in(vehicles.iter().copied()))
+        .all(transaction)
+        .await?
+        .into_iter()
+        .filter(|row| row.h_mass == 0 && row.h_tres == 0 && row.tyres.is_empty())
+        .map(|row| (row.vehicle_id, row))
+        .collect();
+
+    let mut ids = HashMap::with_capacity(vehicles.len());
+    for &vehicle_id in vehicles {
+        let id = if let Some(row) = existing.get(&vehicle_id) {
+            if !row.active {
+                let mut active = row.clone().into_active_model();
+                active.active = Set(true);
+                let _ = active.update(transaction).await?;
+            }
+            row.id
+        } else {
+            zinc_vehicle::Entity::insert(zinc_vehicle::ActiveModel {
+                id: NotSet,
+                vehicle_id: Set(vehicle_id),
+                h_mass: Set(0),
+                h_tres: Set(0),
+                tyres: Set(crate::tyres::TyreChoices::default()),
+                active: Set(true),
+            })
+            .exec_with_returning(transaction)
+            .await?
+            .id
+        };
+        let _ = ids.insert(vehicle_id.0, id);
+    }
+    Ok(ids)
+}
+
+async fn apply_event(
+    transaction: &DatabaseTransaction,
+    id: &str,
+    definition: &ZincEventDefinition,
+    canonical_classes: &HashMap<String, String>,
+    class_members: &HashMap<String, Vec<(i64, Vehicle)>>,
+    unrestricted_ids: &HashMap<Vehicle, i64>,
+) -> anyhow::Result<bool> {
+    let name = definition.name.trim().to_owned();
+    let normalized = definition.config.normalized();
+    let config = serde_json::to_value(&normalized)?;
+    let scheduled_at = definition.scheduled_at;
+
+    let mut changed = false;
+    if let Some(existing) = zinc_event::Entity::find_by_id(id).one(transaction).await? {
+        if existing.name != name
+            || existing.config != config
+            || existing.scheduled_at != scheduled_at
+        {
+            let mut active: zinc_event::ActiveModel = existing.into();
+            active.name = Set(name);
+            active.config = Set(config);
+            active.scheduled_at = Set(scheduled_at);
+            let _ = active.update(transaction).await?;
+            changed = true;
+        }
+    } else {
+        let _ = zinc_event::Entity::insert(zinc_event::ActiveModel {
+            id: Set(id.to_owned()),
+            name: Set(name),
+            config: Set(config),
+            active: Set(false),
+            scheduled_at: Set(scheduled_at),
+            started_at: Set(None),
+            ends_at: Set(None),
+            finished_at: Set(None),
+        })
+        .exec(transaction)
+        .await?;
+        changed = true;
+    }
+
+    let mut desired_vehicles: BTreeMap<i64, Option<String>> = BTreeMap::new();
+    match &normalized {
+        crate::models::EventConfig::Endurance {
+            classes, vehicles, ..
+        } => {
+            if classes.is_empty() {
+                for &vehicle in vehicles {
+                    if let Some(&zv_id) = unrestricted_ids.get(&vehicle) {
+                        let _ = desired_vehicles.insert(zv_id, None);
+                    }
+                }
+            } else {
+                let filter: HashSet<Vehicle> = vehicles.iter().copied().collect();
+                for class_raw in classes {
+                    let canonical = &canonical_classes[&class_raw.to_lowercase()];
+                    if let Some(members) = class_members.get(canonical) {
+                        for &(zv_id, code) in members {
+                            if filter.is_empty() || filter.contains(&code) {
+                                let _ = desired_vehicles.insert(zv_id, Some(canonical.clone()));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    let existing_vehicles: BTreeMap<i64, Option<String>> = event_vehicle::Entity::find()
+        .filter(event_vehicle::Column::EventId.eq(id))
+        .all(transaction)
+        .await?
+        .into_iter()
+        .map(|row| (row.zinc_vehicle_id, row.class_name))
+        .collect();
+
+    if existing_vehicles != desired_vehicles {
+        let _ = event_vehicle::Entity::delete_many()
+            .filter(event_vehicle::Column::EventId.eq(id))
+            .exec(transaction)
+            .await?;
+        if !desired_vehicles.is_empty() {
+            let _ = event_vehicle::Entity::insert_many(desired_vehicles.into_iter().map(
+                |(zinc_vehicle_id, class_name)| event_vehicle::ActiveModel {
+                    event_id: Set(id.to_owned()),
+                    zinc_vehicle_id: Set(zinc_vehicle_id),
+                    class_name: Set(class_name),
+                },
+            ))
+            .exec(transaction)
+            .await?;
+        }
+        changed = true;
+    }
+
+    Ok(changed)
 }

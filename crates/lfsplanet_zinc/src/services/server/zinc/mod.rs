@@ -10,7 +10,6 @@ mod events;
 mod join;
 mod race;
 mod scoring;
-mod tyres;
 
 use std::{
     collections::{HashMap, HashSet},
@@ -19,7 +18,7 @@ use std::{
 };
 
 use insim::{
-    identifiers::{ConnectionId, PlayerId},
+    identifiers::ConnectionId,
     insim::{Npl, TinyType},
 };
 use insim_extra::{
@@ -36,12 +35,14 @@ use rand::seq::IndexedRandom;
 
 use self::{driver::Driver, race::Race};
 use super::{
+    guard::VehicleGuard,
     motd::Motd,
     rotation::{DbRotation, ZincCombo, ZincComboMeta, track_site},
     store::Store,
     ui::{
         self,
         top::{PER_PAGE, TopPage, TopTarget, TopView},
+        topbar::{GarageStep, GarageUi},
     },
 };
 use crate::{safety::format_rating, services::record::DriverName};
@@ -156,7 +157,7 @@ pub(crate) struct Zinc {
     loading_combo: bool,
     drivers: HashMap<ConnectionId, DriverState>,
     /// Latest setup per active car, shared by race recording and tyre checks.
-    player_setups: HashMap<PlayerId, insim::insim::Npl>,
+    guard: VehicleGuard,
     race: Option<Race>,
     /// Last combo id announced to chat so we announce each loaded venue once.
     announced_combo: Option<String>,
@@ -166,9 +167,9 @@ pub(crate) struct Zinc {
     ui_previews: HashSet<ConnectionId>,
     /// Shared anchor instant for rotating HUD marquee slots.
     ui_epoch: Option<Instant>,
-    /// Variant index shown in the garage topbar while a connection is in
-    /// `CimMode::Garage` or `CimMode::CarSelect`.
-    garage_ui: HashMap<ConnectionId, usize>,
+    /// Connections currently in `CimMode::Garage` or `CimMode::CarSelect`,
+    /// tracking their selected variant index for the topbar.
+    garage_ui: GarageUi,
     motd: Option<Motd>,
 }
 
@@ -200,12 +201,6 @@ pub(crate) enum Panel {
     Cars,
     Stats,
     Top,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum GarageStep {
-    Prev,
-    Next,
 }
 
 #[derive(Debug, Clone)]
@@ -244,21 +239,6 @@ pub(crate) enum Msg {
     },
     LobbyVoteEnded,
     RetryRotate,
-}
-
-pub(super) fn spec_packet(
-    world: &insim_extra::world::World,
-    ucid: ConnectionId,
-    ptype: insim::insim::PlayerType,
-    pname: &str,
-) -> Option<insim::insim::Mst> {
-    if ptype.contains(insim::insim::PlayerType::AI) {
-        Some(insim::insim::Mst::new(format!("/spec {pname}")))
-    } else {
-        world
-            .connection(ucid)
-            .map(insim_extra::world::ConnectionInfo::spec)
-    }
 }
 
 fn map_err_string<T>(result: anyhow::Result<T>) -> Result<T, String> {
@@ -362,14 +342,14 @@ impl Zinc {
             lobby_vote: None,
             loading_combo: false,
             drivers: HashMap::new(),
-            player_setups: HashMap::new(),
+            guard: VehicleGuard::default(),
             race: None,
             announced_combo: None,
             xp_rate: 1,
             dialogs: HashMap::new(),
             ui_previews: HashSet::new(),
             ui_epoch: None,
-            garage_ui: HashMap::new(),
+            garage_ui: GarageUi::default(),
             motd: None,
         }
     }
@@ -654,7 +634,7 @@ impl Zinc {
     fn clear_connection(&mut self, ucid: ConnectionId) {
         let _ = self.ui_previews.remove(&ucid);
         let _ = self.drivers.remove(&ucid);
-        let _ = self.garage_ui.remove(&ucid);
+        self.garage_ui.remove(ucid);
     }
 
     fn set_dialog(&mut self, ucid: ConnectionId, dialog: Option<OpenDialog>) -> Effects<Msg> {
@@ -716,8 +696,8 @@ pub(crate) fn router(zinc: Zinc) -> Router<Zinc, Msg> {
         .on(join::car_selected)
         .on(join::interface_mode_changed)
         .on(join::join_request)
-        .on(tyres::pit)
-        .on(tyres::left)
+        .on(join::pit)
+        .on(join::player_left)
         .on(events::result)
         .on(events::flagged)
         .on(events::collided)

@@ -1,8 +1,5 @@
 kind: ZincTrack
 track: KY1
-times:
-  - live
-  - set: { at: "12:00" }
 combos:
   - id: kyoto-bananini
     class: Bananini
@@ -10,3 +7,6 @@ combos:
     races: 2
     safety: suspended
     weight: 0
+    times:
+      - live
+      - set: { at: "12:00" }

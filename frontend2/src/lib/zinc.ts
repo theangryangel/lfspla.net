@@ -1,4 +1,41 @@
-import type { SafetyMode, ZincRaceLength } from "#lib/api.js";
+import type { SafetyMode, ZincRaceLength, ZincTimeSetting } from "#lib/api.js";
+import { lapTime } from "#lib/format.js";
+
+/** Format a cumulative duration (H:MM:SS.mmm when >= 1 hour, otherwise M:SS.mmm). */
+export function durationTime(ms: number | null | undefined): string {
+  if (ms === null || ms === undefined) return "-";
+  if (ms < 3_600_000) return lapTime(ms);
+  const hours = Math.floor(ms / 3_600_000);
+  const minutes = String(Math.floor((ms % 3_600_000) / 60_000)).padStart(
+    2,
+    "0",
+  );
+  const seconds = String(Math.floor((ms % 60_000) / 1000)).padStart(2, "0");
+  const millis = String(ms % 1000).padStart(3, "0");
+  return `${hours}:${minutes}:${seconds}.${millis}`;
+}
+
+/** Format a live countdown from `nowMs` to `targetIso`, or null if missing/past. */
+export function countdown(
+  targetIso: string | null | undefined,
+  nowMs: number,
+): string | null {
+  if (!targetIso) return null;
+  const remainingMs = Date.parse(targetIso) - nowMs;
+  if (!Number.isFinite(remainingMs) || remainingMs <= 0) return null;
+  const totalSecs = Math.floor(remainingMs / 1000);
+  const days = Math.floor(totalSecs / 86_400);
+  const hours = Math.floor((totalSecs % 86_400) / 3600);
+  const mins = Math.floor((totalSecs % 3600) / 60);
+  const secs = totalSecs % 60;
+  if (days > 0) {
+    return `${days}d ${String(hours).padStart(2, "0")}h ${String(mins).padStart(2, "0")}m`;
+  }
+  if (hours > 0) {
+    return `${hours}h ${String(mins).padStart(2, "0")}m ${String(secs).padStart(2, "0")}s`;
+  }
+  return `${String(mins).padStart(2, "0")}m ${String(secs).padStart(2, "0")}s`;
+}
 
 /** "3 laps", "1 hour". */
 export function raceLength(length: ZincRaceLength | null | undefined): string {
@@ -126,4 +163,41 @@ export function safetyModeLabel(mode: SafetyMode): string | null {
     default:
       return null;
   }
+}
+
+/** Human-readable label for a ZINC time-of-day setting. */
+export function timeSettingLabel(setting: ZincTimeSetting): string {
+  if (setting.kind === "live") return "Live";
+  const parts: string[] = [];
+  if (setting.at) parts.push(setting.at);
+  if (setting.date) parts.push(setting.date);
+  if (setting.utc != null) {
+    parts.push(
+      setting.utc === 0
+        ? "UTC"
+        : `UTC${setting.utc > 0 ? `+${setting.utc}` : setting.utc}`,
+    );
+  }
+  if (setting.speed > 0) parts.push(`${setting.speed}x`);
+  return parts.length ? parts.join(" - ") : "Fixed";
+}
+
+/** Distinct non-empty class labels present across a list of ZINC vehicles, in order. */
+export function distinctClasses(
+  vehicles: { class?: string | null }[],
+): string[] {
+  const seen = new Set<string>();
+  for (const vehicle of vehicles) {
+    if (vehicle.class) seen.add(vehicle.class);
+  }
+  return [...seen];
+}
+
+/** Format a count with its singular or plural noun (e.g. `1 lap`, `24 laps`). */
+export function plural(
+  count: number,
+  singular: string,
+  pluralForm = `${singular}s`,
+): string {
+  return `${count.toLocaleString()} ${count === 1 ? singular : pluralForm}`;
 }

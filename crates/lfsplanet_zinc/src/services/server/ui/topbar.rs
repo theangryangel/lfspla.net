@@ -8,9 +8,13 @@
 //! Transitional states (loading a track, practice/restart countdowns) live in
 //! the lower-left prompts panel rather than here.
 
-use std::time::Duration;
+use std::{collections::HashMap, time::Duration};
 
-use insim::{identifiers::ConnectionId, insim::BtnStyle};
+use insim::{
+    core::vehicle::Vehicle,
+    identifiers::ConnectionId,
+    insim::{BtnStyle, Cim, CimMode, Slc},
+};
 use insim_extra::{
     director::DirectorPhase,
     kitcar::Context,
@@ -19,8 +23,11 @@ use insim_extra::{
 };
 
 use super::super::{
-    rotation::ZincCombo,
-    zinc::{GarageStep, Msg, Zinc},
+    rotation::{ZincCombo, ZincComboEntry, ZincComboMeta},
+    zinc::{
+        Msg, Zinc,
+        driver::{MTC_MAX_BYTES, fit_chat, format_handicap},
+    },
 };
 use super::{BUTTON_HEIGHT, dialog::text_capacity, prompts};
 use crate::safety::format_rating;
@@ -38,12 +45,170 @@ const NAV_BUTTON_WIDTH: u16 = 6;
 /// Seconds between rotating slides.
 pub(crate) const ROTATE_SECS: u64 = 10;
 
+/// Direction to cycle through allowed variants of a car in the garage topbar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum GarageStep {
+    Prev,
+    Next,
+}
+
 /// View model for the always-on garage / car-select topbar.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct GarageBar {
     pub(crate) venue: String,
     pub(crate) text: String,
     pub(crate) variant_count: usize,
+}
+
+/// Per-connection garage / car-select topbar state, shared across `Zinc` and
+/// special event services.
+#[derive(Debug, Default)]
+pub(crate) struct GarageUi {
+    variants: HashMap<ConnectionId, usize>,
+}
+
+impl GarageUi {
+    pub(crate) fn on_cim(&mut self, cim: &Cim) {
+        if cim.ucid == ConnectionId::LOCAL {
+            return;
+        }
+        match cim.mode {
+            CimMode::Garage(_) | CimMode::CarSelect => {
+                let _ = self.variants.entry(cim.ucid).or_default();
+            }
+            _ => {
+                let _ = self.variants.remove(&cim.ucid);
+            }
+        }
+    }
+
+    pub(crate) fn on_slc(&mut self, slc: &Slc) {
+        if slc.ucid != ConnectionId::LOCAL
+            && let Some(slot) = self.variants.get_mut(&slc.ucid)
+        {
+            *slot = 0;
+        }
+    }
+
+    pub(crate) fn remove(&mut self, ucid: ConnectionId) {
+        let _ = self.variants.remove(&ucid);
+    }
+
+    pub(crate) fn reset_all(&mut self) {
+        for variant in self.variants.values_mut() {
+            *variant = 0;
+        }
+    }
+
+    pub(crate) fn bar(
+        &self,
+        ucid: ConnectionId,
+        meta: &ZincComboMeta,
+        cx: &Context<'_>,
+    ) -> Option<GarageBar> {
+        let &index = self.variants.get(&ucid)?;
+        let venue = meta.display_name.clone();
+        let Some(car) = selected_vehicle(cx, ucid) else {
+            return Some(GarageBar {
+                venue,
+                text: "^8Select a car to see required setup".into(),
+                variant_count: 0,
+            });
+        };
+        match vehicle_variants(car, meta) {
+            Ok(variants) => {
+                let total = variants.len();
+                let clamped = index % total;
+                Some(GarageBar {
+                    venue,
+                    text: format_garage_variant(variants[clamped], clamped, total),
+                    variant_count: total,
+                })
+            }
+            Err(text) => Some(GarageBar {
+                venue,
+                text,
+                variant_count: 0,
+            }),
+        }
+    }
+
+    pub(crate) fn variant_count(
+        ucid: ConnectionId,
+        meta: &ZincComboMeta,
+        cx: &Context<'_>,
+    ) -> usize {
+        let Some(car) = selected_vehicle(cx, ucid) else {
+            return 0;
+        };
+        vehicle_variants(car, meta).map_or(0, |variants| variants.len())
+    }
+
+    pub(crate) fn step_count(&mut self, ucid: ConnectionId, step: GarageStep, total: usize) {
+        if total <= 1 {
+            return;
+        }
+        if let Some(slot) = self.variants.get_mut(&ucid) {
+            let current = *slot % total;
+            *slot = match step {
+                GarageStep::Prev => (current + total - 1) % total,
+                GarageStep::Next => (current + 1) % total,
+            };
+        }
+    }
+
+    pub(crate) fn step(
+        &mut self,
+        ucid: ConnectionId,
+        step: GarageStep,
+        meta: &ZincComboMeta,
+        cx: &Context<'_>,
+    ) {
+        if !self.variants.contains_key(&ucid) {
+            return;
+        }
+        let total = Self::variant_count(ucid, meta, cx);
+        self.step_count(ucid, step, total);
+    }
+}
+
+fn selected_vehicle(cx: &Context<'_>, ucid: ConnectionId) -> Option<Vehicle> {
+    cx.world()
+        .connection(ucid)?
+        .selected_vehicle
+        .filter(|&car| car != Vehicle::Unknown)
+}
+
+fn vehicle_variants<'a>(
+    car: Vehicle,
+    meta: &'a ZincComboMeta,
+) -> Result<Vec<&'a ZincComboEntry>, String> {
+    let mut variants: Vec<&'a ZincComboEntry> =
+        meta.entries.iter().filter(|e| e.vehicle == car).collect();
+    if variants.is_empty() {
+        return Err(format!("^1{car} is not allowed on this venue"));
+    }
+    variants.sort_by_key(|entry| (entry.handicap.intake_restriction, entry.handicap.mass));
+    Ok(variants)
+}
+
+fn format_garage_variant(entry: &ZincComboEntry, index: usize, total: usize) -> String {
+    let setup = format_handicap(entry.handicap).unwrap_or_else(|| "Unrestricted".into());
+    let tyres = if entry.tyres.is_empty() {
+        String::new()
+    } else {
+        format!(" ^8| ^7Tyres: ^3{}", entry.tyres.names().join(", "))
+    };
+    let counter = if total > 1 {
+        format!(" ^8({}/{total})", index + 1)
+    } else {
+        String::new()
+    };
+    let tail = format!("{counter}^7: {setup}{tyres}");
+    let car = crate::models::vehicle::vehicle_label(entry.vehicle, entry.name.as_deref());
+    // Preserve setup and tyres if a mod has a very long name.
+    let car = fit_chat(car, MTC_MAX_BYTES.saturating_sub(2 + tail.len()));
+    fit_chat(format!("^3{car}{tail}"), MTC_MAX_BYTES)
 }
 
 pub(crate) fn render(
@@ -54,7 +219,7 @@ pub(crate) fn render(
 ) -> Node<Msg> {
     if let Some(bar) = zinc.garage_bar(ucid, cx) {
         let countdown = prompts::garage_countdown(zinc, cx, ui);
-        return garage_bar_view(ucid, bar, countdown);
+        return garage_bar_view(bar, countdown, |step| Msg::GarageVariant(ucid, step));
     }
     let in_lobby = cx.world().session().is_none();
     let right = if in_lobby {
@@ -102,7 +267,7 @@ fn button(text: String, right: u16) -> Node<Msg> {
         .h(BUTTON_HEIGHT)
 }
 
-fn venue_pill(venue: &str) -> Node<Msg> {
+fn venue_pill<M>(venue: &str) -> Node<M> {
     let style = BtnStyle::default().light().white();
     let label = format!("^7{}", fit_chars(venue, text_capacity(VENUE_WIDTH)));
     ui::text(label, style)
@@ -133,7 +298,11 @@ fn lobby_bar(left_pill: &str, status: String) -> Node<Msg> {
     .h(BUTTON_HEIGHT)
 }
 
-fn garage_bar_view(ucid: ConnectionId, bar: GarageBar, countdown: Option<String>) -> Node<Msg> {
+pub(crate) fn garage_bar_view<M>(
+    bar: GarageBar,
+    countdown: Option<String>,
+    on_step: impl Fn(GarageStep) -> M,
+) -> Node<M> {
     let style = BtnStyle::default().light().white();
     let mut items = Vec::new();
     if let Some(text) = countdown {
@@ -146,7 +315,7 @@ fn garage_bar_view(ucid: ConnectionId, bar: GarageBar, countdown: Option<String>
         );
     }
     items.push(venue_pill(&bar.venue));
-    items.push(garage_button(ucid, bar));
+    items.push(garage_button(bar, on_step));
     ui::row(items)
         .always_on()
         .gap(1)
@@ -156,11 +325,11 @@ fn garage_bar_view(ucid: ConnectionId, bar: GarageBar, countdown: Option<String>
         .h(BUTTON_HEIGHT)
 }
 
-fn garage_button(ucid: ConnectionId, bar: GarageBar) -> Node<Msg> {
+fn garage_button<M>(bar: GarageBar, on_step: impl Fn(GarageStep) -> M) -> Node<M> {
     let style = BtnStyle::default().light().white();
     if bar.variant_count > 1 {
         ui::row([
-            ui::clickable("<", style, Msg::GarageVariant(ucid, GarageStep::Prev))
+            ui::clickable("<", style, on_step(GarageStep::Prev))
                 .key("garage-prev")
                 .w(NAV_BUTTON_WIDTH)
                 .h(BUTTON_HEIGHT)
@@ -169,7 +338,7 @@ fn garage_button(ucid: ConnectionId, bar: GarageBar) -> Node<Msg> {
                 .key("garage-text")
                 .flex_grow(1)
                 .h(BUTTON_HEIGHT),
-            ui::clickable(">", style, Msg::GarageVariant(ucid, GarageStep::Next))
+            ui::clickable(">", style, on_step(GarageStep::Next))
                 .key("garage-next")
                 .w(NAV_BUTTON_WIDTH)
                 .h(BUTTON_HEIGHT)

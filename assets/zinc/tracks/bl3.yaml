@@ -1,30 +1,42 @@
 kind: ZincTrack
 track: BL3
-safety: relaxed
-times:
-  - live
-  - set: { at: "12:00" }
 combos:
   - id: blackwood-rallycross
     class: Beginner
     length: { laps: 3 }
     races: 2
     start: random
+    safety: relaxed
+    times:
+      - live
+      - set: { at: "12:00" }
   - id: blackwood-rallycross-entry
     class: Entry
     vehicles: [UF1, 1DFF72]
     length: { laps: 3 }
     races: 2
     start: random
+    safety: relaxed
+    times:
+      - live
+      - set: { at: "12:00" }
   - id: blackwood-rallycross-tb3
     class: TB3
     vehicles: [F7BE47, RB4]
     length: { laps: 3 }
     races: 2
     start: random
+    safety: relaxed
+    times:
+      - live
+      - set: { at: "12:00" }
   - id: blackwood-rallycross-tbo
     class: TBO
     vehicles: [9E7FBA]
     length: { laps: 3 }
     races: 2
     start: random
+    safety: relaxed
+    times:
+      - live
+      - set: { at: "12:00" }

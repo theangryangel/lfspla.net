@@ -5,9 +5,10 @@ use insim::core::{track::Track, vehicle::Vehicle};
 use insim_extra::director::Handicap;
 use serde::{Deserialize, Serialize};
 
-use super::{SourceClasses, SourceTrack};
+use super::{SourceClasses, SourceEvent, SourceTrack};
 use crate::{
     combo_config::{StartSetting, TimeSetting},
+    models::EventConfig,
     race_length::RaceLength,
     safety::SafetyMode,
 };
@@ -95,14 +96,6 @@ pub struct ZincTrackDefinition {
     /// Optional layout/circuit author for attribution.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub author: Option<String>,
-    /// Curated times of day that work well on this circuit; one is picked at
-    /// random each visit unless overridden on a combo.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub times: Vec<TimeSetting>,
-    /// Default safety rating policy for races on this circuit (`standard`,
-    /// `relaxed`, or `suspended`).
-    #[serde(default)]
-    pub safety: SafetyMode,
     /// Combos that run on this circuit.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub combos: Vec<ZincComboDefinition>,
@@ -141,12 +134,14 @@ pub struct ZincComboDefinition {
     /// that class; otherwise entries are inline vehicle specs.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub vehicles: Vec<ComboVehicleRef>,
-    /// Optional override of the `zinc_track`'s times of day.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub times: Option<Vec<TimeSetting>>,
-    /// Optional override of the `zinc_track`'s safety rating policy.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub safety: Option<SafetyMode>,
+    /// Curated times of day that work well for this combo; one is picked at
+    /// random each visit.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub times: Vec<TimeSetting>,
+    /// Safety rating policy for races on this combo (`standard`, `relaxed`, or
+    /// `suspended`).
+    #[serde(default)]
+    pub safety: SafetyMode,
     /// Optional minimum connected player count required for automatic rotation.
     /// Omitted means no minimum; manual `!rotate <id>` always bypasses it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -196,10 +191,8 @@ impl ZincComboDefinition {
             self.weight.is_finite() && self.weight >= 0.0,
             "weight must be a finite number >= 0.0"
         );
-        if let Some(times) = &self.times {
-            for time in times {
-                time.validate()?;
-            }
+        for time in &self.times {
+            time.validate()?;
         }
         if let Some(min_players) = self.min_players {
             ensure!(min_players >= 1, "min_players must be at least 1");
@@ -344,9 +337,6 @@ impl ZincTrackDefinition {
             if let Some(author) = &self.author {
                 ensure!(!author.trim().is_empty(), "author must not be blank");
             }
-            for time in &self.times {
-                time.validate()?;
-            }
             let mut combo_ids = Vec::with_capacity(self.combos.len());
             for entry in &self.combos {
                 combo_ids.push(entry.validate(&id)?);
@@ -382,6 +372,89 @@ pub fn validate(classes: &[SourceClasses], tracks: &[SourceTrack]) -> anyhow::Re
                 source.display()
             );
         }
+    }
+    Ok(())
+}
+
+/// One ZINC special event definition, tagged `kind: ZincEvent`.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct ZincEventDefinition {
+    /// Slug identifier; defaults to the file stem (e.g. `24h-kyoto`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    /// Human-readable event name shown in-game and on the site.
+    pub name: String,
+    /// Advertised planned start timestamp (RFC 3339), shown on the site before
+    /// an admin starts the event in-game.
+    #[serde(
+        default,
+        with = "time::serde::rfc3339::option",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub scheduled_at: Option<time::OffsetDateTime>,
+    /// Format-specific event configuration (tagged by `format`).
+    #[serde(flatten)]
+    pub config: EventConfig,
+}
+
+impl ZincEventDefinition {
+    pub(super) fn resolved_id(&self, source: &Path) -> anyhow::Result<String> {
+        resolve_slug(self.id.as_deref(), source)
+    }
+
+    fn validate(&self, source: &Path) -> anyhow::Result<String> {
+        let check = || -> anyhow::Result<String> {
+            let id = self.resolved_id(source)?;
+            ensure!(
+                is_valid_slug(&id),
+                "event id {id:?} must contain 1 to 80 lowercase letters, digits or hyphens"
+            );
+            ensure!(!self.name.trim().is_empty(), "event name must not be blank");
+            match &self.config {
+                EventConfig::Endurance {
+                    track,
+                    hours,
+                    classes,
+                    vehicles,
+                    time,
+                    ..
+                } => {
+                    ensure!(
+                        is_valid_slug(track.trim()),
+                        "event track {track:?} must be a valid zinc track slug"
+                    );
+                    if let Some(time) = time {
+                        time.validate()?;
+                    }
+                    ensure!(
+                        (1..=48).contains(hours),
+                        "event hours must be between 1 and 48, got {hours}"
+                    );
+                    ensure!(
+                        !classes.is_empty() || !vehicles.is_empty(),
+                        "event must specify 'classes' or 'vehicles'"
+                    );
+                    for c in classes {
+                        ensure!(!c.trim().is_empty(), "event class name must not be blank");
+                    }
+                }
+            }
+            Ok(id)
+        };
+        check().with_context(|| format!("invalid zinc event in {}", source.display()))
+    }
+}
+
+/// Validate parsed `ZincEvent` catalogue documents and reject duplicate ids.
+pub fn validate_events(events: &[SourceEvent]) -> anyhow::Result<()> {
+    let mut ids = HashSet::new();
+    for SourceEvent { source, definition } in events {
+        let id = definition.validate(source)?;
+        ensure!(
+            ids.insert(id.clone()),
+            "duplicate zinc event {id} in {}",
+            source.display()
+        );
     }
     Ok(())
 }
