@@ -65,7 +65,7 @@ Deploy individual parts independently when needed:
 
 - `just deploy-frontend` — static frontend only (zero downtime, no service restarts).
 - `just deploy-zinc` — standalone `lfsplanet-zinc` InSim binary and `lfsplanet-zinc.service` only.
-- `just deploy-catalogue` — catalogue definitions, artwork, and Vehicle Mods only.
+- `just deploy-catalogue` — catalogue definitions, artwork, and Vehicle Mods only (pass `--force` / `-f` to re-run era seeding even when era files have not changed).
 
 To replace an existing era, review the change and set `replace_existing_eras = True` in `inventory.py`; reset it afterwards. If era seeding fails after syncing, retry `seed` manually on the host. See [catalogue seeding](../docs/catalogue.md) for input formats and artwork handling.
 

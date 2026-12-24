@@ -236,8 +236,9 @@ deploy-zinc:
     uv run --directory deploy --with-requirements requirements.txt pyinfra inventory.py zinc.py
 
 # Deploy catalogue definitions and artwork, and synchronize Vehicle Mods.
-deploy-catalogue:
-    uv run --directory deploy --with-requirements requirements.txt pyinfra inventory.py catalogue.py
+[arg('force', long='force', short='f', value='true', help='Force era seeding even if era files did not change')]
+deploy-catalogue force='false':
+    uv run --directory deploy --with-requirements requirements.txt pyinfra --data force_catalogue={{force}} inventory.py catalogue.py
 
 # Run database migrations.
 migrate:
