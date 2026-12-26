@@ -14,4 +14,4 @@ mod platform;
 pub use platform::{RuntimeConfig, ensure_supported, install, update, validate};
 pub use result::HlvcResult;
 pub use trim::{TrimPlan, TrimSummary, trim};
-pub use validation::{RafFile, ValidationDiagnostic, ValidationResult};
+pub use validation::{ValidationDiagnostic, ValidationResult};

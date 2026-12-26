@@ -31,7 +31,7 @@ pub struct Settings {
     /// How the application reaches lfs.net: API credentials and request limits.
     #[serde(default)]
     pub lfs_net: lfsplanet_lfs_net_api::Config,
-    /// Upload policy, LFS installations, validation and webhook delivery.
+    /// Upload policy, LFS installations and validation.
     #[serde(default)]
     pub hotlaps: HotlapSettings,
     /// Where replay files and cached catalogue images are kept.

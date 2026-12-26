@@ -47,7 +47,6 @@ pub struct Model {
     pub split_3_ms: Milliseconds,
     pub split_4_ms: Milliseconds,
     pub spr_attachment_id: Option<i64>,
-    pub raf_attachment_id: Option<i64>,
     pub source: String,
     pub fingerprint: String,
     pub steering: crate::models::hotlap::SteeringInput,
@@ -62,9 +61,6 @@ pub struct Model {
     pub state: crate::models::hotlap::HotlapState,
     pub hlvc_result_code: Option<i16>,
     pub error_detail: Option<String>,
-    pub attempt_count: i32,
-    pub next_attempt_at: Option<TimeDateTimeWithTimeZone>,
-    pub started_at: Option<TimeDateTimeWithTimeZone>,
     pub finished_at: Option<TimeDateTimeWithTimeZone>,
     #[sea_orm(
         belongs_to,

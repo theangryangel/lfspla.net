@@ -9,4 +9,4 @@ pub use job::{
     DEFAULT_MAX_ATTEMPTS, EnqueueOptions, EnqueueOutcome, Identity, Job, Outcome, enqueue,
     enqueue_with_options,
 };
-pub use runner::{Processor, RecordProcessor, Runner, Step};
+pub use runner::{Processor, Runner};

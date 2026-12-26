@@ -1,6 +1,6 @@
-# Replay validation & webhooks
+# Replay validation
 
-`lfsplanet worker` runs two background processors: HLVC replay validation and Discord webhook delivery.
+`lfsplanet worker` runs HLVC replay validation jobs from PostgreSQL.
 
 ## Configuration
 
@@ -16,8 +16,6 @@ hotlaps:
   validation:
     poll_interval_seconds: 2
     timeout_seconds: 300
-  webhooks:
-    workers: 3 # concurrent deliveries per worker; keep within DB pool limits
 ```
 
 ## Host requirements (Linux)
@@ -49,15 +47,5 @@ Installers are cached under `installation_root/.cache/installers` (delete a cach
 
 ## How HLVC validation works
 
-- Workers lock pending hotlaps with `FOR UPDATE SKIP LOCKED` and run LFS HLVC inside an ephemeral Bubblewrap overlay. Only `mods/` and `cache/` persist across runs so downloaded Vehicle Mods stay cached.
-- Infrastructure failures retry after 30s (up to 5 attempts); invalid HLVC verdicts are final (e.g. `8`/`23` false start, `13` replay ended before best lap finished). To manually retry an exhausted lap, reset `attempt_count = 0` and `next_attempt_at = NULL`.
-- Each run captures the generated `.raf` telemetry file (up to 64 MiB) into attachment storage; missing/malformed RAF output is logged without changing the HLVC verdict.
-
-## Webhook notifications
-
-Users manage Discord webhooks at `/account/webhooks` (supporting `hotlap_validated` and `world_record_set` events; historical imports do not fire webhooks).
-
-- Notifications are queued in the same transaction as lap publication.
-- Delivery locks each `(notification, subscription)` with `FOR UPDATE SKIP LOCKED` so sends to the same webhook are serialized and respect Discord rate-limit cooldowns.
-- Transient failures retry with exponential backoff (starting at 30s, up to 8 attempts). HTTP 401/403/404 automatically pause the subscription.
-- Only HTTPS Discord webhook URLs are accepted; redirects are disabled and webhook URLs are never returned by the API.
+- Workers claim `hotlap.validate` jobs from the `job` table with `FOR UPDATE SKIP LOCKED` and run LFS HLVC inside an ephemeral Bubblewrap overlay. Only `mods/` and `cache/` persist across runs so downloaded Vehicle Mods stay cached.
+- Infrastructure failures retry with exponential backoff (up to 5 attempts); invalid HLVC verdicts are final (e.g. `8`/`23` false start, `13` replay ended before best lap finished).

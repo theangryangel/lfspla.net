@@ -97,7 +97,7 @@ pub(crate) async fn get_json(
     (status, serde_json::from_slice(&bytes).unwrap())
 }
 
-/// Loads all SPR and RAF attachments referenced by `hotlaps` in one query.
+/// Loads all SPR attachments referenced by `hotlaps` in one query.
 pub(crate) fn load_for_hotlaps<'a, C: ConnectionTrait>(
     database: &'a C,
     hotlaps: impl IntoIterator<Item = &'a lfsplanet_hotlaps::models::Hotlap>,
@@ -106,8 +106,7 @@ pub(crate) fn load_for_hotlaps<'a, C: ConnectionTrait>(
         database,
         hotlaps
             .into_iter()
-            .flat_map(|hotlap| [hotlap.spr_attachment_id, hotlap.raf_attachment_id])
-            .flatten(),
+            .filter_map(|hotlap| hotlap.spr_attachment_id),
     )
 }
 

@@ -116,19 +116,6 @@
 			polling, and don’t hammer the server. This is a community project with
 			shared resources.
 		</p>
-		<p>
-			For supported events, use <a
-				class="text-primary underline underline-offset-4"
-				href="/account/webhooks">webhooks</a
-			>
-			instead of polling. Need a webhook format we don’t currently support?
-			<a
-				class="text-primary underline underline-offset-4"
-				href="https://www.lfs.net/forum/565-LFS-Planet-Forum"
-				target="_blank"
-				rel="noopener noreferrer">Get in touch on the forum</a
-			>.
-		</p>
 	</aside>
 	<Panel title="Create a token" appearance="data" surface={false}>
 		<form onsubmit={create} class="space-y-4">

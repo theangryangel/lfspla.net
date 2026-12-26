@@ -1,6 +1,6 @@
 # Attachment storage
 
-SPR, RAF, vehicle images, and track artwork share one store. New files use
+SPR, vehicle images, and track artwork share one store. New files use
 `<first-two-hash-characters>/<sha256>.<extension>`.
 
 For existing database, paths may stay unchanged.
@@ -35,7 +35,7 @@ unset LFSPLANET_BUCKET_REGION
    relative paths: `spr/ab/file.spr` stays `spr/ab/file.spr`. No renaming.
 3. Deploy. Deployment runs migrations and restarts services. The old binary
    cannot use the migrated schema.
-4. Check existing SPR/RAF downloads, images, and a new upload.
+4. Check existing SPR downloads, images, and a new upload.
 5. Run GC dry-run before resuming scheduled deletion. Keep the local backup
    until verified.
 

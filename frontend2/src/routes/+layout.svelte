@@ -25,7 +25,6 @@
 	import TimerIcon from '@lucide/svelte/icons/timer';
 	import SettingsIcon from '@lucide/svelte/icons/settings';
 	import KeyRoundIcon from '@lucide/svelte/icons/key-round';
-	import WebhookIcon from '@lucide/svelte/icons/webhook';
 	import LogOutIcon from '@lucide/svelte/icons/log-out';
 	import UserRoundIcon from '@lucide/svelte/icons/user-round';
 	import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
@@ -85,7 +84,6 @@
 		'/account/hotlaps': TimerIcon,
 		'/account/personal': SettingsIcon,
 		'/account/tokens': KeyRoundIcon,
-		'/account/webhooks': WebhookIcon,
 	};
 
 	onMount(() => {

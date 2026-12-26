@@ -11,9 +11,9 @@ use lfsplanet_lfs_installations::RuntimeConfig;
 use serde::{Deserialize, Serialize};
 use size::Size;
 
-use super::{ValidationSettings, WebhookSettings};
+use super::ValidationSettings;
 
-/// Upload limits, local LFS installations, validation and webhook delivery.
+/// Upload limits, local LFS installations and validation.
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct HotlapSettings {
@@ -34,8 +34,6 @@ pub struct HotlapSettings {
     pub runtime: RuntimeConfig,
     /// Scheduling and deadlines for queued replay validation.
     pub validation: ValidationSettings,
-    /// Outgoing webhook delivery.
-    pub webhooks: WebhookSettings,
 }
 
 impl Default for HotlapSettings {
@@ -49,7 +47,6 @@ impl Default for HotlapSettings {
             installation_root: ConfigPath::new("/srv/lfs"),
             runtime: RuntimeConfig::default(),
             validation: ValidationSettings::default(),
-            webhooks: WebhookSettings::default(),
         }
     }
 }

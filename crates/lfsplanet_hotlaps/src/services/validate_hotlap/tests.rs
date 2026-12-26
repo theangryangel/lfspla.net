@@ -1,5 +1,6 @@
 use super::*;
 use sea_orm::SqlxPostgresConnector;
+
 fn processor(pool: sqlx::PgPool) -> HotlapValidation {
     HotlapValidation {
         database: SqlxPostgresConnector::from_sqlx_postgres_pool(pool),
@@ -12,61 +13,61 @@ fn processor(pool: sqlx::PgPool) -> HotlapValidation {
 
 #[sqlx::test(migrator = "lfsplanet_core::db::MIGRATOR")]
 #[cfg_attr(not(feature = "test-database"), ignore = "requires PostgreSQL")]
-async fn locked_rows_are_skipped_and_rollback_makes_them_available(
+async fn failed_validation_errors_and_leaves_hotlap_pending(
     pool: sqlx::PgPool,
 ) -> anyhow::Result<()> {
     sqlx::raw_sql(crate::test_support::FIXTURE_SQL)
         .execute(&pool)
         .await?;
-    let mut lock = pool.begin().await?;
-    sqlx::query("SELECT id FROM hotlap FOR UPDATE")
-        .fetch_one(&mut *lock)
+    let hotlap_id: i64 = sqlx::query_scalar("SELECT id FROM hotlap")
+        .fetch_one(&pool)
         .await?;
-    let processor = processor(pool.clone());
-    assert_eq!(
-        tokio::time::timeout(Duration::from_secs(2), processor.process_next()).await??,
-        Step::Idle
+    assert!(
+        processor(pool.clone())
+            .process(ValidateHotlap { hotlap_id })
+            .await
+            .is_err()
     );
-    lock.rollback().await?;
-    assert_eq!(processor.process_next().await?, Step::Processed);
-    let (state, attempts, error): (String, i32, Option<String>) =
-        sqlx::query_as("SELECT state, attempt_count, error_detail FROM hotlap")
+    let (state, code, error): (String, Option<i16>, Option<String>) =
+        sqlx::query_as("SELECT state, hlvc_result_code, error_detail FROM hotlap WHERE id = $1")
+            .bind(hotlap_id)
             .fetch_one(&pool)
             .await?;
-    assert_eq!(state, "pending");
-    assert_eq!(attempts, 1);
-    assert!(error.is_some());
+    assert_eq!((state.as_str(), code, error), ("pending", None, None));
     Ok(())
 }
 
 #[sqlx::test(migrator = "lfsplanet_core::db::MIGRATOR")]
 #[cfg_attr(not(feature = "test-database"), ignore = "requires PostgreSQL")]
-async fn retry_delay_and_exhaustion_leave_pending_without_a_verdict(
+async fn missing_or_already_validated_hotlap_completes_cleanly(
     pool: sqlx::PgPool,
 ) -> anyhow::Result<()> {
     sqlx::raw_sql(crate::test_support::FIXTURE_SQL)
         .execute(&pool)
         .await?;
-    let processor = processor(pool.clone());
-    assert_eq!(processor.process_next().await?, Step::Processed);
-    assert_eq!(processor.process_next().await?, Step::Idle);
-    sqlx::query(
-        "UPDATE hotlap SET attempt_count = $1, next_attempt_at = now() - interval '1 second'",
-    )
-    .bind(MAX_ATTEMPTS - 1)
-    .execute(&pool)
-    .await?;
-    assert_eq!(processor.process_next().await?, Step::Processed);
-    assert_eq!(processor.process_next().await?, Step::Idle);
-    let (state, attempts, code, retry): (String, i32, Option<i16>, Option<time::OffsetDateTime>) =
-        sqlx::query_as(
-            "SELECT state, attempt_count, hlvc_result_code, next_attempt_at FROM hotlap",
-        )
+    let hotlap_id: i64 = sqlx::query_scalar("SELECT id FROM hotlap")
         .fetch_one(&pool)
         .await?;
+    let processor = processor(pool.clone());
+
     assert_eq!(
-        (state.as_str(), attempts, code, retry),
-        ("pending", MAX_ATTEMPTS, None, None)
+        processor
+            .process(ValidateHotlap {
+                hotlap_id: hotlap_id + 999
+            })
+            .await?,
+        Outcome::Done
+    );
+
+    sqlx::query(
+        "UPDATE hotlap SET state = 'valid', hlvc_result_code = 1, finished_at = now() WHERE id = $1",
+    )
+    .bind(hotlap_id)
+    .execute(&pool)
+    .await?;
+    assert_eq!(
+        processor.process(ValidateHotlap { hotlap_id }).await?,
+        Outcome::Done
     );
     Ok(())
 }
