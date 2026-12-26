@@ -33,13 +33,6 @@ pub(crate) fn render(
     cx: &Context<'_>,
     ui: &mut Ui<'_, Msg>,
 ) -> Node<Msg> {
-    if zinc.ui_preview(ucid) {
-        return stack()
-            .with_child(message("UI preview"))
-            .with_child(vote_row(|_| Msg::HideUiPreview(ucid)))
-            .with_child(message("Must pit"))
-            .with_child(message("^3Track changes in 24s"));
-    }
     let mut prompts = Vec::new();
     if let Some((round, deadline)) = zinc.vote_prompt(cx, ucid) {
         ui.redraw_at(deadline);
@@ -57,6 +50,9 @@ pub(crate) fn render(
     }
     if let Some(line) = countdown(zinc, cx, ui, false) {
         prompts.push(message(&line).key("countdown"));
+    }
+    if let Some(hint) = grace_vote_hint(zinc, cx) {
+        prompts.push(message(hint).key("vote_hint"));
     }
     if prompts.is_empty() {
         ui::container()
@@ -160,6 +156,27 @@ fn countdown(zinc: &Zinc, cx: &Context<'_>, ui: &mut Ui<'_, Msg>, compact: bool)
         }
         _ => None,
     }
+}
+
+fn grace_vote_hint(zinc: &Zinc, cx: &Context<'_>) -> Option<&'static str> {
+    if zinc.is_setting_up(cx) || zinc.lobby_vote().is_some() {
+        return None;
+    }
+    let director = cx.director();
+    if !matches!(
+        director.phase,
+        DirectorPhase::Racing {
+            grace_until: Some(_)
+        }
+    ) {
+        return None;
+    }
+    let last_race = director.rounds.is_some_and(|(done, of)| done + 1 >= of);
+    Some(if last_race {
+        "^7Vote to end to change track now"
+    } else {
+        "^7Vote to restart to go now"
+    })
 }
 
 /// Compact countdown text for the always-on garage topbar strip.

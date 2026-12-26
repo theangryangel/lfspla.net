@@ -3,7 +3,8 @@ use std::{path::PathBuf, time::Instant};
 use insim::{
     Packet,
     core::{track::Track, vehicle::Vehicle},
-    insim::{RaceLaps, Rst, Sta, StaFlags},
+    identifiers::ConnectionId,
+    insim::{RaceLaps, Rst, Sta, StaFlags, TinyType, Vtn, VtnAction},
 };
 use insim_extra::{
     director::{AllowedVehicle, DirectorCommand, DirectorConfig},
@@ -36,28 +37,7 @@ use crate::{
     },
 };
 
-#[test]
-fn endurance_startup_mid_session_ends_to_lobby_before_applying_director() {
-    let mut world = World::new();
-    let _ = world.apply(
-        &Sta {
-            track: Track::Bl1,
-            flags: StaFlags::GAME,
-            ..Sta::default()
-        }
-        .into(),
-    );
-    let _ = world.apply(
-        &Rst {
-            track: Track::Bl1,
-            racelaps: RaceLaps::Laps(5),
-            ..Rst::default()
-        }
-        .into(),
-    );
-    assert!(world.track().is_some());
-    assert!(world.lobby_track().is_none());
-
+fn test_endurance() -> insim_extra::kitcar::services::router::Router<Endurance, endurance::Msg> {
     let event = zinc_event::Model {
         id: "24h-kyoto".into(),
         name: "24h Kyoto".into(),
@@ -80,9 +60,32 @@ fn endurance_startup_mid_session_ends_to_lobby_before_applying_director() {
             entries: vec![ZincComboEntry::unrestricted(1, Vehicle::Xfg)],
         },
     };
+    endurance::router(Endurance::new(event, combo, DatabaseConnection::default()))
+}
 
-    let mut service =
-        endurance::router(Endurance::new(event, combo, DatabaseConnection::default()));
+#[test]
+fn endurance_startup_mid_session_ends_to_lobby_before_applying_director() {
+    let mut world = World::new();
+    let _ = world.apply(
+        &Sta {
+            track: Track::Bl1,
+            flags: StaFlags::GAME,
+            ..Sta::default()
+        }
+        .into(),
+    );
+    let _ = world.apply(
+        &Rst {
+            track: Track::Bl1,
+            racelaps: RaceLaps::Laps(5),
+            ..Rst::default()
+        }
+        .into(),
+    );
+    assert!(world.track().is_some());
+    assert!(world.lobby_track().is_none());
+
+    let mut service = test_endurance();
     let cx = Context::new(&world, Instant::now());
     let on_start = service.update(Input::Started, &cx);
     assert!(
@@ -122,6 +125,48 @@ fn endurance_startup_mid_session_ends_to_lobby_before_applying_director() {
         applied,
         "lobby entry should apply the event's director config"
     );
+}
+
+#[test]
+fn endurance_cancels_all_votes() {
+    let world = World::new();
+    let mut service = test_endurance();
+    let cx = Context::new(&world, Instant::now());
+
+    for action in [VtnAction::End, VtnAction::Restart, VtnAction::Qualify] {
+        let fx = service.update(
+            Input::Packet(
+                Vtn {
+                    ucid: ConnectionId(2),
+                    action,
+                    ..Vtn::default()
+                }
+                .into(),
+            ),
+            &cx,
+        );
+        assert!(
+            fx.packets_sent()
+                .any(|p| matches!(p, Packet::Tiny(t) if t.subt == TinyType::Vtc))
+        );
+    }
+
+    // Host-originated actions and VtnAction::None are ignored.
+    for vtn in [
+        Vtn {
+            ucid: ConnectionId::LOCAL,
+            action: VtnAction::Restart,
+            ..Vtn::default()
+        },
+        Vtn {
+            ucid: ConnectionId(2),
+            action: VtnAction::None,
+            ..Vtn::default()
+        },
+    ] {
+        let fx = service.update(Input::Packet(vtn.into()), &cx);
+        assert!(fx.packets_sent().next().is_none());
+    }
 }
 
 #[test]

@@ -1,6 +1,6 @@
 //! Long-lived Kitcar service owning the admin `!event` chat command.
 //!
-//! Runs alongside `Announcer` and `NoVote` so neither normal `Zinc` nor
+//! Runs alongside `Announcer` so neither normal `Zinc` nor
 //! individual event formats need to know about switching between modes.
 
 use insim_extra::{

@@ -6,7 +6,8 @@ use insim::{
     identifiers::PlayerId,
     insim::{
         Axi, Cnl, Con, ConInfo, Fin, Flg, FlgType, JrrAction, Lap, Mso, MsoUserType, Ncn, Npl, Pit,
-        PlayerType, Pll, RaceConfirmFlags, RaceLaps, Res, Rst, Sta, TyreCompound,
+        PlayerType, Pll, RaceConfirmFlags, RaceLaps, Res, Rst, Sta, TinyType, TyreCompound, Vtn,
+        VtnAction,
     },
 };
 use insim_extra::{
@@ -1298,4 +1299,215 @@ fn lobby_vote_rejects_joins_and_specs_if_session_starts_early() {
         "should /end the session to return to the lobby vote"
     );
     assert!(h.zinc.state().lobby_vote().is_some());
+}
+
+fn vote_cancelled(effects: &Effects<Msg>) -> bool {
+    effects
+        .packets_sent()
+        .any(|p| matches!(p, Packet::Tiny(t) if t.subt == TinyType::Vtc))
+}
+
+fn send_vote(
+    h: &mut Harness,
+    action: VtnAction,
+    phase: DirectorPhase,
+    rounds: Option<(u32, u32)>,
+) -> Effects<Msg> {
+    let cx = Context::new(&h.world, h.now).with_director(DirectorStatus {
+        phase,
+        config: None,
+        rounds,
+    });
+    h.zinc.update(
+        Input::Packet(
+            Vtn {
+                ucid: BOB_UCID,
+                action,
+                ..Vtn::default()
+            }
+            .into(),
+        ),
+        &cx,
+    )
+}
+
+#[test]
+fn restart_votes_only_allowed_during_non_final_grace() {
+    let mut h = Harness::with_bob("BL1");
+    let grace = DirectorPhase::Racing {
+        grace_until: Some(h.now + Duration::from_secs(30)),
+    };
+    let racing = DirectorPhase::Racing { grace_until: None };
+    let practice = DirectorPhase::Practice {
+        ends_at: h.now + Duration::from_secs(20),
+    };
+
+    // Allowed during post-race grace on non-final (or uncounted) rounds.
+    assert!(!vote_cancelled(&send_vote(
+        &mut h,
+        VtnAction::Restart,
+        grace,
+        Some((0, 2))
+    )));
+    assert!(!vote_cancelled(&send_vote(
+        &mut h,
+        VtnAction::Restart,
+        grace,
+        None
+    )));
+
+    // Blocked on the final round, mid-race, in practice, and while setting up.
+    assert!(vote_cancelled(&send_vote(
+        &mut h,
+        VtnAction::Restart,
+        grace,
+        Some((1, 2))
+    )));
+    assert!(vote_cancelled(&send_vote(
+        &mut h,
+        VtnAction::Restart,
+        racing,
+        Some((0, 2))
+    )));
+    assert!(vote_cancelled(&send_vote(
+        &mut h,
+        VtnAction::Restart,
+        practice,
+        Some((0, 2))
+    )));
+    assert!(vote_cancelled(&send_vote(
+        &mut h,
+        VtnAction::Restart,
+        DirectorPhase::SettingUp,
+        Some((0, 2))
+    )));
+
+    // Blocked while a combo rotation is loading.
+    h.zinc.state_mut().set_loading_combo(true);
+    assert!(vote_cancelled(&send_vote(
+        &mut h,
+        VtnAction::Restart,
+        grace,
+        Some((0, 2))
+    )));
+}
+
+#[test]
+fn qualify_votes_always_cancelled_and_end_votes_blocked_while_loading() {
+    let mut h = Harness::with_bob("BL1");
+    let racing = DirectorPhase::Racing { grace_until: None };
+    let practice = DirectorPhase::Practice {
+        ends_at: h.now + Duration::from_secs(20),
+    };
+
+    assert!(
+        send_vote(&mut h, VtnAction::None, racing, None)
+            .packets_sent()
+            .next()
+            .is_none()
+    );
+    assert!(vote_cancelled(&send_vote(
+        &mut h,
+        VtnAction::Qualify,
+        racing,
+        None
+    )));
+
+    assert!(!vote_cancelled(&send_vote(
+        &mut h,
+        VtnAction::End,
+        racing,
+        None
+    )));
+    assert!(!vote_cancelled(&send_vote(
+        &mut h,
+        VtnAction::End,
+        practice,
+        None
+    )));
+    assert!(vote_cancelled(&send_vote(
+        &mut h,
+        VtnAction::End,
+        DirectorPhase::SettingUp,
+        None
+    )));
+
+    // Host-originated actions (e.g. director /restart or /end) are never cancelled.
+    let cx = Context::new(&h.world, h.now).with_director(DirectorStatus {
+        phase: racing,
+        config: None,
+        rounds: None,
+    });
+    let host_restart = h.zinc.update(
+        Input::Packet(
+            Vtn {
+                ucid: ConnectionId::LOCAL,
+                action: VtnAction::Restart,
+                ..Vtn::default()
+            }
+            .into(),
+        ),
+        &cx,
+    );
+    assert!(host_restart.packets_sent().next().is_none());
+
+    h.zinc.state_mut().set_loading_combo(true);
+    assert!(vote_cancelled(&send_vote(
+        &mut h,
+        VtnAction::End,
+        racing,
+        None
+    )));
+}
+
+#[test]
+fn grace_period_announces_vote_once_per_race() {
+    let mut h = Harness::with_bob("BL1");
+    let grace = DirectorPhase::Racing {
+        grace_until: Some(h.now + Duration::from_secs(30)),
+    };
+    let finish_bob = |h: &mut Harness, rounds| {
+        let _ = h.feed(Fin {
+            plid: BOB_PLID,
+            ..Default::default()
+        });
+        let packet: Packet = res(RaceConfirmFlags::empty()).into();
+        let events = h.world.apply(&packet).events;
+        let cx = Context::new(&h.world, h.now).with_director(DirectorStatus {
+            phase: grace,
+            config: None,
+            rounds,
+        });
+        let mut effects = h.zinc.update(Input::Packet(packet), &cx);
+        for ev in events {
+            effects = effects.and(h.zinc.update(Input::World(ev), &cx));
+        }
+        effects
+    };
+
+    h.start_race("BL1", None);
+    h.spawn_bob(Vehicle::Uf1);
+
+    // First finisher announces restart vote on non-final rounds; a repeat does not re-announce.
+    let first = finish_bob(&mut h, Some((0, 2)));
+    assert!(
+        first
+            .packets_sent()
+            .any(|p| matches!(p, Packet::Mtc(m) if m.text.contains("vote to restart")))
+    );
+    assert!(
+        !finish_bob(&mut h, Some((0, 2)))
+            .packets_sent()
+            .any(|p| matches!(p, Packet::Mtc(_)))
+    );
+
+    // Starting the next round resets the flag and announces vote-to-end on the final round.
+    h.start_race("BL1", None);
+    h.spawn_bob(Vehicle::Uf1);
+    let final_round = finish_bob(&mut h, Some((1, 2)));
+    assert!(
+        final_round
+            .packets_sent()
+            .any(|p| matches!(p, Packet::Mtc(m) if m.text.contains("vote to end")))
+    );
 }

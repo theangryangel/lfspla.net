@@ -227,9 +227,6 @@ pub(crate) fn render(
     } else {
         RIGHT_INSET
     };
-    if zinc.ui_preview(ucid) {
-        return button("^7Race 1/3 ^8| ^21234 pts ^8| ^7SR 2.50".to_owned(), right);
-    }
 
     let driver = zinc.driver(ucid);
     let primary = format!(

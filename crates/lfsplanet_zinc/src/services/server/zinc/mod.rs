@@ -12,7 +12,7 @@ mod race;
 mod scoring;
 
 use std::{
-    collections::{HashMap, HashSet},
+    collections::HashMap,
     num::NonZeroU8,
     time::{Duration, Instant},
 };
@@ -60,8 +60,6 @@ pub(crate) enum Cmd {
     Stats,
     /// Reopen the message of the day.
     Motd,
-    /// Toggle a private preview of the in-game HUD and prompts.
-    Uidebug,
     /// Open the clickable command guide. Again to close.
     Help,
     /// Advance to the next session stage (practice to race, or end the race).
@@ -161,10 +159,11 @@ pub(crate) struct Zinc {
     race: Option<Race>,
     /// Last combo id announced to chat so we announce each loaded venue once.
     announced_combo: Option<String>,
+    /// Whether the grace-period vote notice has been broadcast for the current race.
+    announced_grace_vote: bool,
     /// Rate for future races; reset to normal when ZINC starts.
     xp_rate: u8,
     dialogs: HashMap<ConnectionId, OpenDialog>,
-    ui_previews: HashSet<ConnectionId>,
     /// Shared anchor instant for rotating HUD marquee slots.
     ui_epoch: Option<Instant>,
     /// Connections currently in `CimMode::Garage` or `CimMode::CarSelect`,
@@ -206,7 +205,6 @@ pub(crate) enum Panel {
 #[derive(Debug, Clone)]
 pub(crate) enum Msg {
     HelpCommand(ConnectionId, Cmd),
-    HideUiPreview(ConnectionId),
     GarageVariant(ConnectionId, GarageStep),
     Vote {
         ucid: ConnectionId,
@@ -260,20 +258,6 @@ impl Zinc {
             return self.set_dialog(ucid, None);
         }
         self.set_dialog(ucid, Some(OpenDialog::Cars(0)))
-    }
-
-    fn toggle_ui_preview(&mut self, ucid: ConnectionId) -> Effects<Msg> {
-        let text = if self.ui_previews.remove(&ucid) {
-            "^8UI preview off"
-        } else {
-            let _ = self.ui_previews.insert(ucid);
-            "^3UI preview on - !uidebug again to close; sample votes are not recorded"
-        };
-        Effects::new().message(text, ucid)
-    }
-
-    pub(crate) fn ui_preview(&self, ucid: ConnectionId) -> bool {
-        self.ui_previews.contains(&ucid)
     }
 
     pub(crate) fn vote_prompt(
@@ -345,9 +329,9 @@ impl Zinc {
             guard: VehicleGuard::default(),
             race: None,
             announced_combo: None,
+            announced_grace_vote: false,
             xp_rate: 1,
             dialogs: HashMap::new(),
-            ui_previews: HashSet::new(),
             ui_epoch: None,
             garage_ui: GarageUi::default(),
             motd: None,
@@ -632,7 +616,6 @@ impl Zinc {
     }
 
     fn clear_connection(&mut self, ucid: ConnectionId) {
-        let _ = self.ui_previews.remove(&ucid);
         let _ = self.drivers.remove(&ucid);
         self.garage_ui.remove(ucid);
     }
@@ -707,6 +690,7 @@ pub(crate) fn router(zinc: Zinc) -> Router<Zinc, Msg> {
         .on(events::session_started)
         .on(events::session_ended)
         .on(events::message_out)
+        .on(events::vote_notify)
         .on(events::race_event)
         .on(events::director_event)
         .on_msg(message)
@@ -796,10 +780,6 @@ fn left(zinc: &mut Zinc, event: &Disconnected, cx: &Context<'_>) -> Effects<Msg>
 fn message(zinc: &mut Zinc, msg: Msg, cx: &Context<'_>) -> Effects<Msg> {
     match msg {
         Msg::HelpCommand(ucid, cmd) => help_command(zinc, ucid, cmd, cx),
-        Msg::HideUiPreview(ucid) => {
-            let _ = zinc.ui_previews.remove(&ucid);
-            Effects::none()
-        }
         Msg::GarageVariant(ucid, step) => {
             zinc.step_garage_variant(ucid, step, cx);
             Effects::none()
@@ -934,7 +914,6 @@ fn run_command(
         }
         Cmd::Motd if zinc.motd.is_some() => zinc.set_dialog(ucid, Some(OpenDialog::Welcome(0))),
         Cmd::Motd => Effects::none(),
-        Cmd::Uidebug => zinc.toggle_ui_preview(ucid),
         Cmd::Help => zinc.toggle_help(ucid),
         Cmd::Xp { action, rate } => {
             if action
