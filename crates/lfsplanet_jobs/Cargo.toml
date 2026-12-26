@@ -3,18 +3,29 @@ name = "lfsplanet_jobs"
 version = "0.1.0"
 edition = "2024"
 publish = false
-description = "Concurrent workers for application-owned record processors"
+description = "PostgreSQL-backed background jobs and concurrent worker runner"
 
 [lib]
 bench = false
 doctest = false
 
+[features]
+test-database = ["lfsplanet_core/test-database"]
+
 [dependencies]
 anyhow = { workspace = true }
+hex = { workspace = true }
+sea-orm = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+time = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "time"] }
-tracing = "0.1"
+tracing = { workspace = true }
 
 [dev-dependencies]
+lfsplanet_core = { workspace = true }
+sqlx = { workspace = true }
 tokio = { workspace = true, features = ["test-util"] }
 
 [lints]

@@ -13,7 +13,7 @@ use crate::{
     settings::ValidationSettings,
 };
 use anyhow::Context;
-use lfsplanet_jobs::{Processor, Step};
+use lfsplanet_jobs::{RecordProcessor, Step};
 use lfsplanet_lfs_installations::HlvcResult;
 use object_store::{ObjectStore, ObjectStoreExt, path::Path};
 use sea_orm::{
@@ -35,7 +35,7 @@ pub struct HotlapValidation {
     pub settings: ValidationSettings,
 }
 
-impl Processor for HotlapValidation {
+impl RecordProcessor for HotlapValidation {
     async fn process_next(&self) -> anyhow::Result<Step> {
         let transaction = self.database.begin().await?;
         // Preserve the application's lock order: catalogue, hotlap, chart.

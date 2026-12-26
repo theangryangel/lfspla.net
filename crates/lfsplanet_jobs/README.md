@@ -1,28 +1,33 @@
 # lfsplanet_jobs
 
-Concurrent workers for application-owned database records. The crate has no
-schema, serialized job payloads, or database dependency.
+PostgreSQL-backed background jobs and concurrent worker runner.
 
-Implement `Processor::process_next` to select, execute and persist one record.
-Return `Step::Processed` to immediately try another, or `Step::Idle` to poll
-later. Unexpected errors are logged and followed by the polling delay.
+## Defining and running a job
 
-Each processor owns eligibility, transactions, locking, retries and deadlines.
-For PostgreSQL, a processor can hold a transaction around `SELECT ... FOR UPDATE
-SKIP LOCKED`, execution and outcome persistence. Crashes roll back that attempt,
-including its attempt counter. External effects can still repeat after a crash.
+Implement [`Job`] on a serializable payload struct and [`Processor`] on the
+handler that owns its runtime dependencies:
 
-Register processors with `WorkerConfig`; their Rust type names identify them in logs.
-Each processor type can be registered once per runner. `Runner::run` starts the
-configured number of Tokio tasks for each processor. Counts are per process.
-Type names are log labels, not database queues. Processors must support concurrent
-calls, including calls from other processes.
+```ignore
+#[derive(serde::Serialize, serde::Deserialize)]
+struct SendDigest {
+    player_id: i64,
+}
 
-Shutdown stops new iterations and waits for active calls. Processors must bound
-external work so shutdown can finish. Dropping the runner aborts workers;
-processor implementations must handle cancellation safely.
+impl lfsplanet_jobs::Job for SendDigest {
+    const KIND: &'static str = "digest.send";
+}
+```
 
-See `crates/lfsplanet_hotlaps/src/services/validate_hotlap/mod.rs` for a
-record-backed implementation.
+Enqueue jobs inside any SeaORM connection or transaction with
+[`enqueue`] or [`enqueue_with_options`]. Register processors on [`Runner`] with
+a per-processor worker count and optional per-process [`Runner::max_concurrency`],
+[`Runner::poll_interval`], and [`Runner::lease_timeout`].
 
-Run `cargo test -p lfsplanet_jobs` for the runner tests.
+Each `Job::KIND` may only be registered once per runner. Active jobs
+(`pending` or `running`) with the same `(kind, identity_key)` are deduplicated;
+`done` and `failed` jobs are ignored.
+
+## Tests
+
+Run `cargo test -p lfsplanet_jobs` for unit tests, or
+`cargo test -p lfsplanet_jobs --features test-database` with PostgreSQL running.
