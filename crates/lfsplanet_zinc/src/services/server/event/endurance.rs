@@ -17,7 +17,7 @@ use insim::{
     identifiers::{ConnectionId, PlayerId},
     insim::{
         BtnStyle, Cim, Con, Flg, FlgType, JrrAction, Lap, Npl, Obh, Pen, PenaltyInfo, Pit,
-        PlayerType, Slc,
+        PlayerType, Slc, Tiny, TinyType, Vtn, VtnAction,
     },
 };
 use insim_extra::{
@@ -244,6 +244,7 @@ pub(crate) fn router(endurance: Endurance) -> Router<Endurance, Msg> {
         .on(collided)
         .on(object_hit)
         .on(penalised)
+        .on(vote_notify)
         .on_msg(message)
         .commands(command)
         .view(view)
@@ -295,6 +296,21 @@ fn stopping(_: &mut Endurance, _: &Stopping, _: &Context<'_>) -> Effects<Msg> {
     // Do NOT finalize on Stopping: a mid-event restart / SIGTERM must leave the
     // event active so it resumes cleanly on reboot.
     Effects::none()
+}
+
+fn vote_notify(_: &mut Endurance, vtn: &Vtn, _: &Context<'_>) -> Effects<Msg> {
+    if vtn.action == VtnAction::None || vtn.ucid.local() {
+        return Effects::none();
+    }
+    Effects::new()
+        .packet(Tiny {
+            subt: TinyType::Vtc,
+            ..Tiny::default()
+        })
+        .message(
+            "^3Sorry, voting is disabled during endurance events",
+            vtn.ucid,
+        )
 }
 
 fn join_request(state: &mut Endurance, npl: &Npl, cx: &Context<'_>) -> Effects<Msg> {

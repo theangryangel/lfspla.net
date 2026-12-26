@@ -60,10 +60,10 @@ fake = { version = "5", features = ["derive"] }
 flate2 = "1"
 futures = "0.3"
 hex = "0.4"
-insim = { git = "https://github.com/theangryangel/insim.rs.git", rev = "e7aff9ad5d865a3430565b5d291adc5e2565baed", features = ["serde"] }
-insim_core = { git = "https://github.com/theangryangel/insim.rs.git", rev = "e7aff9ad5d865a3430565b5d291adc5e2565baed", features = ["serde"] }
-insim_extra = { git = "https://github.com/theangryangel/insim.rs.git", rev = "e7aff9ad5d865a3430565b5d291adc5e2565baed" }
-insim_pth = { git = "https://github.com/theangryangel/insim.rs.git", rev = "e7aff9ad5d865a3430565b5d291adc5e2565baed" }
+insim = { git = "https://github.com/theangryangel/insim.rs.git", rev = "7df38384e2010e6a4b9a29c45d3cddf38ad3042e", features = ["serde"] }
+insim_core = { git = "https://github.com/theangryangel/insim.rs.git", rev = "7df38384e2010e6a4b9a29c45d3cddf38ad3042e", features = ["serde"] }
+insim_extra = { git = "https://github.com/theangryangel/insim.rs.git", rev = "7df38384e2010e6a4b9a29c45d3cddf38ad3042e" }
+insim_pth = { git = "https://github.com/theangryangel/insim.rs.git", rev = "7df38384e2010e6a4b9a29c45d3cddf38ad3042e" }
 itertools = "0.15"
 lfsplanet_api_core = { path = "crates/lfsplanet_api_core" }
 lfsplanet_api_hotlaps = { path = "crates/lfsplanet_api_hotlaps" }

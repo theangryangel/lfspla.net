@@ -29,9 +29,9 @@ use anyhow::{Context, anyhow, bail};
 use insim::{
     Session,
     identifiers::{ConnectionId, RequestId},
-    insim::{Isi, IsiFlags, Mtc, VtnAction},
+    insim::{Isi, IsiFlags, Mtc},
 };
-use insim_extra::kitcar::{Host, error::HostError, host::ServiceHandle, services::no_vote::NoVote};
+use insim_extra::kitcar::{Host, error::HostError, host::ServiceHandle};
 use object_store::ObjectStore;
 use sea_orm::DatabaseConnection;
 use time::OffsetDateTime;
@@ -100,15 +100,6 @@ pub async fn run(
         Some(announcer) => Some(host.start(announcer).await?),
         None => None,
     };
-    // A restart or qualifying vote would cut across the director's rotation.
-    // Voting to end the race is fine: the director moves on from there.
-    let _no_vote = host
-        .start(
-            NoVote::new([VtnAction::Restart, VtnAction::Qualify]).message(
-                "^3Sorry, no restart or qualifying votes here - races restart on their own",
-            ),
-        )
-        .await?;
     let (cmd_tx, mut cmd_rx) = mpsc::unbounded_channel();
     let _event_control = host
         .start(event::control::router(event::control::EventControl::new(

@@ -4,10 +4,11 @@ use insim::{
     identifiers::{ConnectionId, PlayerId},
     insim::{
         Con, Flg, FlgType, Mso, Obh, PenaltyInfo, PlayerType, RaceConfirmFlags, RaceFlags, Res,
+        Tiny, TinyType, Vtn, VtnAction,
     },
 };
 use insim_extra::{
-    director::{DirectorEvent, Layout},
+    director::{DirectorEvent, DirectorPhase, Layout},
     kitcar::{Context, Effects},
     world::{
         World,
@@ -336,6 +337,7 @@ pub(super) fn session_started(
             .packet(insim_extra::commands::end())
             .message("^3Vote still in progress", ConnectionId::ALL);
     }
+    zinc.announced_grace_vote = false;
     let effects = zinc.finish_race(world).and(zinc.recheck_tyres(cx));
     let SessionKind::Race { laps, flags, .. } = event.kind else {
         return effects;
@@ -363,6 +365,7 @@ pub(super) fn session_started(
 }
 
 pub(super) fn session_ended(zinc: &mut Zinc, _: &SessionEnded, cx: &Context<'_>) -> Effects<Msg> {
+    zinc.announced_grace_vote = false;
     zinc.finish_race(cx.world())
 }
 
@@ -379,6 +382,59 @@ pub(super) fn message_out(zinc: &mut Zinc, mso: &Mso, _: &Context<'_>) -> Effect
     Effects::none()
 }
 
+fn cancel_vote(ucid: ConnectionId, reason: &str) -> Effects<Msg> {
+    Effects::new()
+        .packet(Tiny {
+            subt: TinyType::Vtc,
+            ..Tiny::default()
+        })
+        .message(reason, ucid)
+}
+
+pub(super) fn vote_notify(zinc: &mut Zinc, vtn: &Vtn, cx: &Context<'_>) -> Effects<Msg> {
+    if vtn.action == VtnAction::None || vtn.ucid.local() {
+        return Effects::none();
+    }
+    let busy = zinc.is_setting_up(cx) || zinc.lobby_vote().is_some();
+    match vtn.action {
+        VtnAction::None => Effects::none(),
+        VtnAction::Qualify => cancel_vote(vtn.ucid, "^3Sorry, no qualifying votes here"),
+        VtnAction::End => {
+            if busy {
+                cancel_vote(vtn.ucid, "^3Please wait while the next track loads")
+            } else {
+                Effects::none()
+            }
+        }
+        VtnAction::Restart => {
+            if busy {
+                return cancel_vote(vtn.ucid, "^3Please wait while the next track loads");
+            }
+            let director = cx.director();
+            let last_race = director.rounds.is_some_and(|(done, of)| done + 1 >= of);
+            match director.phase {
+                DirectorPhase::Racing {
+                    grace_until: Some(_),
+                } if !last_race => Effects::none(),
+                DirectorPhase::Racing {
+                    grace_until: Some(_),
+                } => cancel_vote(
+                    vtn.ucid,
+                    "^3Final round - vote to end to move to the next track",
+                ),
+                DirectorPhase::Practice { .. } => {
+                    cancel_vote(vtn.ucid, "^3Sorry, no restart votes during practice")
+                }
+                _ => cancel_vote(
+                    vtn.ucid,
+                    "^3Sorry, restart votes are only allowed once the race is finishing",
+                ),
+            }
+        }
+        _ => cancel_vote(vtn.ucid, "^3Sorry, that vote is not allowed here"),
+    }
+}
+
 pub(super) fn race_event(zinc: &mut Zinc, event: &RaceEvent, cx: &Context<'_>) -> Effects<Msg> {
     let world = cx.world();
     match event {
@@ -386,7 +442,7 @@ pub(super) fn race_event(zinc: &mut Zinc, event: &RaceEvent, cx: &Context<'_>) -
             if let Some(race) = &mut zinc.race {
                 race.offer_vote(world, *id, cx.now());
             }
-            Effects::none()
+            announce_grace_vote_if_needed(zinc, cx)
         }
         RaceEvent::EntrantJoined { id, plid } | RaceEvent::EntrantRejoined { id, plid } => {
             if let Some(race) = &mut zinc.race {
@@ -449,6 +505,29 @@ pub(super) fn director_event(
         }
         _ => Effects::none(),
     }
+}
+
+fn announce_grace_vote_if_needed(zinc: &mut Zinc, cx: &Context<'_>) -> Effects<Msg> {
+    if zinc.announced_grace_vote || zinc.is_setting_up(cx) || zinc.lobby_vote().is_some() {
+        return Effects::none();
+    }
+    let director = cx.director();
+    if !matches!(
+        director.phase,
+        DirectorPhase::Racing {
+            grace_until: Some(_)
+        }
+    ) {
+        return Effects::none();
+    }
+    zinc.announced_grace_vote = true;
+    let last_race = director.rounds.is_some_and(|(done, of)| done + 1 >= of);
+    let notice = if last_race {
+        "^3Final round finishing - vote to end to move to the next track"
+    } else {
+        "^3Race finishing - vote to restart to start the next round early"
+    };
+    Effects::new().message(notice, ConnectionId::ALL)
 }
 
 fn format_venue_announcement(combo: &ZincCombo) -> String {
