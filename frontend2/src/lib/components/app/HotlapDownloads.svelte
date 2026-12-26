@@ -16,19 +16,7 @@
 		>
 			<DownloadIcon />
 		</Button>
-	{/if}
-	{#if hotlap.raf?.url}
-		<Button
-			variant="ghost"
-			size="sm"
-			href={hotlap.raf.url}
-			aria-label="Download {hotlap.player.display_name}'s RAF telemetry"
-			title="Download RAF telemetry"
-		>
-			RAF
-		</Button>
-	{/if}
-	{#if !hotlap.spr?.url && !hotlap.raf?.url}
+	{:else}
 		<span class="text-muted-foreground" title="No downloads available">-</span>
 	{/if}
 </div>

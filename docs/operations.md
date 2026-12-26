@@ -2,12 +2,12 @@
 
 The application ships as two binaries (`lfsplanet` for web/worker/CLI, `lfsplanet-zinc` for the live InSim server) so web releases don't interrupt live racing:
 
-| Role                     | Command                                           |
-| ------------------------ | ------------------------------------------------- |
-| Web                      | `lfsplanet -c /etc/lfsplanet/config.yaml web`     |
-| Worker (HLVC + webhooks) | `lfsplanet -c /etc/lfsplanet/config.yaml worker`  |
-| ZINC server              | `zinc -c /etc/lfsplanet/config.yaml`              |
-| Migrations               | `lfsplanet -c /etc/lfsplanet/config.yaml migrate` |
+| Role          | Command                                           |
+| ------------- | ------------------------------------------------- |
+| Web           | `lfsplanet -c /etc/lfsplanet/config.yaml web`     |
+| Worker (HLVC) | `lfsplanet -c /etc/lfsplanet/config.yaml worker`  |
+| ZINC server   | `zinc -c /etc/lfsplanet/config.yaml`              |
+| Migrations    | `lfsplanet -c /etc/lfsplanet/config.yaml migrate` |
 
 Always run `migrate` before starting services on a new release.
 

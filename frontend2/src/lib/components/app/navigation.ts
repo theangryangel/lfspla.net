@@ -41,11 +41,4 @@ export const accountLinks = [
     description:
       "Create credentials for tools that use the API on your behalf. Keep them private.",
   },
-  {
-    href: "/account/webhooks",
-    label: "Webhooks",
-    shortLabel: "Webhooks",
-    description:
-      "Choose which notifications to receive and where to send them.",
-  },
 ] as const;

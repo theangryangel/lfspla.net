@@ -21,7 +21,6 @@ const SANDBOX_PREFIX: &str = "/sandbox/.wine";
 const SANDBOX_SETUP_PATH: &str = "/setup.exe";
 const SANDBOX_REPLAY_PATH: &str = "/sandbox/LFS/data/spr/lfsplanet_validator.spr";
 const SANDBOX_BATCH_PATH: &str = "/sandbox/LFS/lfsplanet-validator.bat";
-const SANDBOX_RAF_DIR: &str = "/sandbox/LFS/data/raf";
 const SANDBOX_RESULT_PATH: &str = "/sandbox/lfsplanet-hlvc-result";
 
 const HOST_RUNTIME_PATHS: [&str; 4] = ["/usr", "/bin", "/lib", "/lib64"];
@@ -76,7 +75,6 @@ pub(super) enum Command<'a> {
         replay: &'a Path,
         batch: &'a Path,
         result: &'a Path,
-        raf_dir: &'a Path,
     },
 }
 
@@ -198,7 +196,6 @@ impl Command<'_> {
                 replay,
                 batch,
                 result,
-                raf_dir,
             } => {
                 add_network_access(&mut arguments, mode);
                 option(&mut arguments, "--json-status-fd", ["1"]);
@@ -237,12 +234,6 @@ impl Command<'_> {
                     &mut arguments,
                     "--bind",
                     [result.as_os_str(), OsStr::new(SANDBOX_RESULT_PATH)],
-                );
-                option(&mut arguments, "--dir", [SANDBOX_RAF_DIR]);
-                option(
-                    &mut arguments,
-                    "--bind",
-                    [raf_dir.as_os_str(), OsStr::new(SANDBOX_RAF_DIR)],
                 );
                 option(&mut arguments, "--chdir", [SANDBOX_LFS_DIR]);
                 program(

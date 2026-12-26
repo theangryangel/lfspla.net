@@ -2550,7 +2550,6 @@ dependencies = [
  "lfsplanet_lfs_net_api",
  "lfsplanet_spr",
  "object_store",
- "reqwest 0.13.5",
  "sea-orm",
  "serde",
  "serde-saphyr",

@@ -126,7 +126,6 @@ mod tests {
             split_3_ms: zero,
             split_4_ms: zero,
             spr_attachment_id: Some(1),
-            raf_attachment_id: Some(2),
             source: "upload".to_owned(),
             fingerprint: "private-fingerprint".to_owned(),
             steering: SteeringInput::Wheel,
@@ -137,9 +136,6 @@ mod tests {
             state: HotlapState::Valid,
             hlvc_result_code: Some(0),
             error_detail: None,
-            attempt_count: 1,
-            next_attempt_at: None,
-            started_at: None,
             finished_at: None,
         };
         let player = lfsplanet_core::models::Player {
@@ -165,19 +161,13 @@ mod tests {
             opens_at: None,
             closes_at: None,
         };
-        let attachments = std::collections::HashMap::from([
-            (
-                1,
-                crate::attachments::Attachment::new(
-                    sea_orm::prelude::Uuid::from_u128(1),
-                    Some("private.spr".to_owned()),
-                ),
+        let attachments = std::collections::HashMap::from([(
+            1,
+            crate::attachments::Attachment::new(
+                sea_orm::prelude::Uuid::from_u128(1),
+                Some("private.spr".to_owned()),
             ),
-            (
-                2,
-                crate::attachments::Attachment::new(sea_orm::prelude::Uuid::from_u128(2), None),
-            ),
-        ]);
+        )]);
         let public =
             serde_json::to_value(response(&hotlap, player.clone(), &era, false, &attachments))
                 .unwrap();
@@ -191,7 +181,6 @@ mod tests {
             "hlvc_result_code",
             "error_detail",
             "spr_attachment_id",
-            "raf_attachment_id",
             "fingerprint",
         ] {
             assert!(public.get(private).is_none());
@@ -202,10 +191,7 @@ mod tests {
             owner["submission"]["raw_vehicle_name"],
             "Private replay name"
         );
-        assert_eq!(
-            public["raf"]["url"],
-            "/api/v1/attachments/00000000-0000-0000-0000-000000000002"
-        );
+        assert_eq!(public["raf"], serde_json::Value::Null);
         assert_eq!(public["spr"]["id"], "00000000-0000-0000-0000-000000000001");
         assert_eq!(public["player"]["id"], 7);
         assert_eq!(public["state"], "valid");

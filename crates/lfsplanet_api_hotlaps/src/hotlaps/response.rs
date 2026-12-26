@@ -59,7 +59,8 @@ pub struct Hotlap {
     /// Stored SPR replay; null when no replay is stored.
     #[schema(required)]
     pub(crate) spr: Option<Attachment>,
-    /// Stored RAF telemetry; null when no telemetry is retained.
+    /// Deprecated: RAF telemetry is no longer stored; always null.
+    // XXX: Backwards compat
     #[schema(required)]
     pub(crate) raf: Option<Attachment>,
     pub(crate) split_1_ms: Milliseconds,
@@ -135,9 +136,7 @@ impl Hotlap {
             lap_time_ms: hotlap.lap_time_ms,
             created_at: hotlap.created_at,
             game_version: hotlap.game_version.to_string(),
-            raf: hotlap
-                .raf_attachment_id
-                .and_then(|id| attachments.get(&id).cloned()),
+            raf: None,
             spr: hotlap
                 .spr_attachment_id
                 .and_then(|id| attachments.get(&id).cloned()),
@@ -191,9 +190,7 @@ impl Hotlap {
             lap_time_ms: result.lap_time_ms,
             created_at: result.created_at,
             game_version: result.game_version.to_string(),
-            raf: result
-                .raf_public_id
-                .map(|id| Attachment::new(id, result.raf_original_filename)),
+            raf: None,
             spr: result
                 .spr_public_id
                 .map(|id| Attachment::new(id, result.spr_original_filename)),

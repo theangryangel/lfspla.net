@@ -1,19 +1,22 @@
-//! Runs the application's background record processors.
+//! Runs the application's background job processors.
 
 use crate::{cli::Args, settings::Settings};
 use lfsplanet_core::{db, storage};
 use lfsplanet_hotlaps::services::validate_hotlap::HotlapValidation;
 use lfsplanet_jobs::Runner;
+use std::time::Duration;
 pub(crate) async fn run(args: &Args) -> anyhow::Result<()> {
     let settings = Settings::load(&args.config)?;
     let database = db::connect(&settings.database, 4).await?;
     let object_store = storage::build(&settings.storage)?;
     let poll_interval = settings.hotlaps.validation.poll_interval.duration();
-    let notifications = lfsplanet_hotlaps::services::deliver_webhook::WebhookNotifications::new(
-        database.clone(),
-        settings.web.public_base_url.url().clone(),
-    )?;
-    let webhook_workers = settings.hotlaps.webhooks.workers.get();
+    // Keep the job lease longer than the HLVC execution deadline so a slow validation is not reclaimed mid-run.
+    let lease_timeout = settings
+        .hotlaps
+        .validation
+        .timeout
+        .duration()
+        .saturating_add(Duration::from_secs(60));
     let processor = HotlapValidation {
         database: database.clone(),
         object_store,
@@ -27,8 +30,8 @@ pub(crate) async fn run(args: &Args) -> anyhow::Result<()> {
     let mut signal_result = Ok(());
     Runner::new(database)
         .poll_interval(poll_interval)?
-        .register_record(processor, 1)?
-        .register_record(notifications, webhook_workers)?
+        .lease_timeout(lease_timeout)?
+        .register(processor, 1)?
         .run(async {
             #[cfg(unix)]
             tokio::select! {

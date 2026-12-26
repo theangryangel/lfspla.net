@@ -185,21 +185,16 @@
 					{:else}<span class="text-muted-foreground">-</span>{/each}
 				</dd>
 			</dl>
-			{#if hotlap.raf || (session.me.allow_test_validation && hotlap.state !== 'valid')}
+			{#if session.me.allow_test_validation && hotlap.state !== 'valid'}
 				<Dialog.Footer>
-					{#if hotlap.raf}<Button variant="outline" href={hotlap.raf.url}
-							><DownloadIcon />Download RAF</Button
-						>{/if}
-					{#if session.me.allow_test_validation && hotlap.state !== 'valid'}
-						<Button
-							variant="outline"
-							disabled={busy || !hotlap.vehicle}
-							onclick={() => validate(hotlap)}
-							>{validating === hotlap.id
-								? 'Validating...'
-								: 'Force validate'}</Button
-						>
-					{/if}
+					<Button
+						variant="outline"
+						disabled={busy || !hotlap.vehicle}
+						onclick={() => validate(hotlap)}
+						>{validating === hotlap.id
+							? 'Validating...'
+							: 'Force validate'}</Button
+					>
 				</Dialog.Footer>
 			{/if}
 		</Dialog.Content>

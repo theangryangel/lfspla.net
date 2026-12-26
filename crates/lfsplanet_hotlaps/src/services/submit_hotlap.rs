@@ -273,6 +273,7 @@ mod tests {
         // Rejections must happen before either a replay object or database row is stored.
         assert_eq!(crate::test_support::count(&pool, "hotlap").await?, 1);
         assert_eq!(crate::test_support::count(&pool, "attachment").await?, 1);
+        assert_eq!(crate::test_support::count(&pool, "job").await?, 0);
         use futures::TryStreamExt;
         assert!(store.list(None).try_collect::<Vec<_>>().await?.is_empty());
 
@@ -311,6 +312,7 @@ mod tests {
             replay(40, "new-driver"),
         )
         .await?;
+        assert_eq!(crate::test_support::count(&pool, "job").await?, 3);
         Ok(())
     }
 }

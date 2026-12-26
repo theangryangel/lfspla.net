@@ -1,8 +1,6 @@
 //! Resources belonging to the currently authenticated player.
 
 mod personal_access_tokens;
-mod webhook_notifications;
-mod webhooks;
 
 use crate::api::{
     ApiError, ApiState, ErrorResponse,
@@ -74,12 +72,6 @@ pub(super) fn router() -> OpenApiRouter<ApiState> {
         .routes(routes!(personal_access_tokens::list))
         .routes(routes!(personal_access_tokens::create))
         .routes(routes!(personal_access_tokens::revoke))
-        .routes(routes!(webhooks::list))
-        .routes(routes!(webhook_notifications::list))
-        .routes(routes!(webhooks::options))
-        .routes(routes!(webhooks::create))
-        .routes(routes!(webhooks::update))
-        .routes(routes!(webhooks::remove))
 }
 
 /// Returns ordinary logged-in or logged-out frontend state.

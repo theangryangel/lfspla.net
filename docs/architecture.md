@@ -30,6 +30,6 @@ Feature crates (`hotlaps`, `zinc`, `race_calendar`) depend on `lfsplanet_core` a
 ## Key workflows
 
 - **Catalogue**: YAML files under `assets/` are applied explicitly with `lfsplanet seed` (and `lfsplanet vehicles sync-mods` for Vehicle Mods). PostgreSQL is the source of truth at runtime; startup does not read `assets/`. See [catalogue.md](catalogue.md).
-- **Hotlap validation & webhooks**: `lfsplanet worker` polls PostgreSQL with `FOR UPDATE SKIP LOCKED`, validates queued `.spr` uploads in an ephemeral Bubblewrap/Wine sandbox, publishes results/RAFs, and delivers queued Discord webhooks. See [hotlaps/validator.md](hotlaps/validator.md).
+- **Hotlap validation**: `lfsplanet worker` polls PostgreSQL with `FOR UPDATE SKIP LOCKED`, validates queued `.spr` uploads in an ephemeral Bubblewrap/Wine sandbox, and publishes results/RAFs. See [hotlaps/validator.md](hotlaps/validator.md).
 - **ZINC**: the standalone `lfsplanet-zinc` binary connects to an LFS server over InSim, rotates seeded combos from PostgreSQL, enforces the licence ladder / handicaps / tyres / safety rating on join, and writes completed races back to PostgreSQL. See [zinc/README.md](zinc/README.md).
 - **Maintenance**: A daily systemd timer runs `gc --all --yes`, `hotlaps rebadge --pending`, `race-calendar sync`, and `vehicles sync-mods`. See [operations.md](operations.md).

@@ -28,7 +28,6 @@ lfsplanet_lfs_installations = { workspace = true }
 lfsplanet_lfs_net_api = { workspace = true }
 lfsplanet_spr = { workspace = true }
 object_store = { workspace = true }
-reqwest = { workspace = true }
 sea-orm = { workspace = true }
 serde = { workspace = true }
 serde-saphyr = { workspace = true }

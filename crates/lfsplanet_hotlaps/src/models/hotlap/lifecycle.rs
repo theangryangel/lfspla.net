@@ -71,7 +71,7 @@ pub enum TestValidationError {
 impl Hotlap {
     /// Makes a newly valid hotlap its chart's personal best when it beats the
     /// current row. The full comparator is deliberately shared with rebuilds.
-    pub async fn consider_personal_best<C>(&self, database: &C) -> Result<bool, DbErr>
+    pub async fn consider_personal_best<C>(&self, database: &C) -> Result<(), DbErr>
     where
         C: ConnectionTrait,
     {
@@ -114,16 +114,7 @@ WHERE (
         }
         // Even a slower published lap changes the "exactly one hotlap" badge.
         crate::models::badge::request_badge_refresh(database, era_id).await?;
-        let position: Option<i64> = database
-            .query_one_raw(Statement::from_sql_and_values(
-                DbBackend::Postgres,
-                "SELECT position FROM hotlap_personal_best WHERE hotlap_id = $1",
-                [Value::from(hotlap_id)],
-            ))
-            .await?
-            .map(|row| row.try_get("", "position"))
-            .transpose()?;
-        Ok(position == Some(1))
+        Ok(())
     }
 
     /// Rebuilds a player's one chart after its present best was removed.
@@ -213,7 +204,6 @@ LIMIT 1
                 sea_orm::DbErr::Type("duration exceeds BIGINT milliseconds".to_owned())
             })?),
             spr_attachment_id: Set(Some(new.spr_attachment_id)),
-            raf_attachment_id: Set(None),
             source: Set(SOURCE_UPLOAD.to_owned()),
             fingerprint: Set(new.fingerprint.to_owned()),
             // Materialised from the same bits the row stores, purely so the chart
@@ -230,9 +220,6 @@ LIMIT 1
             state: Set(HotlapState::Pending),
             hlvc_result_code: Set(None),
             error_detail: Set(None),
-            attempt_count: Set(0),
-            next_attempt_at: Set(None),
-            started_at: Set(None),
             finished_at: Set(None),
         };
 
@@ -279,15 +266,24 @@ LIMIT 1
             .on_conflict_do_nothing_on([HotlapColumn::Source, HotlapColumn::Fingerprint])
             .exec_with_returning(&transaction)
             .await?;
+        let model = match result {
+            TryInsertResult::Inserted(model) => model,
+            TryInsertResult::Conflicted => {
+                transaction.rollback().await?;
+                return Err(InsertError::Duplicate);
+            }
+            TryInsertResult::Empty => {
+                transaction.rollback().await?;
+                return Err(InsertError::Database(sea_orm::DbErr::Type(
+                    "the hotlap insert produced no rows".to_owned(),
+                )));
+            }
+        };
+        crate::services::validate_hotlap::ValidateHotlap::enqueue(&transaction, model.id)
+            .await
+            .map_err(|error| sea_orm::DbErr::Custom(error.to_string()))?;
         transaction.commit().await?;
-
-        match result {
-            TryInsertResult::Inserted(model) => Ok(model),
-            TryInsertResult::Conflicted => Err(InsertError::Duplicate),
-            TryInsertResult::Empty => Err(InsertError::Database(sea_orm::DbErr::Type(
-                "the hotlap insert produced no rows".to_owned(),
-            ))),
-        }
+        Ok(model)
     }
 
     pub async fn count_outstanding<C>(database: &C, player_id: i64) -> Result<u64, sea_orm::DbErr>
@@ -394,12 +390,9 @@ LIMIT 1
         active.state = Set(HotlapState::Valid);
         active.hlvc_result_code = Set(Some(1));
         active.error_detail = Set(None);
-        active.next_attempt_at = Set(None);
         active.finished_at = Set(Some(time::OffsetDateTime::now_utc()));
         let model = active.update(&transaction).await?;
-        let world_record = model.consider_personal_best(&transaction).await?;
-        crate::models::WebhookNotification::enqueue_hotlap(&transaction, &model, world_record)
-            .await?;
+        model.consider_personal_best(&transaction).await?;
         transaction.commit().await?;
         Ok(Some((model, era)))
     }

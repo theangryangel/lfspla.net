@@ -1,10 +1,4 @@
-use std::{
-    any::{TypeId, type_name},
-    collections::HashSet,
-    future::Future,
-    sync::Arc,
-    time::Duration,
-};
+use std::{collections::HashSet, future::Future, sync::Arc, time::Duration};
 
 use anyhow::{Context, ensure};
 use sea_orm::DatabaseConnection;
@@ -16,7 +10,7 @@ use tokio::{
 use crate::job::{Job, Outcome, claim_next, complete};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Step {
+enum Step {
     Processed,
     Idle,
 }
@@ -27,8 +21,7 @@ pub trait Processor: Send + Sync + 'static {
     fn process(&self, job: Self::Job) -> impl Future<Output = anyhow::Result<Outcome>> + Send;
 }
 
-/// Low-level processor for application-owned tables. Prefer [`Job`] + [`Processor`].
-pub trait RecordProcessor: Send + Sync + 'static {
+trait Worker: Send + Sync + 'static {
     fn process_next(&self) -> impl Future<Output = anyhow::Result<Step>> + Send;
 }
 
@@ -38,7 +31,7 @@ struct JobWorker<P: Processor> {
     lease_timeout: Duration,
 }
 
-impl<P: Processor> RecordProcessor for JobWorker<P> {
+impl<P: Processor> Worker for JobWorker<P> {
     async fn process_next(&self) -> anyhow::Result<Step> {
         let Some(claimed) = claim_next(&self.database, P::Job::KIND, self.lease_timeout).await?
         else {
@@ -94,7 +87,7 @@ type Start = Box<
         + Send,
 >;
 
-/// Runs registered job and record processors with graceful shutdown and optional
+/// Runs registered job processors with graceful shutdown and optional
 /// per-process concurrency limits.
 pub struct Runner {
     database: Option<DatabaseConnection>,
@@ -102,22 +95,7 @@ pub struct Runner {
     poll_interval: Duration,
     lease_timeout: Duration,
     kinds: HashSet<&'static str>,
-    record_processors: HashSet<TypeId>,
     starters: Vec<Start>,
-}
-
-impl Default for Runner {
-    fn default() -> Self {
-        Self {
-            database: None,
-            max_concurrency: None,
-            poll_interval: Duration::from_secs(1),
-            lease_timeout: Duration::from_secs(300),
-            kinds: HashSet::new(),
-            record_processors: HashSet::new(),
-            starters: Vec::new(),
-        }
-    }
 }
 
 impl Runner {
@@ -125,13 +103,24 @@ impl Runner {
     pub fn new(database: DatabaseConnection) -> Self {
         Self {
             database: Some(database),
-            ..Self::default()
+            max_concurrency: None,
+            poll_interval: Duration::from_secs(1),
+            lease_timeout: Duration::from_secs(300),
+            kinds: HashSet::new(),
+            starters: Vec::new(),
         }
     }
 
-    /// Create a runner without a database connection (for [`RecordProcessor`]s or tests).
-    pub fn without_database() -> Self {
-        Self::default()
+    #[cfg(test)]
+    fn without_database() -> Self {
+        Self {
+            database: None,
+            max_concurrency: None,
+            poll_interval: Duration::from_secs(1),
+            lease_timeout: Duration::from_secs(300),
+            kinds: HashSet::new(),
+            starters: Vec::new(),
+        }
     }
 
     /// Cap the total number of concurrently executing jobs across all registered
@@ -192,19 +181,11 @@ impl Runner {
         Ok(self)
     }
 
-    /// Register a low-level [`RecordProcessor`] once, using its Rust type name in logs.
-    pub fn register_record<P: RecordProcessor>(
-        mut self,
-        processor: P,
-        workers: usize,
-    ) -> anyhow::Result<Self> {
-        let name = type_name::<P>();
+    #[cfg(test)]
+    fn register_worker<W: Worker>(mut self, worker: W, workers: usize) -> anyhow::Result<Self> {
+        let name = std::any::type_name::<W>();
         ensure!(workers > 0, "worker count must be positive");
-        ensure!(
-            self.record_processors.insert(TypeId::of::<P>()),
-            "processor already registered: {name}"
-        );
-        let processor = Arc::new(processor);
+        let worker = Arc::new(worker);
         self.starters.push(Box::new(
             move |join_set, stopped, limiter, poll_interval, _lease_timeout| {
                 spawn_loop(
@@ -213,7 +194,7 @@ impl Runner {
                     limiter.as_ref(),
                     poll_interval,
                     name,
-                    &processor,
+                    &worker,
                     workers,
                 );
             },
@@ -259,13 +240,13 @@ impl Runner {
     }
 }
 
-fn spawn_loop<P: RecordProcessor>(
+fn spawn_loop<W: Worker>(
     join_set: &mut JoinSet<()>,
     stopped: &watch::Receiver<bool>,
     limiter: Option<&Arc<Semaphore>>,
     poll_interval: Duration,
     name: &'static str,
-    processor: &Arc<P>,
+    processor: &Arc<W>,
     workers: usize,
 ) {
     for _ in 0..workers {
@@ -322,7 +303,7 @@ mod tests {
         completed: Arc<AtomicUsize>,
     }
 
-    impl<const ID: usize> RecordProcessor for Blocking<ID> {
+    impl<const ID: usize> Worker for Blocking<ID> {
         async fn process_next(&self) -> anyhow::Result<Step> {
             self.entered.send(())?;
             self.release.acquire().await?.forget();
@@ -339,7 +320,7 @@ mod tests {
             let completed = Arc::new(AtomicUsize::new(0));
             let runner = Runner::without_database()
                 .poll_interval(Duration::from_secs(60))?
-                .register_record(
+                .register_worker(
                     Blocking::<0> {
                         entered: entered.clone(),
                         release: release.clone(),
@@ -347,7 +328,7 @@ mod tests {
                     },
                     1,
                 )?
-                .register_record(
+                .register_worker(
                     Blocking::<1> {
                         entered: entered.clone(),
                         release: release.clone(),
@@ -385,7 +366,7 @@ mod tests {
             let runner = Runner::without_database()
                 .max_concurrency(2)?
                 .poll_interval(Duration::from_secs(60))?
-                .register_record(
+                .register_worker(
                     Blocking::<0> {
                         entered: entered.clone(),
                         release: release.clone(),
@@ -393,7 +374,7 @@ mod tests {
                     },
                     2,
                 )?
-                .register_record(
+                .register_worker(
                     Blocking::<1> {
                         entered: entered.clone(),
                         release: release.clone(),
@@ -427,7 +408,7 @@ mod tests {
     }
 
     struct Sequence(AtomicUsize);
-    impl RecordProcessor for Sequence {
+    impl Worker for Sequence {
         async fn process_next(&self) -> anyhow::Result<Step> {
             tokio::task::yield_now().await;
             match self.0.fetch_add(1, Ordering::SeqCst) {
@@ -441,7 +422,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn processed_repeats_immediately_errors_and_idle_wait() -> anyhow::Result<()> {
         struct Shared(Arc<Sequence>);
-        impl RecordProcessor for Shared {
+        impl Worker for Shared {
             async fn process_next(&self) -> anyhow::Result<Step> {
                 self.0.process_next().await
             }
@@ -451,7 +432,7 @@ mod tests {
         let task = tokio::spawn(
             Runner::without_database()
                 .poll_interval(Duration::from_secs(10))?
-                .register_record(Shared(sequence.clone()), 1)?
+                .register_worker(Shared(sequence.clone()), 1)?
                 .run(async {
                     let _ = stopped.await;
                 }),
@@ -476,7 +457,7 @@ mod tests {
     }
 
     struct Panics;
-    impl RecordProcessor for Panics {
+    impl Worker for Panics {
         async fn process_next(&self) -> anyhow::Result<Step> {
             tokio::task::yield_now().await;
             panic!("broken processor")
@@ -486,7 +467,7 @@ mod tests {
     #[tokio::test]
     async fn unexpected_worker_exit_is_reported() -> anyhow::Result<()> {
         let result = Runner::without_database()
-            .register_record(Panics, 1)?
+            .register_worker(Panics, 1)?
             .run(std::future::pending())
             .await;
         assert!(
