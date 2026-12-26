@@ -7,7 +7,7 @@ use crate::models::{
     webhook::{self, WebhookFormat},
     webhook_notification as notification,
 };
-use lfsplanet_jobs::{Processor, Step};
+use lfsplanet_jobs::{RecordProcessor, Step};
 use sea_orm::{
     ActiveModelTrait,
     ActiveValue::Set,
@@ -67,7 +67,7 @@ impl WebhookNotifications {
     }
 }
 
-impl Processor for WebhookNotifications {
+impl RecordProcessor for WebhookNotifications {
     async fn process_next(&self) -> anyhow::Result<Step> {
         let transaction = self.database.begin().await?;
         let now = time::OffsetDateTime::now_utc();
