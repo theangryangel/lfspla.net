@@ -3,15 +3,19 @@
 use crate::models::{
     Chart, Era, Hotlap,
     era::Entity as EraEntity,
-    hotlap::{Column as HotlapColumn, Entity as HotlapEntity, HotlapListColumn},
+    hotlap::{Column as HotlapColumn, Entity as HotlapEntity, HotlapFilter, HotlapListColumn},
 };
 use lfsplanet_core::milliseconds::Milliseconds;
-use lfsplanet_core::models::{Player, badge::PlayerBadge, player::Entity as PlayerEntity};
+use lfsplanet_core::models::{
+    Player,
+    badge::PlayerBadge,
+    player::{Column as PlayerColumn, Entity as PlayerEntity, PlayerFilter},
+};
 use lfsplanet_core::ordering::Ordering;
 use sea_orm::{
     AccessMode, ColumnTrait, ConnectionTrait, DatabaseConnection, DbBackend, EntityTrait,
-    ExprTrait, IsolationLevel, Order, PaginatorTrait, QueryFilter, QueryOrder, QuerySelect, Select,
-    Statement, TransactionTrait,
+    ExprTrait, IsolationLevel, Order, PaginatorTrait, QueryFilter, QueryOrder, QuerySelect,
+    QueryTrait, Select, Statement, TransactionTrait,
     sea_query::{Alias, Expr, JoinType, NullOrdering},
 };
 use std::collections::HashMap;
@@ -232,10 +236,6 @@ impl Hotlap {
         })
     }
 }
-
-use crate::models::hotlap::HotlapFilter;
-use lfsplanet_core::models::player::{Column as PlayerColumn, PlayerFilter};
-use sea_orm::QueryTrait;
 
 /// Resolved filters. The caller determines the permitted owner/state scope.
 #[derive(Debug, Default)]

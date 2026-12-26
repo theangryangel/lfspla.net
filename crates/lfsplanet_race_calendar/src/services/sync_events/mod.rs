@@ -7,8 +7,6 @@ mod tests;
 
 pub use persist::SyncReport;
 
-#[cfg(test)]
-use lfsplanet_lfs_net_leagues::{Event, Season};
 pub use lfsplanet_lfs_net_leagues::{League, Report};
 use time::OffsetDateTime;
 

@@ -1,6 +1,12 @@
+use std::collections::HashMap;
+
 use super::*;
-use crate::models::ranking::{RankingBadgeDefinition, RankingBadgeQualification};
+use crate::models::{
+    player::PlayerHotlapProfile,
+    ranking::{RankingBadgeDefinition, RankingBadgeQualification},
+};
 use lfsplanet_core::models::badge::*;
+use sea_orm::entity::prelude::*;
 #[test]
 fn completion_awards_do_not_expand_the_primary_award() {
     let definition: RankingBadgeDefinition = serde_json::from_value(serde_json::json!({

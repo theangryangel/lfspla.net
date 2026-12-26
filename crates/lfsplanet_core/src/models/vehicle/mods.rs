@@ -46,10 +46,8 @@ impl crate::models::Vehicle {
             .collect::<Vec<_>>();
         resolve_candidates(&candidates, version)
     }
-}
 
-/// Atomically replaces current availability while retaining all observed names.
-impl crate::models::Vehicle {
+    /// Atomically replaces current availability while retaining all observed names.
     pub async fn refresh(
         database: &DatabaseConnection,
         remote: &[RemoteVehicleMod],
@@ -140,6 +138,27 @@ impl crate::models::Vehicle {
 
         transaction.commit().await
     }
+
+    /// Captures the cached revision before the mutable upstream catalogue updates.
+    pub async fn image_cache_state(
+        database: &DatabaseConnection,
+    ) -> Result<HashMap<String, (Option<i16>, Option<i64>)>, sea_orm::DbErr> {
+        VehicleEntity::find()
+            .filter(VehicleColumn::Kind.eq("mod"))
+            .all(database)
+            .await
+            .map(|vehicles| {
+                vehicles
+                    .into_iter()
+                    .map(|vehicle| {
+                        (
+                            vehicle.id.to_string(),
+                            (vehicle.image_version, vehicle.image_attachment_id),
+                        )
+                    })
+                    .collect()
+            })
+    }
 }
 
 /// Reuse player identities and create ordinary profiles for newly observed authors.
@@ -212,29 +231,6 @@ fn merged_metadata(
         serde_json::Value::Object(merged)
     } else {
         entry.metadata.clone()
-    }
-}
-
-/// Captures the cached revision before the mutable upstream catalogue updates.
-impl crate::models::Vehicle {
-    pub async fn image_cache_state(
-        database: &DatabaseConnection,
-    ) -> Result<HashMap<String, (Option<i16>, Option<i64>)>, sea_orm::DbErr> {
-        VehicleEntity::find()
-            .filter(VehicleColumn::Kind.eq("mod"))
-            .all(database)
-            .await
-            .map(|vehicles| {
-                vehicles
-                    .into_iter()
-                    .map(|vehicle| {
-                        (
-                            vehicle.id.to_string(),
-                            (vehicle.image_version, vehicle.image_attachment_id),
-                        )
-                    })
-                    .collect()
-            })
     }
 }
 

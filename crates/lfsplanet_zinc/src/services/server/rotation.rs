@@ -572,6 +572,8 @@ async fn hydrate_combos(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::services::catalogue;
+    use sea_orm::{SqlxPostgresConnector, TransactionTrait};
 
     fn combo_entry(
         id: i64,
@@ -683,13 +685,6 @@ mod tests {
         // Unknown handicap on a multi-variant vehicle refuses to guess.
         assert!(meta.resolve_entry(Vehicle::Fxo, None).is_none());
     }
-}
-
-#[cfg(test)]
-mod database_tests {
-    use super::*;
-    use crate::services::catalogue;
-    use sea_orm::{SqlxPostgresConnector, TransactionTrait};
 
     #[sqlx::test(migrator = "lfsplanet_core::db::MIGRATOR")]
     #[cfg_attr(not(feature = "test-database"), ignore = "requires PostgreSQL")]
