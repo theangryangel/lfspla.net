@@ -105,6 +105,25 @@ impl ZincTrackDefinition {
     pub(super) fn resolved_id(&self, source: &Path) -> anyhow::Result<String> {
         resolve_slug(self.id.as_deref(), source)
     }
+
+    fn validate(&self, source: &Path) -> anyhow::Result<(String, Vec<String>)> {
+        let check = || -> anyhow::Result<(String, Vec<String>)> {
+            let id = self.resolved_id(source)?;
+            ensure!(
+                is_valid_slug(&id),
+                "track id {id:?} must contain 1 to 80 lowercase letters, digits or hyphens"
+            );
+            if let Some(author) = &self.author {
+                ensure!(!author.trim().is_empty(), "author must not be blank");
+            }
+            let mut combo_ids = Vec::with_capacity(self.combos.len());
+            for entry in &self.combos {
+                combo_ids.push(entry.validate(&id)?);
+            }
+            Ok((id, combo_ids))
+        };
+        check().with_context(|| format!("invalid zinc track in {}", source.display()))
+    }
 }
 
 /// One combo declared directly on a [`ZincTrackDefinition`].
@@ -323,27 +342,6 @@ impl ZincClassesDefinition {
             Ok(())
         };
         check().with_context(|| format!("invalid zinc classes in {}", source.display()))
-    }
-}
-
-impl ZincTrackDefinition {
-    fn validate(&self, source: &Path) -> anyhow::Result<(String, Vec<String>)> {
-        let check = || -> anyhow::Result<(String, Vec<String>)> {
-            let id = self.resolved_id(source)?;
-            ensure!(
-                is_valid_slug(&id),
-                "track id {id:?} must contain 1 to 80 lowercase letters, digits or hyphens"
-            );
-            if let Some(author) = &self.author {
-                ensure!(!author.trim().is_empty(), "author must not be blank");
-            }
-            let mut combo_ids = Vec::with_capacity(self.combos.len());
-            for entry in &self.combos {
-                combo_ids.push(entry.validate(&id)?);
-            }
-            Ok((id, combo_ids))
-        };
-        check().with_context(|| format!("invalid zinc track in {}", source.display()))
     }
 }
 

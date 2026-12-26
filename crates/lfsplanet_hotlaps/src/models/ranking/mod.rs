@@ -154,206 +154,7 @@ LIMIT $2
         .all(database)
         .await
     }
-}
 
-impl ActiveModelBehavior for ActiveModel {}
-
-/// Predicates over era-scoped ranking definitions.
-pub trait RankingFilter: QueryFilter + Sized {
-    fn in_era(self, era_id: i64) -> Self {
-        self.filter(Column::EraId.eq(era_id))
-    }
-
-    /// Narrows to one ranking identifier.
-    ///
-    /// Only unique within an era, so this is a half key: pair it with
-    /// [`in_era`](RankingFilter::in_era) to address a single row.
-    fn with_slug(self, ranking_slug: &str) -> Self {
-        self.filter(Column::Slug.eq(ranking_slug))
-    }
-}
-
-impl RankingFilter for Select<Entity> {}
-
-/// Completion totals for every ranking in an era, for one player.
-#[derive(Debug, FromQueryResult)]
-pub struct PersonalRankingProgress {
-    pub ranking_id: i64,
-    pub total_charts: i64,
-    pub completed_charts: i64,
-}
-
-fn limit_parameter(limit: u64) -> i64 {
-    i64::try_from(limit).unwrap_or(i64::MAX)
-}
-
-/// Shared scoring eligibility keeps the breakdown and national totals in agreement.
-fn nation_contributors_sql(rules: RankingRules) -> String {
-    format!(
-        r"
-WITH eligible AS (
-    SELECT
-        ranking_chart_membership.chart_id,
-        hotlap_personal_best.position AS chart_position,
-        hotlap.player_id,
-        player.country_code,
-        hotlap.lap_time_ms
-    FROM ranking_chart_membership
-    JOIN hotlap_personal_best
-      ON hotlap_personal_best.chart_id = ranking_chart_membership.chart_id
-    JOIN hotlap ON hotlap.id = hotlap_personal_best.hotlap_id
-    JOIN player ON player.id = hotlap.player_id
-    WHERE ranking_chart_membership.ranking_id = $1
-),
-records AS (
-    SELECT chart_id, lap_time_ms AS record_ms
-    FROM eligible
-    WHERE chart_position = 1
-),
-scoring_laps AS (
-    SELECT
-        eligible.*,
-        ROW_NUMBER() OVER (
-            PARTITION BY chart_id, country_code
-            ORDER BY chart_position
-        ) AS country_position
-    FROM eligible
-    WHERE chart_position <= {nation_max_points}
-      AND country_code IS NOT NULL
-),
-contributors AS (
-    SELECT
-        scoring_laps.chart_id,
-        scoring_laps.player_id,
-        scoring_laps.country_code,
-        scoring_laps.chart_position,
-        scoring_laps.lap_time_ms,
-        records.record_ms
-    FROM scoring_laps
-    JOIN records USING (chart_id)
-    WHERE scoring_laps.country_position <= {nation_driver_limit}
-)
-",
-        nation_max_points = rules.nation_max_points,
-        nation_driver_limit = rules.nation_driver_limit
-    )
-}
-
-#[derive(Debug, sea_orm::FromQueryResult)]
-pub struct NationContribution {
-    #[sea_orm(nested)]
-    pub player: Player,
-    pub points: i64,
-    pub contributing_charts: i64,
-    pub handicap_ms: Milliseconds,
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[sqlx::test(migrator = "lfsplanet_core::db::MIGRATOR")]
-    #[cfg_attr(not(feature = "test-database"), ignore = "requires PostgreSQL")]
-    async fn configured_benchmark_agrees_between_chart_details_and_all_standings(
-        pool: sqlx::PgPool,
-    ) -> anyhow::Result<()> {
-        sqlx::raw_sql(crate::test_support::FIXTURE_SQL)
-            .execute(&pool)
-            .await?;
-        let database = sea_orm::SqlxPostgresConnector::from_sqlx_postgres_pool(pool.clone());
-        let hotlap = crate::models::hotlap::Entity::find()
-            .one(&database)
-            .await?
-            .unwrap();
-        crate::models::Hotlap::validate_owned_for_testing(&database, hotlap.id, hotlap.player_id)
-            .await?;
-        sqlx::query("UPDATE player SET country_code = 'GB'")
-            .execute(&pool)
-            .await?;
-        let player = lfsplanet_core::models::player::Entity::find_by_id(hotlap.player_id)
-            .one(&database)
-            .await?
-            .unwrap();
-        for (percent, expected_gap) in [(107, -4200), (109, -5400)] {
-            sqlx::query("UPDATE ranking SET benchmark_percent = $1")
-                .bind(percent)
-                .execute(&pool)
-                .await?;
-            let ranking = Model::find(&database, hotlap.era_id, "all").await?.unwrap();
-            assert_eq!(ranking.chart_count(&database).await?, 1);
-            let bests = ranking
-                .list_personal_chart_bests(&database, &player)
-                .await?;
-            assert_eq!(bests.len(), 1);
-            assert_eq!(bests[0].distance_to_benchmark_ms.as_millis(), expected_gap);
-            assert_eq!(bests[0].distance_to_world_record_ms, Milliseconds::ZERO);
-            let personal = ranking.personal(&database).await?;
-            assert_eq!(personal[0].row.completed_charts, 1);
-            assert_eq!(personal[0].row.handicap_ms.as_millis(), expected_gap);
-            let nations = ranking.nations(&database).await?;
-            assert_eq!(nations[0].contributing_charts, 1);
-            assert_eq!(nations[0].points, 10);
-            assert_eq!(nations[0].handicap_ms.as_millis(), expected_gap);
-            let contributors = ranking.list_nation_contributions(&database, "GB").await?;
-            assert_eq!(contributors[0].handicap_ms.as_millis(), expected_gap);
-            assert_eq!(contributors[0].player.id, personal[0].row.player_id);
-            assert_eq!(
-                contributors[0]
-                    .player
-                    .country_code
-                    .as_ref()
-                    .map(lfsplanet_core::country::CountryCode::as_str),
-                Some("GB")
-            );
-        }
-        Ok(())
-    }
-}
-
-/// Aggregated personal result produced by the ranking calculation.
-#[derive(Debug, Clone, PartialEq, sea_orm::FromQueryResult)]
-pub struct PersonalRankingRow {
-    pub position: i64,
-    pub player_id: i64,
-    pub lfs_username: String,
-    pub display_name: String,
-    /// Validated as the row is read, like every other country column.
-    pub country_code: Option<CountryCode>,
-    pub flag_code: Option<FlagCode>,
-    pub completed_charts: i64,
-    pub handicap_ms: Milliseconds,
-}
-
-/// Aggregated national result produced by the ranking calculation.
-#[derive(Debug, Clone, PartialEq, sea_orm::FromQueryResult)]
-pub struct NationRankingRow {
-    pub position: i64,
-    /// Validated as the row is read. Not optional: the query that produces
-    /// these rows excludes players with no nation.
-    pub country_code: CountryCode,
-    pub points: i64,
-    pub handicap_ms: Milliseconds,
-    pub contributing_laps: i64,
-    pub contributing_charts: i64,
-}
-
-/// A player's current personal best for one chart selected by a ranking.
-#[derive(Debug, FromQueryResult)]
-pub struct PersonalChartBest {
-    #[sea_orm(nested)]
-    pub hotlap: Hotlap,
-    pub position: i64,
-    pub distance_to_benchmark_ms: Milliseconds,
-    pub distance_to_world_record_ms: Milliseconds,
-}
-
-/// A personal ranking row with its presentation badges.
-pub struct PersonalStanding {
-    pub row: PersonalRankingRow,
-    pub badges: Vec<PlayerBadge>,
-}
-
-impl Model {
     pub async fn personal(
         &self,
         database: &DatabaseConnection,
@@ -494,5 +295,202 @@ ORDER BY points DESC, handicap_ms, player.lfs_username COLLATE "C"
         ))
         .all(database)
         .await
+    }
+}
+
+impl ActiveModelBehavior for ActiveModel {}
+
+/// Predicates over era-scoped ranking definitions.
+pub trait RankingFilter: QueryFilter + Sized {
+    fn in_era(self, era_id: i64) -> Self {
+        self.filter(Column::EraId.eq(era_id))
+    }
+
+    /// Narrows to one ranking identifier.
+    ///
+    /// Only unique within an era, so this is a half key: pair it with
+    /// [`in_era`](RankingFilter::in_era) to address a single row.
+    fn with_slug(self, ranking_slug: &str) -> Self {
+        self.filter(Column::Slug.eq(ranking_slug))
+    }
+}
+
+impl RankingFilter for Select<Entity> {}
+
+/// Completion totals for every ranking in an era, for one player.
+#[derive(Debug, FromQueryResult)]
+pub struct PersonalRankingProgress {
+    pub ranking_id: i64,
+    pub total_charts: i64,
+    pub completed_charts: i64,
+}
+
+fn limit_parameter(limit: u64) -> i64 {
+    i64::try_from(limit).unwrap_or(i64::MAX)
+}
+
+/// Shared scoring eligibility keeps the breakdown and national totals in agreement.
+fn nation_contributors_sql(rules: RankingRules) -> String {
+    format!(
+        r"
+WITH eligible AS (
+    SELECT
+        ranking_chart_membership.chart_id,
+        hotlap_personal_best.position AS chart_position,
+        hotlap.player_id,
+        player.country_code,
+        hotlap.lap_time_ms
+    FROM ranking_chart_membership
+    JOIN hotlap_personal_best
+      ON hotlap_personal_best.chart_id = ranking_chart_membership.chart_id
+    JOIN hotlap ON hotlap.id = hotlap_personal_best.hotlap_id
+    JOIN player ON player.id = hotlap.player_id
+    WHERE ranking_chart_membership.ranking_id = $1
+),
+records AS (
+    SELECT chart_id, lap_time_ms AS record_ms
+    FROM eligible
+    WHERE chart_position = 1
+),
+scoring_laps AS (
+    SELECT
+        eligible.*,
+        ROW_NUMBER() OVER (
+            PARTITION BY chart_id, country_code
+            ORDER BY chart_position
+        ) AS country_position
+    FROM eligible
+    WHERE chart_position <= {nation_max_points}
+      AND country_code IS NOT NULL
+),
+contributors AS (
+    SELECT
+        scoring_laps.chart_id,
+        scoring_laps.player_id,
+        scoring_laps.country_code,
+        scoring_laps.chart_position,
+        scoring_laps.lap_time_ms,
+        records.record_ms
+    FROM scoring_laps
+    JOIN records USING (chart_id)
+    WHERE scoring_laps.country_position <= {nation_driver_limit}
+)
+",
+        nation_max_points = rules.nation_max_points,
+        nation_driver_limit = rules.nation_driver_limit
+    )
+}
+
+#[derive(Debug, sea_orm::FromQueryResult)]
+pub struct NationContribution {
+    #[sea_orm(nested)]
+    pub player: Player,
+    pub points: i64,
+    pub contributing_charts: i64,
+    pub handicap_ms: Milliseconds,
+}
+
+/// Aggregated personal result produced by the ranking calculation.
+#[derive(Debug, Clone, PartialEq, sea_orm::FromQueryResult)]
+pub struct PersonalRankingRow {
+    pub position: i64,
+    pub player_id: i64,
+    pub lfs_username: String,
+    pub display_name: String,
+    /// Validated as the row is read, like every other country column.
+    pub country_code: Option<CountryCode>,
+    pub flag_code: Option<FlagCode>,
+    pub completed_charts: i64,
+    pub handicap_ms: Milliseconds,
+}
+
+/// Aggregated national result produced by the ranking calculation.
+#[derive(Debug, Clone, PartialEq, sea_orm::FromQueryResult)]
+pub struct NationRankingRow {
+    pub position: i64,
+    /// Validated as the row is read. Not optional: the query that produces
+    /// these rows excludes players with no nation.
+    pub country_code: CountryCode,
+    pub points: i64,
+    pub handicap_ms: Milliseconds,
+    pub contributing_laps: i64,
+    pub contributing_charts: i64,
+}
+
+/// A player's current personal best for one chart selected by a ranking.
+#[derive(Debug, FromQueryResult)]
+pub struct PersonalChartBest {
+    #[sea_orm(nested)]
+    pub hotlap: Hotlap,
+    pub position: i64,
+    pub distance_to_benchmark_ms: Milliseconds,
+    pub distance_to_world_record_ms: Milliseconds,
+}
+
+/// A personal ranking row with its presentation badges.
+pub struct PersonalStanding {
+    pub row: PersonalRankingRow,
+    pub badges: Vec<PlayerBadge>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[sqlx::test(migrator = "lfsplanet_core::db::MIGRATOR")]
+    #[cfg_attr(not(feature = "test-database"), ignore = "requires PostgreSQL")]
+    async fn configured_benchmark_agrees_between_chart_details_and_all_standings(
+        pool: sqlx::PgPool,
+    ) -> anyhow::Result<()> {
+        sqlx::raw_sql(crate::test_support::FIXTURE_SQL)
+            .execute(&pool)
+            .await?;
+        let database = sea_orm::SqlxPostgresConnector::from_sqlx_postgres_pool(pool.clone());
+        let hotlap = crate::models::hotlap::Entity::find()
+            .one(&database)
+            .await?
+            .unwrap();
+        crate::models::Hotlap::validate_owned_for_testing(&database, hotlap.id, hotlap.player_id)
+            .await?;
+        sqlx::query("UPDATE player SET country_code = 'GB'")
+            .execute(&pool)
+            .await?;
+        let player = lfsplanet_core::models::player::Entity::find_by_id(hotlap.player_id)
+            .one(&database)
+            .await?
+            .unwrap();
+        for (percent, expected_gap) in [(107, -4200), (109, -5400)] {
+            sqlx::query("UPDATE ranking SET benchmark_percent = $1")
+                .bind(percent)
+                .execute(&pool)
+                .await?;
+            let ranking = Model::find(&database, hotlap.era_id, "all").await?.unwrap();
+            assert_eq!(ranking.chart_count(&database).await?, 1);
+            let bests = ranking
+                .list_personal_chart_bests(&database, &player)
+                .await?;
+            assert_eq!(bests.len(), 1);
+            assert_eq!(bests[0].distance_to_benchmark_ms.as_millis(), expected_gap);
+            assert_eq!(bests[0].distance_to_world_record_ms, Milliseconds::ZERO);
+            let personal = ranking.personal(&database).await?;
+            assert_eq!(personal[0].row.completed_charts, 1);
+            assert_eq!(personal[0].row.handicap_ms.as_millis(), expected_gap);
+            let nations = ranking.nations(&database).await?;
+            assert_eq!(nations[0].contributing_charts, 1);
+            assert_eq!(nations[0].points, 10);
+            assert_eq!(nations[0].handicap_ms.as_millis(), expected_gap);
+            let contributors = ranking.list_nation_contributions(&database, "GB").await?;
+            assert_eq!(contributors[0].handicap_ms.as_millis(), expected_gap);
+            assert_eq!(contributors[0].player.id, personal[0].row.player_id);
+            assert_eq!(
+                contributors[0]
+                    .player
+                    .country_code
+                    .as_ref()
+                    .map(lfsplanet_core::country::CountryCode::as_str),
+                Some("GB")
+            );
+        }
+        Ok(())
     }
 }

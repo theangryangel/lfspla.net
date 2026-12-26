@@ -1,5 +1,6 @@
 use super::*;
 use crate::models::event::source::Change;
+use lfsplanet_lfs_net_leagues::{Event, Season};
 use sea_orm::SqlxPostgresConnector;
 use time::{Duration, macros::datetime};
 
