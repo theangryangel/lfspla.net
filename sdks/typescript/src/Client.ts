@@ -16,7 +16,6 @@ import { TeamsClient } from "./api/resources/teams/client/Client.js";
 import { TrackLocationsClient } from "./api/resources/trackLocations/client/Client.js";
 import { TracksClient } from "./api/resources/tracks/client/Client.js";
 import { VehiclesClient } from "./api/resources/vehicles/client/Client.js";
-import { WebhooksClient } from "./api/resources/webhooks/client/Client.js";
 import { ZincClient } from "./api/resources/zinc/client/Client.js";
 import type { BaseClientOptions, BaseRequestOptions } from "./BaseClient.js";
 import {
@@ -46,7 +45,6 @@ export class LfsplanetApiClient {
   protected _events: EventsClient | undefined;
   protected _authentication: AuthenticationClient | undefined;
   protected _personalAccessTokens: PersonalAccessTokensClient | undefined;
-  protected _webhooks: WebhooksClient | undefined;
   protected _zinc: ZincClient | undefined;
   protected _stats: StatsClient | undefined;
   protected _teams: TeamsClient | undefined;
@@ -108,10 +106,6 @@ export class LfsplanetApiClient {
     return (this._personalAccessTokens ??= new PersonalAccessTokensClient(
       this._options,
     ));
-  }
-
-  public get webhooks(): WebhooksClient {
-    return (this._webhooks ??= new WebhooksClient(this._options));
   }
 
   public get zinc(): ZincClient {

@@ -2,6 +2,7 @@
 
 mod types;
 mod web;
+mod worker;
 
 #[cfg(test)]
 use lfsplanet_core::settings::StorageLocation;
@@ -10,6 +11,7 @@ pub use lfsplanet_hotlaps::settings::HotlapSettings;
 pub use lfsplanet_zinc::ZincSettings;
 pub(crate) use types::PublicBaseUrl;
 pub use web::WebSettings;
+pub use worker::WorkerSettings;
 
 use std::path::Path;
 
@@ -28,6 +30,9 @@ pub struct Settings {
     pub database: DatabaseSettings,
     /// How the API process presents itself over HTTP.
     pub web: WebSettings,
+    /// How the background job worker polls PostgreSQL.
+    #[serde(default)]
+    pub worker: WorkerSettings,
     /// How the application reaches lfs.net: API credentials and request limits.
     #[serde(default)]
     pub lfs_net: lfsplanet_lfs_net_api::Config,

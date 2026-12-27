@@ -5,7 +5,6 @@ use axum::{
     extract::{Path, State},
     http::StatusCode,
 };
-use lfsplanet_hotlaps::models::badge::rebuild_published_badges;
 
 #[utoipa::path(
     delete,
@@ -31,15 +30,10 @@ pub(crate) async fn remove(
     State(state): State<HotlapsApiState>,
     AuthenticatedPlayer(player): AuthenticatedPlayer,
 ) -> Result<StatusCode, ApiError> {
-    let (era_id, published) =
-        lfsplanet_hotlaps::models::Hotlap::delete_owned(&state.database, hotlap_id, player.id)
-            .await
-            .map_err(ApiError::database)?
-            .ok_or_else(|| ApiError::not_found("hotlap_not_found", "Hotlap"))?;
-
-    if published {
-        rebuild_published_badges(&state.database, era_id).await;
-    }
+    let _ = lfsplanet_hotlaps::models::Hotlap::delete_owned(&state.database, hotlap_id, player.id)
+        .await
+        .map_err(ApiError::database)?
+        .ok_or_else(|| ApiError::not_found("hotlap_not_found", "Hotlap"))?;
 
     Ok(StatusCode::NO_CONTENT)
 }

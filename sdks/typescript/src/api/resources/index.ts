@@ -32,7 +32,5 @@ export * from "./tracks/client/requests/index.js";
 export * as vehicles from "./vehicles/index.js";
 export * from "./vehicles/client/requests/index.js";
 export * from "./vehicles/types/index.js";
-export * as webhooks from "./webhooks/index.js";
-export * from "./webhooks/client/requests/index.js";
 export * as zinc from "./zinc/index.js";
 export * from "./zinc/client/requests/index.js";

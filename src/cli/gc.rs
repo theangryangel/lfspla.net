@@ -13,7 +13,7 @@ use tower_sessions_sqlx_store::PostgresStore;
     ArgGroup::new("targets")
         .required(true)
         .multiple(true)
-        .args(["sessions", "access_tokens", "storage", "all"])
+        .args(["sessions", "access_tokens", "storage", "jobs", "all"])
 ))]
 #[command(group(ArgGroup::new("mode").required(true).args(["yes", "dry_run"])))]
 pub(crate) struct GcArgs {
@@ -26,6 +26,9 @@ pub(crate) struct GcArgs {
     /// Attachment objects without references, older than --storage-max-age-hours.
     #[arg(long)]
     storage: bool,
+    /// Finished jobs (done or failed) older than --job-max-age-days.
+    #[arg(long)]
+    jobs: bool,
     /// Every target.
     #[arg(long)]
     all: bool,
@@ -35,6 +38,9 @@ pub(crate) struct GcArgs {
     /// Minimum age of an unreferenced storage object before it is eligible.
     #[arg(long, value_name = "HOURS", default_value_t = 24)]
     storage_max_age_hours: u64,
+    /// Days a done or failed job is retained.
+    #[arg(long, value_name = "DAYS", default_value_t = 30, value_parser = value_parser!(u32).range(1..))]
+    job_max_age_days: u32,
     /// Delete everything eligible.
     #[arg(long)]
     yes: bool,
@@ -73,6 +79,12 @@ pub(crate) async fn run(args: &Args, options: &GcArgs) -> anyhow::Result<()> {
                 options.storage_max_age_hours,
             )
             .await,
+        );
+    }
+    if options.all || options.jobs {
+        record(
+            "jobs",
+            jobs(&database, options.job_max_age_days, delete).await,
         );
     }
     if failures.is_empty() {
@@ -121,6 +133,22 @@ async fn access_tokens(
             .await
             .context("failed to count stale personal access tokens")?;
         println!("access-tokens\twould-delete\t{stale}");
+    }
+    Ok(())
+}
+
+async fn jobs(
+    database: &DatabaseConnection,
+    max_age_days: u32,
+    delete: bool,
+) -> anyhow::Result<()> {
+    let cutoff = time::OffsetDateTime::now_utc() - time::Duration::days(max_age_days.into());
+    if delete {
+        let deleted = lfsplanet_jobs::prune_finished(database, cutoff).await?;
+        tracing::info!(deleted, "finished jobs pruned");
+    } else {
+        let stale = lfsplanet_jobs::count_finished(database, cutoff).await?;
+        println!("jobs\twould-delete\t{stale}");
     }
     Ok(())
 }

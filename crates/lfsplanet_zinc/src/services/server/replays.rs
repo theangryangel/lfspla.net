@@ -1,5 +1,5 @@
 //! Captures LFS `Saved MP replay - <key>` system messages and mirrors the
-//! published `.mpr` from the host into attachment storage.
+//! published `.mpr` from the host into attachment storage via the job queue.
 
 use std::{sync::Arc, time::Duration};
 
@@ -11,20 +11,18 @@ use insim::{
     insim::{Mso, MsoUserType},
 };
 use lfsplanet_core::models::attachment;
+use lfsplanet_jobs::{EnqueueOptions, EnqueueOutcome, Identity, Job, Outcome, Processor};
 use object_store::ObjectStore;
 use sea_orm::{ConnectionTrait, DatabaseConnection, DbBackend, Statement, TransactionTrait};
+use serde::{Deserialize, Serialize};
 use time::{OffsetDateTime, format_description::BorrowedFormatItem, macros::format_description};
 
 const SAVED_PREFIX: &str = "Saved MP replay - ";
 const MAX_KEY_LEN: usize = 128;
 const MAX_REPLAY_BYTES: usize = 50 * 1024 * 1024;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
-const INITIAL_DELAY: Duration = Duration::from_secs(15);
-const RETRY_DELAYS: &[Duration] = &[
-    Duration::from_secs(20),
-    Duration::from_secs(40),
-    Duration::from_secs(60),
-];
+const INITIAL_DELAY: time::Duration = time::Duration::seconds(15);
+const MAX_ATTEMPTS: i32 = 4;
 const MINUTE_OFFSETS: &[i64] = &[0, 1, -1, 2];
 const STAMP_FORMAT: &[BorrowedFormatItem<'_>] =
     format_description!("[year][month][day]_[hour][minute]");
@@ -35,6 +33,42 @@ pub struct SavedReplay {
     pub key: String,
     pub track: Track,
     pub observed_at: OffsetDateTime,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MirrorZincReplay {
+    pub round_id: i64,
+    pub key: String,
+    #[serde(with = "time::serde::rfc3339")]
+    pub observed_at: OffsetDateTime,
+}
+
+impl Job for MirrorZincReplay {
+    const KIND: &'static str = "zinc.mirror_replay";
+}
+
+impl MirrorZincReplay {
+    pub async fn enqueue<C: ConnectionTrait>(
+        database: &C,
+        round_id: i64,
+        key: String,
+        observed_at: OffsetDateTime,
+    ) -> anyhow::Result<EnqueueOutcome> {
+        lfsplanet_jobs::enqueue_with_options(
+            database,
+            Self {
+                round_id,
+                key,
+                observed_at,
+            },
+            EnqueueOptions {
+                run_at: Some(OffsetDateTime::now_utc() + INITIAL_DELAY),
+                max_attempts: Some(MAX_ATTEMPTS),
+                identity: Some(Identity::Key(round_id.to_string())),
+            },
+        )
+        .await
+    }
 }
 
 /// Parses a system `IS_MSO` message of the form `Saved MP replay - FE3_race_3L_1R_0F`.
@@ -82,26 +116,23 @@ pub(crate) fn candidate_filenames(key: &str, observed_at: OffsetDateTime) -> Vec
 
 /// Probes the LFS host's static replay URL and mirrors matched `.mpr` files
 /// into attachment storage.
-#[derive(Clone)]
-pub(crate) struct ReplayFetcher {
+pub struct ZincReplayMirroring {
     database: DatabaseConnection,
     object_store: Arc<dyn ObjectStore>,
     base_url: String,
     client: reqwest::Client,
-    initial_delay: Duration,
-    retry_delays: Vec<Duration>,
 }
 
-impl std::fmt::Debug for ReplayFetcher {
+impl std::fmt::Debug for ZincReplayMirroring {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("ReplayFetcher")
+        f.debug_struct("ZincReplayMirroring")
             .field("base_url", &self.base_url)
             .finish_non_exhaustive()
     }
 }
 
-impl ReplayFetcher {
-    pub(crate) fn new(
+impl ZincReplayMirroring {
+    pub fn new(
         database: DatabaseConnection,
         object_store: Arc<dyn ObjectStore>,
         base_url: &str,
@@ -118,77 +149,7 @@ impl ReplayFetcher {
             object_store,
             base_url: trimmed.to_owned(),
             client,
-            initial_delay: INITIAL_DELAY,
-            retry_delays: RETRY_DELAYS.to_vec(),
         })
-    }
-
-    /// Spawn a background task to probe, download, and attach the replay for `round_id`.
-    pub(crate) fn spawn(&self, round_id: i64, replay: SavedReplay) {
-        let fetcher = self.clone();
-        drop(tokio::spawn(async move {
-            if let Err(error) = fetcher.fetch_and_attach(round_id, &replay).await {
-                tracing::warn!(
-                    round = round_id,
-                    key = %replay.key,
-                    error = format!("{error:#}"),
-                    "failed to mirror race replay"
-                );
-            }
-        }));
-    }
-
-    async fn fetch_and_attach(&self, round_id: i64, replay: &SavedReplay) -> anyhow::Result<bool> {
-        if !self.initial_delay.is_zero() {
-            tokio::time::sleep(self.initial_delay).await;
-        }
-        let candidates = candidate_filenames(&replay.key, replay.observed_at);
-        let attempts = self.retry_delays.len() + 1;
-        for attempt in 0..attempts {
-            if let Some((filename, bytes)) = self.probe_and_download(&candidates).await? {
-                let size = bytes.len();
-                let transaction = self.database.begin().await?;
-                let stored = attachment::Model::store_with_filename(
-                    &transaction,
-                    self.object_store.as_ref(),
-                    bytes,
-                    "mpr",
-                    "application/octet-stream",
-                    Some(&filename),
-                    Some(&filename),
-                )
-                .await?;
-                let _ = transaction
-                    .execute_raw(Statement::from_sql_and_values(
-                        DbBackend::Postgres,
-                        "UPDATE zinc_round
-                         SET replay_attachment_id = $1
-                         WHERE id = $2 AND replay_attachment_id IS NULL",
-                        [stored.id.into(), round_id.into()],
-                    ))
-                    .await?;
-                transaction.commit().await?;
-                tracing::info!(
-                    round = round_id,
-                    %filename,
-                    attachment_id = stored.id,
-                    bytes = size,
-                    "race replay mirrored"
-                );
-                return Ok(true);
-            }
-            if let Some(&delay) = self.retry_delays.get(attempt)
-                && !delay.is_zero()
-            {
-                tokio::time::sleep(delay).await;
-            }
-        }
-        tracing::warn!(
-            round = round_id,
-            key = %replay.key,
-            "published race replay not found after probing"
-        );
-        Ok(false)
     }
 
     async fn probe_and_download(
@@ -233,6 +194,64 @@ impl ReplayFetcher {
             return Ok(Some((filename.clone(), bytes)));
         }
         Ok(None)
+    }
+}
+
+impl Processor for ZincReplayMirroring {
+    type Job = MirrorZincReplay;
+
+    async fn process(&self, job: MirrorZincReplay) -> anyhow::Result<Outcome> {
+        let needs_replay = self
+            .database
+            .query_one_raw(Statement::from_sql_and_values(
+                DbBackend::Postgres,
+                "SELECT 1 FROM zinc_round WHERE id = $1 AND replay_attachment_id IS NULL",
+                [job.round_id.into()],
+            ))
+            .await?
+            .is_some();
+        if !needs_replay {
+            return Ok(Outcome::Done);
+        }
+
+        let candidates = candidate_filenames(&job.key, job.observed_at);
+        let Some((filename, bytes)) = self.probe_and_download(&candidates).await? else {
+            return Ok(Outcome::Retry {
+                after: None,
+                detail: format!("published race replay `{}` not found", job.key),
+            });
+        };
+
+        let size = bytes.len();
+        let transaction = self.database.begin().await?;
+        let stored = attachment::Model::store_with_filename(
+            &transaction,
+            self.object_store.as_ref(),
+            bytes,
+            "mpr",
+            "application/octet-stream",
+            Some(&filename),
+            Some(&filename),
+        )
+        .await?;
+        let _ = transaction
+            .execute_raw(Statement::from_sql_and_values(
+                DbBackend::Postgres,
+                "UPDATE zinc_round
+                 SET replay_attachment_id = $1
+                 WHERE id = $2 AND replay_attachment_id IS NULL",
+                [stored.id.into(), job.round_id.into()],
+            ))
+            .await?;
+        transaction.commit().await?;
+        tracing::info!(
+            round = job.round_id,
+            %filename,
+            attachment_id = stored.id,
+            bytes = size,
+            "race replay mirrored"
+        );
+        Ok(Outcome::Done)
     }
 }
 

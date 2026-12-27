@@ -14,7 +14,7 @@ WHERE source = 'upload'
   AND state = 'pending'
   AND attempt_count < 5
 ON CONFLICT (kind, identity_key)
-    WHERE identity_key IS NOT NULL AND state IN ('pending', 'running')
+    WHERE identity_key IS NOT NULL AND state = 'pending'
     DO NOTHING;
 
 DROP INDEX hotlap_validation_queue_idx;

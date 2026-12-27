@@ -35,8 +35,9 @@ pub enum EnqueueOutcome {
     Deduplicated,
 }
 
-/// Deduplication strategy scoped to `(J::KIND, identity_key)` among active
-/// (`pending` / `running`) jobs. Done and failed jobs are ignored.
+/// Deduplication strategy scoped to `(J::KIND, identity_key)` among `pending`
+/// jobs. Running, done, and failed jobs are ignored so dirty-flag jobs can be
+/// re-enqueued while an earlier run is in flight.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Identity {
     Key(String),
@@ -88,7 +89,7 @@ pub async fn enqueue_with_options<C: ConnectionTrait, J: Job>(
             "INSERT INTO job (kind, identity_key, payload, max_attempts, run_at)
              VALUES ($1, $2, $3, $4, $5)
              ON CONFLICT (kind, identity_key)
-                 WHERE identity_key IS NOT NULL AND state IN ('pending', 'running')
+                 WHERE identity_key IS NOT NULL AND state = 'pending'
                  DO NOTHING
              RETURNING id",
             [
@@ -262,4 +263,41 @@ fn default_backoff(attempt: i32) -> time::Duration {
     let shift = u32::try_from(attempt.saturating_sub(1)).unwrap_or(0).min(7);
     let secs = (30_i64.saturating_mul(1_i64 << shift)).min(3600);
     time::Duration::seconds(secs)
+}
+
+pub async fn count_finished<C: ConnectionTrait>(
+    database: &C,
+    finished_before: OffsetDateTime,
+) -> anyhow::Result<u64> {
+    let row = database
+        .query_one_raw(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "SELECT count(*) AS stale
+             FROM job
+             WHERE state IN ('done', 'failed')
+               AND finished_at < $1",
+            [finished_before.into()],
+        ))
+        .await
+        .context("failed to count finished jobs")?
+        .context("finished job count returned no row")?;
+    let count: i64 = row.try_get("", "stale")?;
+    Ok(u64::try_from(count.max(0)).unwrap_or(0))
+}
+
+pub async fn prune_finished<C: ConnectionTrait>(
+    database: &C,
+    finished_before: OffsetDateTime,
+) -> anyhow::Result<u64> {
+    let result = database
+        .execute_raw(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "DELETE FROM job
+             WHERE state IN ('done', 'failed')
+               AND finished_at < $1",
+            [finished_before.into()],
+        ))
+        .await
+        .context("failed to prune finished jobs")?;
+    Ok(result.rows_affected())
 }

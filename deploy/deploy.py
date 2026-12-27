@@ -128,7 +128,7 @@ files.template(
 
 for unit in (
     "lfsplanet-web.service",
-    "lfsplanet-validator.service",
+    "lfsplanet-worker.service",
     "lfsplanet-maintenance.service",
     "lfsplanet-maintenance.timer",
 ):
@@ -189,6 +189,19 @@ files.rsync(
     flags=["-ac", "--chown=root:root", "--chmod=D755,F644"],
 )
 
+# Retire the legacy validator unit name if present on an existing host.
+server.shell(
+    name="Remove superseded lfsplanet-validator.service if present",
+    commands=[
+        """
+        if [ -f /etc/systemd/system/lfsplanet-validator.service ]; then
+            systemctl disable --now lfsplanet-validator.service || true
+            rm -f /etc/systemd/system/lfsplanet-validator.service
+        fi
+        """
+    ],
+)
+
 systemd.daemon_reload(name="Reload systemd after lfsplanet unit changes")
 
 # The maintenance page covers the whole site, static frontend included: the
@@ -228,7 +241,7 @@ server.shell(
 for service in (
     "lfsplanet-maintenance.timer",
     "lfsplanet-maintenance.service",
-    "lfsplanet-validator.service",
+    "lfsplanet-worker.service",
     "lfsplanet-web.service",
 ):
     systemd.service(
@@ -263,8 +276,8 @@ systemd.service(
 )
 
 systemd.service(
-    name="Enable and restart the lfsplanet validator",
-    service="lfsplanet-validator.service",
+    name="Enable and restart the lfsplanet worker",
+    service="lfsplanet-worker.service",
     running=True,
     restarted=True,
     enabled=True,

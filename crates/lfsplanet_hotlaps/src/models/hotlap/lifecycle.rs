@@ -113,7 +113,9 @@ WHERE (
             chart.rerank_personal_bests(database).await?;
         }
         // Even a slower published lap changes the "exactly one hotlap" badge.
-        crate::models::badge::request_badge_refresh(database, era_id).await?;
+        crate::services::rebuild_badges::RebuildEraBadges::enqueue(database, era_id)
+            .await
+            .map_err(|error| DbErr::Custom(error.to_string()))?;
         Ok(())
     }
 
@@ -156,7 +158,9 @@ LIMIT 1
             ))
             .await?;
         chart.rerank_personal_bests(database).await?;
-        crate::models::badge::request_badge_refresh(database, era_id).await?;
+        crate::services::rebuild_badges::RebuildEraBadges::enqueue(database, era_id)
+            .await
+            .map_err(|error| DbErr::Custom(error.to_string()))?;
         Ok(())
     }
 

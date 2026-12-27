@@ -7,7 +7,7 @@ use axum::{
     extract::{Path, State},
     http::StatusCode,
 };
-use lfsplanet_hotlaps::models::{badge::rebuild_published_badges, hotlap::TestValidationError};
+use lfsplanet_hotlaps::models::hotlap::TestValidationError;
 
 #[utoipa::path(
     post,
@@ -56,8 +56,6 @@ pub(crate) async fn validate_for_testing(
         TestValidationError::Database(error) => ApiError::database(error),
     })?
     .ok_or_else(|| ApiError::not_found("hotlap_not_found", "Hotlap"))?;
-    // Rebuild badges after publishing, as the background validator does.
-    rebuild_published_badges(&state.database, hotlap.era_id).await;
 
     let attachments = crate::load_for_hotlaps(&state.database, [&hotlap]).await?;
     Ok(Json(
