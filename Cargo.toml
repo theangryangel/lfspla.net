@@ -89,7 +89,7 @@ regex = "1"
 reqwest = { version = "0.13", default-features = false, features = ["json", "rustls", "stream"] }
 sea-orm = { version = "2", features = ["macros", "runtime-tokio-rustls", "sqlx-postgres", "with-json", "with-time", "with-uuid"] }
 serde = { version = "1", features = ["derive"] }
-serde-saphyr = "2.0"
+serde-saphyr = "3.0"
 serde_json = "1"
 serde_urlencoded = "0.7"
 sha2 = "0.11"
