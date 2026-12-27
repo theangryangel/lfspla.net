@@ -64,7 +64,7 @@ insim = { git = "https://github.com/theangryangel/insim.rs.git", rev = "7df38384
 insim_core = { git = "https://github.com/theangryangel/insim.rs.git", rev = "7df38384e2010e6a4b9a29c45d3cddf38ad3042e", features = ["serde"] }
 insim_extra = { git = "https://github.com/theangryangel/insim.rs.git", rev = "7df38384e2010e6a4b9a29c45d3cddf38ad3042e" }
 insim_pth = { git = "https://github.com/theangryangel/insim.rs.git", rev = "7df38384e2010e6a4b9a29c45d3cddf38ad3042e" }
-itertools = "0.15"
+itertools = "0.16"
 lfsplanet_api_core = { path = "crates/lfsplanet_api_core" }
 lfsplanet_api_hotlaps = { path = "crates/lfsplanet_api_hotlaps" }
 lfsplanet_api_pubstat = { path = "crates/lfsplanet_api_pubstat" }
