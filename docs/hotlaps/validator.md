@@ -5,6 +5,9 @@
 ## Configuration
 
 ```yaml
+worker:
+  poll_interval_seconds: 2
+
 hotlaps:
   allow_uploads: true # set false to return 503 uploads_paused on new uploads
   allow_test_validation: false # dev only; must stay false in production
@@ -14,7 +17,6 @@ hotlaps:
     wine_executable: /usr/bin/wine
     bubblewrap_executable: /usr/bin/bwrap
   validation:
-    poll_interval_seconds: 2
     timeout_seconds: 300
 ```
 

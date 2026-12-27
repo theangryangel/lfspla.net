@@ -23,9 +23,9 @@ Enqueue jobs inside any SeaORM connection or transaction with
 a per-processor worker count and optional per-process [`Runner::max_concurrency`],
 [`Runner::poll_interval`], and [`Runner::lease_timeout`].
 
-Each `Job::KIND` may only be registered once per runner. Active jobs
-(`pending` or `running`) with the same `(kind, identity_key)` are deduplicated;
-`done` and `failed` jobs are ignored.
+Each `Job::KIND` may only be registered once per runner. Pending jobs with the
+same `(kind, identity_key)` are deduplicated; `running`, `done`, and `failed`
+jobs are ignored.
 
 ## Tests
 

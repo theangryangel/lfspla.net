@@ -41,12 +41,11 @@ The daily `lfsplanet-maintenance.timer` runs:
 
 ```sh
 lfsplanet gc --all --yes
-lfsplanet hotlaps rebadge --pending
 lfsplanet race-calendar sync
 lfsplanet vehicles sync-mods
 ```
 
-`gc` cleans expired sessions (`--sessions`), stale/revoked PATs (`--access-tokens`, default >90 days), and unreferenced storage objects (`--storage`, default >24h). Use `--dry-run` instead of `--yes` to preview.
+`gc` cleans expired sessions (`--sessions`), stale/revoked PATs (`--access-tokens`, default >90 days), unreferenced storage objects (`--storage`, default >24h), and finished jobs (`--jobs`, default >30 days). Use `--dry-run` instead of `--yes` to preview.
 
 ## Player restrictions
 

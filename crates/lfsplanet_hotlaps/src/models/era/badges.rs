@@ -7,9 +7,7 @@ use crate::models::{
     ranking::{self, RankingBadgeDefinition, RankingBadgeQualification, RankingFilter},
 };
 use lfsplanet_core::models::badge::{self, CalculatedAward, PlayerBadge};
-use sea_orm::{
-    ConnectionTrait, DatabaseConnection, DbBackend, EntityTrait, Statement, TransactionTrait,
-};
+use sea_orm::{ConnectionTrait, DatabaseConnection, EntityTrait, TransactionTrait};
 use std::collections::HashMap;
 
 /// How many leading world record positions are awarded a badge.
@@ -35,13 +33,6 @@ impl Era {
         let count =
             lfsplanet_core::models::badge::Model::replace_era(&transaction, self.id, calculated)
                 .await?;
-        transaction
-            .execute_raw(Statement::from_sql_and_values(
-                DbBackend::Postgres,
-                "DELETE FROM era_badge_refresh WHERE era_id = $1",
-                [self.id.into()],
-            ))
-            .await?;
         transaction.commit().await?;
         Ok(count)
     }

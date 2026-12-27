@@ -8,6 +8,9 @@ web:
   cookie_secure: true
   #site_notice: "Hold on tight. Uploads are currently paused in preparation for LFS World migration."
 
+worker:
+  poll_interval_seconds: 2
+
 storage:
   object_store_root: {{ object_store_root | tojson }}
 
@@ -21,7 +24,6 @@ hotlaps:
     wine_executable: "/usr/bin/wine"
     bubblewrap_executable: "/usr/bin/bwrap"
   validation:
-    poll_interval_seconds: 2
     timeout_seconds: 300
 {% if oauth_client_id %}
 

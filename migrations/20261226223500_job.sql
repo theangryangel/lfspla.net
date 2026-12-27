@@ -21,6 +21,6 @@ CREATE INDEX job_running_locked
     ON job (kind, locked_at)
     WHERE state = 'running';
 
-CREATE UNIQUE INDEX job_identity_active
+CREATE UNIQUE INDEX job_identity_pending
     ON job (kind, identity_key)
-    WHERE identity_key IS NOT NULL AND state IN ('pending', 'running');
+    WHERE identity_key IS NOT NULL AND state = 'pending';

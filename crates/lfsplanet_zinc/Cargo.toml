@@ -18,6 +18,7 @@ futures = { workspace = true }
 insim = { workspace = true, features = ["tokio"] }
 insim_extra = { workspace = true }
 lfsplanet_core = { workspace = true }
+lfsplanet_jobs = { workspace = true }
 object_store = { workspace = true }
 rand = { workspace = true }
 reqwest = { workspace = true }

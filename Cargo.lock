@@ -2689,6 +2689,7 @@ dependencies = [
  "insim",
  "insim_extra",
  "lfsplanet_core",
+ "lfsplanet_jobs",
  "object_store",
  "rand 0.10.5",
  "reqwest 0.13.5",

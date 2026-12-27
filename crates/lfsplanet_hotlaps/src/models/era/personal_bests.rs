@@ -35,7 +35,10 @@ ORDER BY
             ))
             .await?;
         self.rerank_personal_bests(database).await?;
-        crate::models::badge::request_badge_refresh(database, self.id).await
+        crate::services::rebuild_badges::RebuildEraBadges::enqueue(database, self.id)
+            .await
+            .map_err(|error| DbErr::Custom(error.to_string()))?;
+        Ok(())
     }
 
     /// Re-ranks every chart in this era.

@@ -77,14 +77,11 @@ provisioning or install the `rsync` package on the host.
 See [operations](../docs/operations.md#deployment-and-releases) for release checks
 and failures, and [backups](runbooks/backups.md) for backup checks and recovery.
 
-For the relational badge migration and rebadge sequence, see the
-[badge rollout runbook](runbooks/catalogue-badges.md).
-
 ## Event imports
 
 Event imports run as a step of the daily `lfsplanet-maintenance.timer`
-(`race-calendar sync`), alongside garbage collection, pending badge refreshes and
-Vehicle Mod synchronization.
+(`race-calendar sync`), alongside garbage collection and Vehicle Mod
+synchronization.
 Inspect `journalctl -u lfsplanet-maintenance.service` for import reports and failures.
 For an immediate event-only refresh, run `lfsplanet race-calendar sync` with
 the deployed configuration.

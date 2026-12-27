@@ -68,9 +68,6 @@ pub(crate) struct RebadgeScope {
     /// Rebuild every era currently open for hotlap uploads.
     #[arg(long)]
     pub(crate) open: bool,
-    /// Retry eras whose queued badge refresh has not completed.
-    #[arg(long)]
-    pub(crate) pending: bool,
     /// Rebuild one era; repeat this option to select multiple eras.
     #[arg(long = "era", value_name = "ID")]
     pub(crate) eras: Vec<lfsplanet_hotlaps::era_slug::EraSlug>,

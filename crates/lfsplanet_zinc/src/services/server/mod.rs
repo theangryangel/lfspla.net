@@ -23,7 +23,9 @@ pub(crate) mod store;
 mod ui;
 pub(crate) mod zinc;
 
-use std::{sync::Arc, time::Duration};
+pub use replays::{MirrorZincReplay, ZincReplayMirroring};
+
+use std::time::Duration;
 
 use anyhow::{Context, anyhow, bail};
 use insim::{
@@ -32,7 +34,6 @@ use insim::{
     insim::{Isi, IsiFlags, Mtc},
 };
 use insim_extra::kitcar::{Host, error::HostError, host::ServiceHandle};
-use object_store::ObjectStore;
 use sea_orm::DatabaseConnection;
 use time::OffsetDateTime;
 use tokio::sync::mpsc;
@@ -48,11 +49,7 @@ const WRITER_DRAIN_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Verify seeded combos, connect to LFS, and run ZINC (or any active special
 /// event) until the connection closes.
-pub async fn run(
-    settings: &ZincSettings,
-    database: &DatabaseConnection,
-    object_store: Arc<dyn ObjectStore>,
-) -> anyhow::Result<()> {
+pub async fn run(settings: &ZincSettings, database: &DatabaseConnection) -> anyhow::Result<()> {
     let announcer = settings
         .announcer
         .as_ref()
@@ -64,12 +61,7 @@ pub async fn run(
         settings.restart_after(),
     );
     rotation.ensure_ready().await?;
-    let replay_fetcher = settings
-        .replay_base_url
-        .as_deref()
-        .map(|base_url| replays::ReplayFetcher::new(database.clone(), object_store, base_url))
-        .transpose()?;
-    let (store, writer) = store::Store::spawn(database.clone(), replay_fetcher);
+    let (store, writer) = store::Store::spawn(database.clone(), settings.replay_base_url.is_some());
 
     let address = settings.insim_address.as_str();
     let stream = tokio::time::timeout(CONNECT_TIMEOUT, tokio::net::TcpStream::connect(address))

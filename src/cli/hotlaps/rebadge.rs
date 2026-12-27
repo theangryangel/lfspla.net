@@ -14,11 +14,6 @@ use std::collections::HashSet;
 pub(super) async fn run(args: &Args, scope: &RebadgeScope) -> anyhow::Result<()> {
     let settings = Settings::load(&args.config)?;
     let database = db::connect(&settings.database, 2).await?;
-    if scope.pending {
-        return lfsplanet_hotlaps::models::badge::retry_badge_refreshes(&database)
-            .await
-            .context("pending badge refreshes remain");
-    }
     let eras = era::Entity::find()
         .order_by_asc(era::Column::Id)
         .all(&database)

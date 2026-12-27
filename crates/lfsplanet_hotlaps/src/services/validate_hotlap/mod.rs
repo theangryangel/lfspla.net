@@ -73,7 +73,6 @@ impl Processor for HotlapValidation {
         };
 
         let hotlap_id = hotlap.id;
-        let era_id = hotlap.era_id;
         tracing::info!(hotlap_id, "validating hotlap");
 
         let deadline = self
@@ -132,9 +131,6 @@ impl Processor for HotlapValidation {
             hotlap.consider_personal_best(&transaction).await?;
         }
         transaction.commit().await?;
-        if published {
-            crate::models::badge::rebuild_published_badges(&self.database, era_id).await;
-        }
         Ok(Outcome::Done)
     }
 }

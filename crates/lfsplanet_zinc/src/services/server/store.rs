@@ -13,7 +13,7 @@ use tokio::{sync::mpsc, task::JoinHandle};
 
 pub(crate) use super::ui::top::TopTarget;
 use super::{
-    replays::{ReplayFetcher, SavedReplay},
+    replays::{MirrorZincReplay, SavedReplay},
     ui::{
         dialog::paginate,
         top::{TopEntry, TopPage},
@@ -58,10 +58,11 @@ impl Store {
     /// The writer task runs until every [`Store`] clone is dropped.
     pub(crate) fn spawn(
         database: DatabaseConnection,
-        replay_fetcher: Option<ReplayFetcher>,
+        mirror_replays: bool,
     ) -> (Self, JoinHandle<()>) {
         let (sender, mut receiver) = mpsc::unbounded_channel();
         let mut writer = Writer::new(database.clone());
+        let writer_db = database.clone();
         let task = tokio::spawn(async move {
             let mut last_round: Option<LastRound> = None;
             while let Some(command) = receiver.recv().await {
@@ -78,9 +79,9 @@ impl Store {
                                     has_replay: replay.is_some(),
                                 });
                                 if let Some(replay) = replay
-                                    && let Some(fetcher) = &replay_fetcher
+                                    && mirror_replays
                                 {
-                                    fetcher.spawn(round_id, replay);
+                                    enqueue_replay_mirror(&writer_db, round_id, &replay).await;
                                 }
                             }
                             Err(error) => {
@@ -120,8 +121,8 @@ impl Store {
                                         key = %replay.key,
                                         "attached replay key to recorded race"
                                     );
-                                    if let Some(fetcher) = &replay_fetcher {
-                                        fetcher.spawn(round.id, replay);
+                                    if mirror_replays {
+                                        enqueue_replay_mirror(&writer_db, round.id, &replay).await;
                                     }
                                 }
                             }
@@ -269,6 +270,19 @@ impl Store {
             me_uname: uname.to_owned(),
             me_page,
         })
+    }
+}
+
+async fn enqueue_replay_mirror(database: &DatabaseConnection, round_id: i64, replay: &SavedReplay) {
+    if let Err(error) =
+        MirrorZincReplay::enqueue(database, round_id, replay.key.clone(), replay.observed_at).await
+    {
+        tracing::warn!(
+            round = round_id,
+            key = %replay.key,
+            error = format!("{error:#}"),
+            "failed to enqueue race replay mirror job"
+        );
     }
 }
 
