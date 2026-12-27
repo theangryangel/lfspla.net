@@ -53,22 +53,24 @@
 		<li class="space-y-2 pl-1">
 			<h3 class="font-semibold">Sign in and upload</h3>
 			<p class="leading-relaxed text-muted-foreground">
-				Sign in with the LFS account used to record your replay. Choose
-				<strong class="font-medium text-foreground">
-					Upload hotlap or drag
-				</strong>
-				in an open era's page toolbar, then select or drop your .spr files. You can
-				upload more than one replay at a time.
+				Sign in with the LFS account used to record your replay. Open
+				{#if era}<a href={`${base}/submissions`}>
+						Upload replays
+					</a>{:else}<strong class="font-medium text-foreground">
+						Upload replays
+					</strong>{/if}
+				in an open era's toolbar, then drop your .spr files anywhere on the page or
+				choose files. You can upload more than one replay at a time.
 			</p>
 		</li>
 		<li class="space-y-2 pl-1">
 			<h3 class="font-semibold">Check the result</h3>
 			<p class="leading-relaxed text-muted-foreground">
-				Uploading is followed by validation. Visit
+				Each upload is queued for HLVC validation and updates live on
 				{#if era}<a href={`${base}/submissions`}>My submissions</a>{:else}My
-					submissions in your chosen era{/if} to check progress or read why a replay
-				wasn't accepted. Validated personal bests appear on the matching chart and
-				contribute to eligible rankings.
+					submissions in your chosen era{/if} once finished, showing your rank or
+				why a replay wasn't accepted. Validated personal bests appear on the matching
+				chart and contribute to eligible rankings.
 			</p>
 		</li>
 	</ol>

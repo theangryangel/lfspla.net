@@ -16,11 +16,11 @@
 	import PageIdentity from '#lib/components/app/PageIdentity.svelte';
 	import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
 	import CheckIcon from '@lucide/svelte/icons/check';
+	import UploadIcon from '@lucide/svelte/icons/upload';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import EraIdentity from '#lib/components/app/EraIdentity.svelte';
 	import CombinationCard from '#lib/components/app/CombinationCard.svelte';
 	import { delta } from '#lib/format.js';
-	import HotlapUpload from '#lib/components/app/HotlapUpload.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import type { LayoutProps } from './$types';
 
@@ -83,10 +83,14 @@
 		page.route.id === '/hotlaps/[era]/submissions',
 	);
 	const onRankingIndex = $derived(page.route.id === '/hotlaps/[era]/rankings');
-	// Support bookmarks to the former chart and ranking picker entry points.
+	// Support bookmarks to the former chart, ranking picker, and upload entry points.
 	afterNavigate(({ shallow, to }) => {
 		if (shallow) return;
 		const url = new URL((to?.url ?? page.url).href);
+		if (url.searchParams.get('upload') === '1') {
+			void goto(`${base}/submissions`, { replace: true });
+			return;
+		}
 		const value = url.searchParams.get('discipline');
 		const discipline: HotLapDiscipline | undefined =
 			value === 'circuit' || value === 'drag' ? value : undefined;
@@ -124,7 +128,15 @@
 </script>
 
 {#snippet eraActions()}
-	<HotlapUpload era={data.era} />
+	{#if data.era.open}
+		<a
+			href={`${base}/submissions`}
+			class="racing-tab inline-flex items-center gap-1.5 border-b-2 border-transparent py-3 whitespace-nowrap text-foreground transition-colors hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+		>
+			<UploadIcon class="size-4" aria-hidden="true" />
+			Upload replays
+		</a>
+	{/if}
 	<EraIdentity stats={data.eraStats} class="hidden self-stretch 2xl:flex" />
 {/snippet}
 
