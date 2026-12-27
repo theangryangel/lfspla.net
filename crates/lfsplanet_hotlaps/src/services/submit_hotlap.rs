@@ -222,6 +222,16 @@ mod tests {
         bytes.into()
     }
 
+    async fn validation_job_count(pool: &sqlx::PgPool) -> anyhow::Result<i64> {
+        use lfsplanet_jobs::Job;
+        Ok(
+            sqlx::query_scalar("SELECT COUNT(*) FROM job WHERE kind = $1")
+                .bind(crate::services::validate_hotlap::ValidateHotlap::KIND)
+                .fetch_one(pool)
+                .await?,
+        )
+    }
+
     #[sqlx::test(migrator = "lfsplanet_core::db::MIGRATOR")]
     #[cfg_attr(not(feature = "test-database"), ignore = "requires PostgreSQL")]
     async fn admission_requires_an_improvement_on_the_confirmed_pb(
@@ -273,7 +283,7 @@ mod tests {
         // Rejections must happen before either a replay object or database row is stored.
         assert_eq!(crate::test_support::count(&pool, "hotlap").await?, 1);
         assert_eq!(crate::test_support::count(&pool, "attachment").await?, 1);
-        assert_eq!(crate::test_support::count(&pool, "job").await?, 0);
+        assert_eq!(validation_job_count(&pool).await?, 0);
         use futures::TryStreamExt;
         assert!(store.list(None).try_collect::<Vec<_>>().await?.is_empty());
 
@@ -312,7 +322,7 @@ mod tests {
             replay(40, "new-driver"),
         )
         .await?;
-        assert_eq!(crate::test_support::count(&pool, "job").await?, 3);
+        assert_eq!(validation_job_count(&pool).await?, 3);
         Ok(())
     }
 }
