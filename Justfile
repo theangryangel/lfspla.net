@@ -206,7 +206,18 @@ seed:
     docker compose up -d --wait postgres
     cargo run --locked -- -c planet.yaml migrate
     cargo run --locked -- -c planet.yaml vehicles sync-mods
-    cargo run --locked -- -c planet.yaml seed assets/tracks/*.yaml assets/vehicles/*.yaml assets/eras/*.yaml assets/community/*.yaml assets/badges/*.yaml assets/zinc/classes.yaml assets/zinc/tracks/*.yaml assets/zinc/events/*.yaml --yes
+    shopt -s nullglob
+    seed_files=(
+        assets/tracks/*.yaml
+        assets/vehicles/*.yaml
+        assets/eras/*.yaml
+        assets/community/*.yaml
+        assets/badges/*.yaml
+        assets/zinc/classes.yaml
+        assets/zinc/tracks/*.yaml
+        assets/zinc/events/*.yaml
+    )
+    cargo run --locked -- -c planet.yaml seed "${seed_files[@]}" --yes
 
 # Generate demo data and import community-card template previews.
 demo:
