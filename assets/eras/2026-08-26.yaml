@@ -9,9 +9,9 @@ installation: "0.8"
 opens_at: "2026-08-26T00:00:00Z"
 version: ">=0.8C,<0.9"
 rankings:
-  - id: test
-    title: Test Mod Rank
-    description: Test ranking for the 0.8 development series.
+  - id: mods
+    title: Mod Rank
+    description: Curated vehicle mods across the Main Hotlap Rank track selection.
     rules:
       benchmark_percent: 103
       nation_max_points: 10
@@ -20,54 +20,85 @@ rankings:
       type: matrix
       tracks:
         - BL1
-        - SO1
         - SO2
-        - SO3
-        - SO4
+        - SO4R
         - SO5
         - FE1
         - FE2
         - FE3
-        - FE4
+        - FE4R
         - KY1
         - KY2
         - KY3
         - WE1
-        - AS2
-        - AS3
-        - AS4
-        - AS5
-      vehicles: [1DFF72]
-  - id: car-radix-p6
-    title: Radix P6 Test Mod Rank
-    description: Test ranking for the 0.8 development series.
-    rules:
-      benchmark_percent: 103
-      nation_max_points: 10
-      nation_driver_limit: 3
-    combinations:
-      type: matrix
-      tracks:
-        - BL1
-        - SO1
-        - SO2
-        - SO3
-        - SO4
-        - SO5
-        - FE1
-        - FE2
-        - FE3
-        - FE4
-        - KY1
-        - KY2
-        - KY3
-        - WE1
-        - AS2
+        - WE1R
+        - WE2
+        - WE6
+        - AS1
         - AS3
         - AS4
         - AS5
         - RO1
-      vehicles: [1BCF4F]
+        - RO2
+        - RO3
+        - RO7
+        - RO11
+      vehicles:
+        - "1BCF4F"
+        - "1DFF72"
+        - "256994"
+        - "2D8D16"
+        - "2D8F2A"
+        - "2DC3B3"
+        - "33C881"
+        - "343381"
+        - "41A2A0"
+        - "440CB0"
+        - "4B83B7"
+        - "4D8E4C"
+        - "4EA759"
+        - "4F25E3"
+        - "511C29"
+        - "5587CD"
+        - "56D573"
+        - "5E9E67"
+        - "639406"
+        - "640C27"
+        - "6450B4"
+        - "6C995F"
+        - "702A5D"
+        - "71E9A5"
+        - "72441B"
+        - "79E657"
+        - "82B303"
+        - "882A02"
+        - "898A50"
+        - "8A8457"
+        - "8E9739"
+        - "9283E8"
+        - "93B221"
+        - "9719CE"
+        - "99D573"
+        - "9E7FBA"
+        - "9FE8E6"
+        - "A4C485"
+        - "A6DFB4"
+        - "A90406"
+        - "A949F9"
+        - "AE6AAD"
+        - "B488FE"
+        - "B7B8DC"
+        - "B92DF2"
+        - "B9747E"
+        - "BD69B6"
+        - "C0D120"
+        - "C4CF5C"
+        - "DC52A5"
+        - "E28E9A"
+        - "F1A4EF"
+        - "F7BE47"
+        - "F88735"
+        - "FAC497"
   - id: mhr
     title: Main Hotlap Rank
     description: A varied selection of 18 charts, pairing each standard car with a selected track configuration.
@@ -252,7 +283,7 @@ rankings:
           vehicles: [FO8, FXR, XRR, FZR, BF1]
   - id: car-uf1
     title: UF 1000 Rank
-    description: A selection of 18 track configurations driven in the UF 1000.
+    description: A selection of 25 track configurations driven in the UF 1000.
     rules:
       benchmark_percent: 103
       nation_max_points: 10
@@ -274,14 +305,21 @@ rankings:
         - KY2
         - KY3
         - WE1
+        - WE2
+        - WE6
         - AS2
         - AS3
         - AS4
         - AS5
+        - RO1
+        - RO2
+        - RO3
+        - RO7
+        - RO11
       vehicles: [UF1]
   - id: car-xfg
     title: XF GTI Rank
-    description: A selection of 18 track configurations driven in the XF GTI.
+    description: A selection of 25 track configurations driven in the XF GTI.
     rules:
       benchmark_percent: 103
       nation_max_points: 10
@@ -303,14 +341,21 @@ rankings:
         - KY2
         - KY3
         - WE1
+        - WE2
+        - WE6
         - AS2
         - AS3
         - AS4
         - AS5
+        - RO1
+        - RO2
+        - RO3
+        - RO7
+        - RO11
       vehicles: [XFG]
   - id: car-xrg
     title: XR GT Rank
-    description: A selection of 18 track configurations driven in the XR GT.
+    description: A selection of 25 track configurations driven in the XR GT.
     rules:
       benchmark_percent: 103
       nation_max_points: 10
@@ -332,14 +377,21 @@ rankings:
         - KY2
         - KY3
         - WE1
+        - WE2
+        - WE6
         - AS2
         - AS3
         - AS4
         - AS5
+        - RO1
+        - RO2
+        - RO3
+        - RO7
+        - RO11
       vehicles: [XRG]
   - id: car-lx4
     title: LX4 Rank
-    description: A selection of 18 track configurations driven in the LX4.
+    description: A selection of 25 track configurations driven in the LX4.
     rules:
       benchmark_percent: 103
       nation_max_points: 10
@@ -361,14 +413,21 @@ rankings:
         - KY2
         - KY3
         - WE1
+        - WE2
+        - WE6
         - AS2
         - AS3
         - AS4
         - AS5
+        - RO1
+        - RO2
+        - RO3
+        - RO7
+        - RO11
       vehicles: [LX4]
   - id: car-lx6
     title: LX6 Rank
-    description: A selection of 18 track configurations driven in the LX6.
+    description: A selection of 25 track configurations driven in the LX6.
     rules:
       benchmark_percent: 103
       nation_max_points: 10
@@ -390,14 +449,21 @@ rankings:
         - KY2
         - KY3
         - WE1
+        - WE2
+        - WE6
         - AS2
         - AS3
         - AS4
         - AS5
+        - RO1
+        - RO2
+        - RO3
+        - RO7
+        - RO11
       vehicles: [LX6]
   - id: car-rb4
     title: RB4 GT Rank
-    description: A selection of 18 track configurations driven in the RB4 GT.
+    description: A selection of 25 track configurations driven in the RB4 GT.
     rules:
       benchmark_percent: 103
       nation_max_points: 10
@@ -419,14 +485,21 @@ rankings:
         - KY2
         - KY3
         - WE1
+        - WE2
+        - WE6
         - AS2
         - AS3
         - AS4
         - AS5
+        - RO1
+        - RO2
+        - RO3
+        - RO7
+        - RO11
       vehicles: [RB4]
   - id: car-fxo
     title: FXO Turbo Rank
-    description: A selection of 18 track configurations driven in the FXO Turbo.
+    description: A selection of 25 track configurations driven in the FXO Turbo.
     rules:
       benchmark_percent: 103
       nation_max_points: 10
@@ -448,14 +521,21 @@ rankings:
         - KY2
         - KY3
         - WE1
+        - WE2
+        - WE6
         - AS2
         - AS3
         - AS4
         - AS5
+        - RO1
+        - RO2
+        - RO3
+        - RO7
+        - RO11
       vehicles: [FXO]
   - id: car-xrt
     title: XR GT Turbo Rank
-    description: A selection of 18 track configurations driven in the XR GT Turbo.
+    description: A selection of 25 track configurations driven in the XR GT Turbo.
     rules:
       benchmark_percent: 103
       nation_max_points: 10
@@ -477,14 +557,21 @@ rankings:
         - KY2
         - KY3
         - WE1
+        - WE2
+        - WE6
         - AS2
         - AS3
         - AS4
         - AS5
+        - RO1
+        - RO2
+        - RO3
+        - RO7
+        - RO11
       vehicles: [XRT]
   - id: car-rac
     title: RaceAbout Rank
-    description: A selection of 18 track configurations driven in the RaceAbout.
+    description: A selection of 25 track configurations driven in the RaceAbout.
     rules:
       benchmark_percent: 103
       nation_max_points: 10
@@ -506,14 +593,21 @@ rankings:
         - KY2
         - KY3
         - WE1
+        - WE2
+        - WE6
         - AS2
         - AS3
         - AS4
         - AS5
+        - RO1
+        - RO2
+        - RO3
+        - RO7
+        - RO11
       vehicles: [RAC]
   - id: car-fz5
     title: FZ50 Rank
-    description: A selection of 18 track configurations driven in the FZ50.
+    description: A selection of 25 track configurations driven in the FZ50.
     rules:
       benchmark_percent: 103
       nation_max_points: 10
@@ -535,14 +629,21 @@ rankings:
         - KY2
         - KY3
         - WE1
+        - WE2
+        - WE6
         - AS2
         - AS3
         - AS4
         - AS5
+        - RO1
+        - RO2
+        - RO3
+        - RO7
+        - RO11
       vehicles: [FZ5]
   - id: car-ufr
     title: UF GTR Rank
-    description: A selection of 18 track configurations driven in the UF GTR.
+    description: A selection of 25 track configurations driven in the UF GTR.
     rules:
       benchmark_percent: 103
       nation_max_points: 10
@@ -564,14 +665,21 @@ rankings:
         - KY2
         - KY3
         - WE1
+        - WE2
+        - WE6
         - AS2
         - AS3
         - AS4
         - AS5
+        - RO1
+        - RO2
+        - RO3
+        - RO7
+        - RO11
       vehicles: [UFR]
   - id: car-xfr
     title: XF GTR Rank
-    description: A selection of 18 track configurations driven in the XF GTR.
+    description: A selection of 25 track configurations driven in the XF GTR.
     rules:
       benchmark_percent: 103
       nation_max_points: 10
@@ -593,14 +701,21 @@ rankings:
         - KY2
         - KY3
         - WE1
+        - WE2
+        - WE6
         - AS2
         - AS3
         - AS4
         - AS5
+        - RO1
+        - RO2
+        - RO3
+        - RO7
+        - RO11
       vehicles: [XFR]
   - id: car-fxr
     title: FXO GTR Rank
-    description: A selection of 18 track configurations driven in the FXO GTR.
+    description: A selection of 25 track configurations driven in the FXO GTR.
     rules:
       benchmark_percent: 103
       nation_max_points: 10
@@ -622,14 +737,21 @@ rankings:
         - KY2
         - KY3
         - WE1
+        - WE2
+        - WE6
         - AS2
         - AS3
         - AS4
         - AS5
+        - RO1
+        - RO2
+        - RO3
+        - RO7
+        - RO11
       vehicles: [FXR]
   - id: car-xrr
     title: XR GTR Rank
-    description: A selection of 18 track configurations driven in the XR GTR.
+    description: A selection of 25 track configurations driven in the XR GTR.
     rules:
       benchmark_percent: 103
       nation_max_points: 10
@@ -651,14 +773,21 @@ rankings:
         - KY2
         - KY3
         - WE1
+        - WE2
+        - WE6
         - AS2
         - AS3
         - AS4
         - AS5
+        - RO1
+        - RO2
+        - RO3
+        - RO7
+        - RO11
       vehicles: [XRR]
   - id: car-fzr
     title: FZ50 GTR Rank
-    description: A selection of 18 track configurations driven in the FZ50 GTR.
+    description: A selection of 25 track configurations driven in the FZ50 GTR.
     rules:
       benchmark_percent: 103
       nation_max_points: 10
@@ -680,14 +809,21 @@ rankings:
         - KY2
         - KY3
         - WE1
+        - WE2
+        - WE6
         - AS2
         - AS3
         - AS4
         - AS5
+        - RO1
+        - RO2
+        - RO3
+        - RO7
+        - RO11
       vehicles: [FZR]
   - id: car-mrt
     title: MRT5 Rank
-    description: A selection of 18 track configurations driven in the MRT5.
+    description: A selection of 25 track configurations driven in the MRT5.
     rules:
       benchmark_percent: 103
       nation_max_points: 10
@@ -709,14 +845,21 @@ rankings:
         - KY2
         - KY3
         - WE1
+        - WE2
+        - WE6
         - AS2
         - AS3
         - AS4
         - AS5
+        - RO1
+        - RO2
+        - RO3
+        - RO7
+        - RO11
       vehicles: [MRT]
   - id: car-fbm
     title: Formula BMW FB02 Rank
-    description: A selection of 18 track configurations driven in the Formula BMW FB02.
+    description: A selection of 25 track configurations driven in the Formula BMW FB02.
     rules:
       benchmark_percent: 103
       nation_max_points: 10
@@ -738,14 +881,21 @@ rankings:
         - KY2
         - KY3
         - WE1
+        - WE2
+        - WE6
         - AS2
         - AS3
         - AS4
         - AS5
+        - RO1
+        - RO2
+        - RO3
+        - RO7
+        - RO11
       vehicles: [FBM]
   - id: car-fox
     title: Formula XR Rank
-    description: A selection of 18 track configurations driven in the Formula XR.
+    description: A selection of 25 track configurations driven in the Formula XR.
     rules:
       benchmark_percent: 103
       nation_max_points: 10
@@ -767,14 +917,21 @@ rankings:
         - KY2
         - KY3
         - WE1
+        - WE2
+        - WE6
         - AS2
         - AS3
         - AS4
         - AS5
+        - RO1
+        - RO2
+        - RO3
+        - RO7
+        - RO11
       vehicles: [FOX]
   - id: car-fo8
     title: Formula V8 Rank
-    description: A selection of 18 track configurations driven in the Formula V8.
+    description: A selection of 25 track configurations driven in the Formula V8.
     rules:
       benchmark_percent: 103
       nation_max_points: 10
@@ -796,14 +953,21 @@ rankings:
         - KY2
         - KY3
         - WE1
+        - WE2
+        - WE6
         - AS2
         - AS3
         - AS4
         - AS5
+        - RO1
+        - RO2
+        - RO3
+        - RO7
+        - RO11
       vehicles: [FO8]
   - id: car-bf1
     title: BMW Sauber F1.06 Rank
-    description: A selection of 18 track configurations driven in the BMW Sauber F1.06.
+    description: A selection of 25 track configurations driven in the BMW Sauber F1.06.
     rules:
       benchmark_percent: 103
       nation_max_points: 10
@@ -825,10 +989,17 @@ rankings:
         - KY2
         - KY3
         - WE1
+        - WE2
+        - WE6
         - AS2
         - AS3
         - AS4
         - AS5
+        - RO1
+        - RO2
+        - RO3
+        - RO7
+        - RO11
       vehicles: [BF1]
   - id: drag
     discipline: drag
