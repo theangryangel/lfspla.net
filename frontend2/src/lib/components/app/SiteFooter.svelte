@@ -12,9 +12,8 @@
 		},
 		{ title: 'Explore', links: exploreLinks },
 		{
-			title: 'Project',
+			title: 'Community',
 			links: [
-				{ label: 'API docs', href: '/api/docs' },
 				{
 					label: 'Forum',
 					href: 'https://www.lfs.net/forum/565-LFS-Planet-Forum',
@@ -23,6 +22,13 @@
 					label: 'Report a problem',
 					href: 'https://www.lfs.net/forum/565-LFS-Planet-Forum',
 				},
+			],
+		},
+		{
+			title: 'Developers',
+			links: [
+				{ label: 'API docs', href: '/api/docs' },
+				{ label: 'Job queue', href: '/queue' },
 				{
 					label: 'Get involved',
 					href: 'https://github.com/theangryangel/lfspla.net/blob/main/CONTRIBUTING.md',
@@ -52,7 +58,7 @@
 					</a>.
 				</p>
 			</div>
-			<div class="grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3">
+			<div class="grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-4">
 				{#each groups as group (group.title)}
 					<nav aria-label={`Footer ${group.title.toLowerCase()}`}>
 						<ul class="space-y-1.5">

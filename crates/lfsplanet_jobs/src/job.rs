@@ -301,3 +301,108 @@ pub async fn prune_finished<C: ConnectionTrait>(
         .context("failed to prune finished jobs")?;
     Ok(result.rows_affected())
 }
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct QueueKindStats {
+    pub kind: String,
+    /// Pending jobs whose `run_at <= now`, ready to be claimed by a worker.
+    pub ready: u64,
+    /// Pending jobs whose `run_at > now` (debounced, snoozed, or waiting on retry backoff).
+    pub scheduled: u64,
+    /// Jobs currently locked and executing.
+    pub running: u64,
+    /// Earliest `run_at` among `ready` jobs, if any.
+    pub oldest_ready_at: Option<OffsetDateTime>,
+    /// Jobs finished with `done` within the requested recent window.
+    pub completed_recent: u64,
+    /// Jobs finished with `failed` within the requested recent window.
+    pub failed_recent: u64,
+}
+
+/// Aggregate queue depth and recent throughput for the given `kinds`.
+///
+/// Only the requested `kinds` are queried and returned, preserving input order
+/// and zero-filling kinds that currently have no matching rows. Never reads job
+/// payloads, identity keys, or error details.
+pub async fn queue_stats<C: ConnectionTrait>(
+    database: &C,
+    kinds: &[&str],
+    recent_window: Duration,
+) -> anyhow::Result<Vec<QueueKindStats>> {
+    if kinds.is_empty() {
+        return Ok(Vec::new());
+    }
+    let now = OffsetDateTime::now_utc();
+    let window = time::Duration::try_from(recent_window).context("recent_window is too large")?;
+    let recent_since = now - window;
+    let kind_values: Vec<String> = kinds.iter().map(|kind| (*kind).to_owned()).collect();
+    let rows = database
+        .query_all_raw(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "WITH requested AS (
+                 SELECT kind, ord
+                 FROM unnest($1::text[]) WITH ORDINALITY AS t(kind, ord)
+             ),
+             pending AS (
+                 SELECT kind,
+                        count(*) FILTER (WHERE run_at <= $2) AS ready,
+                        count(*) FILTER (WHERE run_at > $2) AS scheduled,
+                        min(run_at) FILTER (WHERE run_at <= $2) AS oldest_ready_at
+                 FROM job
+                 WHERE state = 'pending'
+                   AND kind = ANY($1::text[])
+                 GROUP BY kind
+             ),
+             running AS (
+                 SELECT kind, count(*) AS running
+                 FROM job
+                 WHERE state = 'running'
+                   AND kind = ANY($1::text[])
+                 GROUP BY kind
+             ),
+             recent AS (
+                 SELECT kind,
+                        count(*) FILTER (WHERE state = 'done') AS completed_recent,
+                        count(*) FILTER (WHERE state = 'failed') AS failed_recent
+                 FROM job
+                 WHERE state IN ('done', 'failed')
+                   AND kind = ANY($1::text[])
+                   AND finished_at >= $3
+                 GROUP BY kind
+             )
+             SELECT requested.kind,
+                    COALESCE(pending.ready, 0) AS ready,
+                    COALESCE(pending.scheduled, 0) AS scheduled,
+                    COALESCE(running.running, 0) AS running,
+                    pending.oldest_ready_at,
+                    COALESCE(recent.completed_recent, 0) AS completed_recent,
+                    COALESCE(recent.failed_recent, 0) AS failed_recent
+             FROM requested
+             LEFT JOIN pending ON pending.kind = requested.kind
+             LEFT JOIN running ON running.kind = requested.kind
+             LEFT JOIN recent ON recent.kind = requested.kind
+             ORDER BY requested.ord",
+            [kind_values.into(), now.into(), recent_since.into()],
+        ))
+        .await
+        .context("failed to query job queue stats")?;
+
+    rows.into_iter()
+        .map(|row| {
+            let ready: i64 = row.try_get("", "ready")?;
+            let scheduled: i64 = row.try_get("", "scheduled")?;
+            let running: i64 = row.try_get("", "running")?;
+            let completed_recent: i64 = row.try_get("", "completed_recent")?;
+            let failed_recent: i64 = row.try_get("", "failed_recent")?;
+            Ok(QueueKindStats {
+                kind: row.try_get("", "kind")?,
+                ready: u64::try_from(ready.max(0)).unwrap_or(0),
+                scheduled: u64::try_from(scheduled.max(0)).unwrap_or(0),
+                running: u64::try_from(running.max(0)).unwrap_or(0),
+                oldest_ready_at: row.try_get("", "oldest_ready_at")?,
+                completed_recent: u64::try_from(completed_recent.max(0)).unwrap_or(0),
+                failed_recent: u64::try_from(failed_recent.max(0)).unwrap_or(0),
+            })
+        })
+        .collect()
+}

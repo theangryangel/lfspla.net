@@ -6,7 +6,7 @@ mod runner;
 mod tests;
 
 pub use job::{
-    DEFAULT_MAX_ATTEMPTS, EnqueueOptions, EnqueueOutcome, Identity, Job, Outcome, count_finished,
-    enqueue, enqueue_with_options, prune_finished,
+    DEFAULT_MAX_ATTEMPTS, EnqueueOptions, EnqueueOutcome, Identity, Job, Outcome, QueueKindStats,
+    count_finished, enqueue, enqueue_with_options, prune_finished, queue_stats,
 };
 pub use runner::{Processor, Runner};
