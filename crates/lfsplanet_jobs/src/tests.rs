@@ -12,7 +12,8 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::oneshot;
 
 use crate::{
-    EnqueueOptions, EnqueueOutcome, Identity, Job, Outcome, Processor, Runner, enqueue_with_options,
+    EnqueueOptions, EnqueueOutcome, Identity, Job, Outcome, Processor, Runner,
+    enqueue_with_options, queue_stats,
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -151,6 +152,52 @@ async fn rejects_duplicate_job_kind(pool: sqlx::PgPool) -> anyhow::Result<()> {
         .err()
         .expect("duplicate job kind must error");
     assert!(err.to_string().contains("job kind already registered"));
+    Ok(())
+}
+
+#[sqlx::test(migrator = "lfsplanet_core::db::MIGRATOR")]
+#[cfg_attr(not(feature = "test-database"), ignore = "requires PostgreSQL")]
+async fn queue_stats_aggregates_requested_kinds_only(pool: sqlx::PgPool) -> anyhow::Result<()> {
+    let db = SqlxPostgresConnector::from_sqlx_postgres_pool(pool.clone());
+    let now = time::OffsetDateTime::now_utc();
+
+    // Ready job (older) + ready job (newer) + scheduled job + running + recent done/failed + old done.
+    sqlx::query(
+        "INSERT INTO job (kind, payload, state, run_at, locked_at, finished_at) VALUES
+         ('test.alpha', '{}'::jsonb, 'pending', $1, NULL, NULL),
+         ('test.alpha', '{}'::jsonb, 'pending', $2, NULL, NULL),
+         ('test.alpha', '{}'::jsonb, 'pending', $3, NULL, NULL),
+         ('test.alpha', '{}'::jsonb, 'running', $2, $2, NULL),
+         ('test.alpha', '{}'::jsonb, 'done',    $2, NULL, $2),
+         ('test.alpha', '{}'::jsonb, 'failed',  $2, NULL, $2),
+         ('test.alpha', '{}'::jsonb, 'done',    $4, NULL, $4),
+         ('test.secret', '{}'::jsonb, 'pending', $1, NULL, NULL)",
+    )
+    .bind(now - time::Duration::minutes(5))
+    .bind(now - time::Duration::seconds(10))
+    .bind(now + time::Duration::minutes(5))
+    .bind(now - time::Duration::hours(2))
+    .execute(&pool)
+    .await?;
+
+    let stats = queue_stats(&db, &["test.idle", "test.alpha"], Duration::from_secs(3600)).await?;
+    assert_eq!(stats.len(), 2);
+
+    assert_eq!(stats[0].kind, "test.idle");
+    assert_eq!(stats[0].ready, 0);
+    assert_eq!(stats[0].scheduled, 0);
+    assert_eq!(stats[0].running, 0);
+    assert_eq!(stats[0].oldest_ready_at, None);
+    assert_eq!(stats[0].completed_recent, 0);
+    assert_eq!(stats[0].failed_recent, 0);
+
+    assert_eq!(stats[1].kind, "test.alpha");
+    assert_eq!(stats[1].ready, 2);
+    assert_eq!(stats[1].scheduled, 1);
+    assert_eq!(stats[1].running, 1);
+    assert!(stats[1].oldest_ready_at.is_some());
+    assert_eq!(stats[1].completed_recent, 1);
+    assert_eq!(stats[1].failed_recent, 1);
     Ok(())
 }
 

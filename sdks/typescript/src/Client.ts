@@ -10,6 +10,7 @@ import { EventsClient } from "./api/resources/events/client/Client.js";
 import { HotlapsClient } from "./api/resources/hotlaps/client/Client.js";
 import { PersonalAccessTokensClient } from "./api/resources/personalAccessTokens/client/Client.js";
 import { PlayersClient } from "./api/resources/players/client/Client.js";
+import { QueueClient } from "./api/resources/queue/client/Client.js";
 import { RankingClient } from "./api/resources/ranking/client/Client.js";
 import { StatsClient } from "./api/resources/stats/client/Client.js";
 import { TeamsClient } from "./api/resources/teams/client/Client.js";
@@ -46,6 +47,7 @@ export class LfsplanetApiClient {
   protected _authentication: AuthenticationClient | undefined;
   protected _personalAccessTokens: PersonalAccessTokensClient | undefined;
   protected _zinc: ZincClient | undefined;
+  protected _queue: QueueClient | undefined;
   protected _stats: StatsClient | undefined;
   protected _teams: TeamsClient | undefined;
   protected _trackLocations: TrackLocationsClient | undefined;
@@ -110,6 +112,10 @@ export class LfsplanetApiClient {
 
   public get zinc(): ZincClient {
     return (this._zinc ??= new ZincClient(this._options));
+  }
+
+  public get queue(): QueueClient {
+    return (this._queue ??= new QueueClient(this._options));
   }
 
   public get stats(): StatsClient {

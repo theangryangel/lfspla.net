@@ -7,6 +7,7 @@ pub mod events;
 pub mod me;
 pub mod player_comparison;
 pub mod players;
+pub mod queue;
 pub mod stats;
 pub mod teams;
 pub mod track_locations;
@@ -26,6 +27,7 @@ pub(crate) fn router() -> OpenApiRouter<ApiState> {
         .merge(events::router())
         .merge(me::router())
         .merge(players::router())
+        .merge(queue::router())
         .merge(stats::router())
         .merge(teams::router())
         .merge(track_locations::router())

@@ -20,6 +20,7 @@ export * as personalAccessTokens from "./personalAccessTokens/index.js";
 export * from "./personalAccessTokens/client/requests/index.js";
 export * as players from "./players/index.js";
 export * from "./players/client/requests/index.js";
+export * as queue from "./queue/index.js";
 export * as ranking from "./ranking/index.js";
 export * from "./ranking/client/requests/index.js";
 export * as stats from "./stats/index.js";

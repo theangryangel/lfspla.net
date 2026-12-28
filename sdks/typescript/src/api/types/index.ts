@@ -78,6 +78,8 @@ export * from "./PlayerStatsResponse.js";
 export * from "./PlayerSummary.js";
 export * from "./PlayerTeamResponse.js";
 export * from "./ProfileLinks.js";
+export * from "./QueueKindResponse.js";
+export * from "./QueueStatusResponse.js";
 export * from "./RaceLengthKind.js";
 export * from "./RaceMomentKind.js";
 export * from "./RankingChart.js";
