@@ -6,7 +6,7 @@ combos:
     length: { laps: 3 }
     races: 2
     min_players: 3
-    times:
+    times: &default_times
       - live
       - set: { at: "17:00" }
   - id: south-city-long-entry
@@ -14,6 +14,4 @@ combos:
     length: { laps: 3 }
     races: 2
     min_players: 3
-    times:
-      - live
-      - set: { at: "17:00" }
+    times: *default_times

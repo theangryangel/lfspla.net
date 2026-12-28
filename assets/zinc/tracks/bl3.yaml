@@ -7,7 +7,7 @@ combos:
     races: 2
     start: random
     safety: relaxed
-    times:
+    times: &default_times
       - live
       - set: { at: "12:00" }
   - id: blackwood-rallycross-entry
@@ -17,9 +17,7 @@ combos:
     races: 2
     start: random
     safety: relaxed
-    times:
-      - live
-      - set: { at: "12:00" }
+    times: *default_times
   - id: blackwood-rallycross-tb3
     class: TB3
     vehicles: [F7BE47, RB4]
@@ -27,9 +25,7 @@ combos:
     races: 2
     start: random
     safety: relaxed
-    times:
-      - live
-      - set: { at: "12:00" }
+    times: *default_times
   - id: blackwood-rallycross-tbo
     class: TBO
     vehicles: [9E7FBA]
@@ -37,6 +33,4 @@ combos:
     races: 2
     start: random
     safety: relaxed
-    times:
-      - live
-      - set: { at: "12:00" }
+    times: *default_times

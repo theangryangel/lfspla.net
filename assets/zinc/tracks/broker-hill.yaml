@@ -9,7 +9,7 @@ combos:
     length: { laps: 3 }
     races: 2
     min_players: 3
-    times:
+    times: &default_times
       - set: { at: "05:15", date: 21 Jun, utc: 1 }
       - set: { at: "12:00", date: 21 Jun, utc: 1 }
       - set: { at: "18:30", date: 21 Jun, utc: 1 }
@@ -17,7 +17,4 @@ combos:
     length: { laps: 3 }
     races: 2
     min_players: 3
-    times:
-      - set: { at: "05:15", date: 21 Jun, utc: 1 }
-      - set: { at: "12:00", date: 21 Jun, utc: 1 }
-      - set: { at: "18:30", date: 21 Jun, utc: 1 }
+    times: *default_times
