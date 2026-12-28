@@ -9,7 +9,7 @@ combos:
     length: { laps: 3 }
     races: 2
     min_players: 3
-    times:
+    times: &default_times
       - live
       - set: { at: "08:00", speed: 15 }
       - set: { at: "12:00" }
@@ -18,8 +18,4 @@ combos:
     length: { laps: 3 }
     races: 2
     min_players: 3
-    times:
-      - live
-      - set: { at: "08:00", speed: 15 }
-      - set: { at: "12:00" }
-      - set: { at: "17:00" }
+    times: *default_times

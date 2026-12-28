@@ -6,7 +6,7 @@ combos:
     length: { laps: 3 }
     races: 2
     min_players: 3
-    times:
+    times: &default_times
       - live
       - set: { at: "12:00" }
   - id: westhill-national-entry
@@ -14,9 +14,7 @@ combos:
     length: { laps: 3 }
     races: 2
     min_players: 3
-    times:
-      - live
-      - set: { at: "12:00" }
+    times: *default_times
   - id: westhill-national-fox
     class: Open Wheel
     length: { laps: 3 }
@@ -31,14 +29,10 @@ combos:
     length: { laps: 3 }
     races: 2
     min_players: 3
-    times:
-      - live
-      - set: { at: "12:00" }
+    times: *default_times
   - id: westhill-national-gtr
     class: GTR
     length: { laps: 3 }
     races: 2
     min_players: 3
-    times:
-      - live
-      - set: { at: "12:00" }
+    times: *default_times

@@ -9,7 +9,7 @@ combos:
     length: { laps: 3 }
     races: 2
     safety: suspended
-    times:
+    times: &default_times
       - set: { at: "05:15", date: 21 Jun, utc: 9 }
       - set: { at: "12:00", date: 21 Jun, utc: 9 }
       - set: { at: "18:30", date: 21 Jun, utc: 9 }
@@ -17,16 +17,10 @@ combos:
     length: { laps: 3 }
     races: 2
     safety: suspended
-    times:
-      - set: { at: "05:15", date: 21 Jun, utc: 9 }
-      - set: { at: "12:00", date: 21 Jun, utc: 9 }
-      - set: { at: "18:30", date: 21 Jun, utc: 9 }
+    times: *default_times
   - class: Prototype
     length: { laps: 3 }
     races: 2
     min_players: 3
     safety: suspended
-    times:
-      - set: { at: "05:15", date: 21 Jun, utc: 9 }
-      - set: { at: "12:00", date: 21 Jun, utc: 9 }
-      - set: { at: "18:30", date: 21 Jun, utc: 9 }
+    times: *default_times

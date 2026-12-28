@@ -6,7 +6,7 @@ combos:
     length: { laps: 3 }
     races: 2
     min_players: 3
-    times:
+    times: &default_times
       - live
       - set: { at: "09:00", speed: 20 }
       - set: { at: "12:00" }
@@ -17,12 +17,7 @@ combos:
     length: { laps: 3 }
     races: 2
     min_players: 3
-    times:
-      - live
-      - set: { at: "09:00", speed: 20 }
-      - set: { at: "12:00" }
-      - set: { at: "17:00", date: 21 Mar, utc: 9, speed: 30 }
-      - set: { at: "21:00", date: 21 Mar, utc: 9 }
+    times: *default_times
   - id: kyoto-national-fox
     class: Open Wheel
     length: { laps: 4 }
@@ -36,20 +31,10 @@ combos:
     length: { laps: 3 }
     races: 2
     min_players: 3
-    times:
-      - live
-      - set: { at: "09:00", speed: 20 }
-      - set: { at: "12:00" }
-      - set: { at: "17:00", date: 21 Mar, utc: 9, speed: 30 }
-      - set: { at: "21:00", date: 21 Mar, utc: 9 }
+    times: *default_times
   - id: kyoto-national-tbo
     class: TBO
     length: { laps: 3 }
     races: 2
     min_players: 3
-    times:
-      - live
-      - set: { at: "09:00", speed: 20 }
-      - set: { at: "12:00" }
-      - set: { at: "17:00", date: 21 Mar, utc: 9, speed: 30 }
-      - set: { at: "21:00", date: 21 Mar, utc: 9 }
+    times: *default_times

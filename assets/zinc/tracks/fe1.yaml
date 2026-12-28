@@ -7,7 +7,7 @@ combos:
     races: 2
     start: reverse
     must_pit: true
-    times:
+    times: &default_times
       - live
       - set: { at: "09:00", speed: 20 }
       - set: { at: "12:00" }
@@ -19,9 +19,4 @@ combos:
     races: 2
     start: reverse
     must_pit: true
-    times:
-      - live
-      - set: { at: "09:00", speed: 20 }
-      - set: { at: "12:00" }
-      - set: { at: "17:10", date: 21 Mar, utc: -5, speed: 30 }
-      - set: { at: "21:00", date: 21 Mar, utc: -5 }
+    times: *default_times

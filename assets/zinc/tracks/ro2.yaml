@@ -5,7 +5,7 @@ combos:
     class: Beginner
     length: { laps: 3 }
     races: 2
-    times:
+    times: &default_times
       - set: { at: "04:05", date: 21 Jun, utc: 1, speed: 15 }
       - set: { at: "04:25", date: 21 Jun, utc: 1, speed: 25 }
       - set: { at: "08:00", date: 21 Jun, utc: 1, speed: 15 }
@@ -13,39 +13,24 @@ combos:
     class: Entry
     length: { laps: 3 }
     races: 2
-    times:
-      - set: { at: "04:05", date: 21 Jun, utc: 1, speed: 15 }
-      - set: { at: "04:25", date: 21 Jun, utc: 1, speed: 25 }
-      - set: { at: "08:00", date: 21 Jun, utc: 1, speed: 15 }
+    times: *default_times
   - id: rockingham-international-gt2
     class: GT2
     length: { laps: 3 }
     races: 2
-    times:
-      - set: { at: "04:05", date: 21 Jun, utc: 1, speed: 15 }
-      - set: { at: "04:25", date: 21 Jun, utc: 1, speed: 25 }
-      - set: { at: "08:00", date: 21 Jun, utc: 1, speed: 15 }
+    times: *default_times
   - id: rockingham-international-super-touring-gt2
     class: Super Touring
     length: { laps: 3 }
     races: 2
-    times:
-      - set: { at: "04:05", date: 21 Jun, utc: 1, speed: 15 }
-      - set: { at: "04:25", date: 21 Jun, utc: 1, speed: 25 }
-      - set: { at: "08:00", date: 21 Jun, utc: 1, speed: 15 }
+    times: *default_times
   - id: rockingham-international-tb3-tbo
     class: TB3
     length: { laps: 3 }
     races: 2
-    times:
-      - set: { at: "04:05", date: 21 Jun, utc: 1, speed: 15 }
-      - set: { at: "04:25", date: 21 Jun, utc: 1, speed: 25 }
-      - set: { at: "08:00", date: 21 Jun, utc: 1, speed: 15 }
+    times: *default_times
   - id: rockingham-international-tbo
     class: TBO
     length: { laps: 3 }
     races: 2
-    times:
-      - set: { at: "04:05", date: 21 Jun, utc: 1, speed: 15 }
-      - set: { at: "04:25", date: 21 Jun, utc: 1, speed: 25 }
-      - set: { at: "08:00", date: 21 Jun, utc: 1, speed: 15 }
+    times: *default_times
