@@ -243,7 +243,7 @@ deploy-frontend:
 
 # Build and deploy the standalone ZINC InSim server binary.
 deploy-zinc:
-    cargo build --locked --release --bin lfsplanet-zinc
+    cargo build --locked --release -p lfsplanet_zinc_insim --bin lfsplanet-zinc
     uv run --directory deploy --with-requirements requirements.txt pyinfra inventory.py zinc.py
 
 # Deploy catalogue definitions and artwork, and synchronize Vehicle Mods.

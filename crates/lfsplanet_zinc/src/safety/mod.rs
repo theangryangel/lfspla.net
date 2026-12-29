@@ -45,7 +45,7 @@ const BLUE_FLAG_YIELD_BONUS: i32 = 3;
 const MAX_BLUE_FLAG_YIELD_BONUS: i32 = 9;
 
 /// Flags that disqualify a classified finish from clean-finish credit.
-pub(crate) const DISQUALIFIED: RaceConfirmFlags = RaceConfirmFlags::PENALTY_DT
+pub const DISQUALIFIED: RaceConfirmFlags = RaceConfirmFlags::PENALTY_DT
     .union(RaceConfirmFlags::PENALTY_SG)
     .union(RaceConfirmFlags::DID_NOT_PIT);
 

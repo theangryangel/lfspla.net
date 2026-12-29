@@ -14,11 +14,8 @@ pub mod badges;
 pub mod fixtures;
 pub mod load;
 pub mod locations;
-mod sync_mods;
 pub mod tracks;
 pub mod vehicles;
-
-pub use sync_mods::sync_mods;
 
 use sea_orm::{DatabaseConnection, DatabaseTransaction, TransactionTrait};
 use serde::{Deserialize, Serialize};

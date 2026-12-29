@@ -17,20 +17,13 @@ path = "src/bin/planet.rs"
 test = false
 bench = false
 
-[[bin]]
-name = "lfsplanet-zinc"
-path = "src/bin/zinc.rs"
-# XXX: re-enable if we add tests to the bin
-test = false
-bench = false
-
 [features]
 default = ["aws"]
 aws = ["object_store/aws"]
 azure = ["object_store/azure"]
 gcp = ["object_store/gcp"]
 http = ["object_store/http"]
-test-database = ["lfsplanet_api_hotlaps/test-database", "lfsplanet_api_pubstat/test-database", "lfsplanet_api_zinc/test-database", "lfsplanet_core/test-database", "lfsplanet_hotlaps/test-database", "lfsplanet_jobs/test-database", "lfsplanet_race_calendar/test-database", "lfsplanet_zinc/test-database"]
+test-database = ["lfsplanet_core/test-database", "lfsplanet_core_api/test-database", "lfsplanet_hotlaps/test-database", "lfsplanet_hotlaps_api/test-database", "lfsplanet_jobs/test-database", "lfsplanet_pubstat_api/test-database", "lfsplanet_race_calendar/test-database", "lfsplanet_zinc/test-database", "lfsplanet_zinc_api/test-database"]
 
 [workspace]
 members = ["crates/*"]
@@ -65,22 +58,22 @@ insim_core = { git = "https://github.com/theangryangel/insim.rs.git", rev = "7df
 insim_extra = { git = "https://github.com/theangryangel/insim.rs.git", rev = "7df38384e2010e6a4b9a29c45d3cddf38ad3042e" }
 insim_pth = { git = "https://github.com/theangryangel/insim.rs.git", rev = "7df38384e2010e6a4b9a29c45d3cddf38ad3042e" }
 itertools = "0.16"
-lfsplanet_api_core = { path = "crates/lfsplanet_api_core" }
-lfsplanet_api_hotlaps = { path = "crates/lfsplanet_api_hotlaps" }
-lfsplanet_api_pubstat = { path = "crates/lfsplanet_api_pubstat" }
-lfsplanet_api_zinc = { path = "crates/lfsplanet_api_zinc" }
+lfsplanet_axum = { path = "crates/lfsplanet_axum" }
 lfsplanet_core = { path = "crates/lfsplanet_core" }
-lfsplanet_country_ext = { path = "crates/lfsplanet_country_ext", features = ["openapi", "sea-orm"] }
+lfsplanet_core_api = { path = "crates/lfsplanet_core_api" }
 lfsplanet_game_version_req = { path = "crates/lfsplanet_game_version_req", features = ["sea-orm"] }
 lfsplanet_hotlaps = { path = "crates/lfsplanet_hotlaps" }
+lfsplanet_hotlaps_api = { path = "crates/lfsplanet_hotlaps_api" }
 lfsplanet_jobs = { path = "crates/lfsplanet_jobs" }
 lfsplanet_lfs_installations = { path = "crates/lfsplanet_lfs_installations" }
 lfsplanet_lfs_net_api = { path = "crates/lfsplanet_lfs_net_api", features = ["openapi", "sea-orm"] }
 lfsplanet_lfs_net_leagues = { path = "crates/lfsplanet_lfs_net_leagues" }
-lfsplanet_pubstat_types = { path = "crates/lfsplanet_pubstat_types" }
+lfsplanet_pubstat = { path = "crates/lfsplanet_pubstat" }
+lfsplanet_pubstat_api = { path = "crates/lfsplanet_pubstat_api" }
 lfsplanet_race_calendar = { path = "crates/lfsplanet_race_calendar" }
 lfsplanet_spr = { path = "crates/lfsplanet_spr" }
 lfsplanet_zinc = { path = "crates/lfsplanet_zinc" }
+lfsplanet_zinc_api = { path = "crates/lfsplanet_zinc_api" }
 memchr = "2"
 oauth2 = "5"
 object_store = "0.14"
@@ -119,21 +112,22 @@ axum-response-cache = { workspace = true }
 celes = { workspace = true }
 clap = { workspace = true, features = ["derive"] }
 fake = { workspace = true }
+futures = { workspace = true }
 hex = { workspace = true }
 insim_core = { workspace = true }
-lfsplanet_api_core = { workspace = true }
-lfsplanet_api_hotlaps = { workspace = true }
-lfsplanet_api_pubstat = { workspace = true }
-lfsplanet_api_zinc = { workspace = true }
+lfsplanet_axum = { workspace = true }
 lfsplanet_core = { workspace = true }
-lfsplanet_country_ext = { workspace = true }
+lfsplanet_core_api = { workspace = true }
 lfsplanet_hotlaps = { workspace = true }
+lfsplanet_hotlaps_api = { workspace = true }
 lfsplanet_jobs = { workspace = true }
 lfsplanet_lfs_installations = { workspace = true }
 lfsplanet_lfs_net_api = { workspace = true }
+lfsplanet_pubstat_api = { workspace = true }
 lfsplanet_race_calendar = { workspace = true }
 lfsplanet_spr = { workspace = true }
 lfsplanet_zinc = { workspace = true }
+lfsplanet_zinc_api = { workspace = true }
 oauth2 = { workspace = true }
 object_store = { workspace = true }
 rand = { workspace = true }
@@ -173,3 +167,9 @@ workspace = true
 
 [profile.dev]
 debug = "line-tables-only"
+
+[patch."https://github.com/theangryangel/insim.rs.git"]
+insim = { path = "../insim.rs/insim" }
+insim_core = { path = "../insim.rs/insim_core" }
+insim_extra = { path = "../insim.rs/insim_extra" }
+insim_pth = { path = "../insim.rs/insim_pth" }

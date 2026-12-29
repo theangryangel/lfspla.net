@@ -67,7 +67,7 @@ description = "Format workspace Rust sources with cargo fmt."
 entry = "cargo fmt --all"
 language = "system"
 types = ["rust"]
-files = '^(src/|build\.rs$|crates/)'
+files = '^(src/|crates/)'
 pass_filenames = false
 stages = ["pre-commit", "pre-merge-commit", "manual"]
 
@@ -79,7 +79,7 @@ entry = "cargo clippy --locked --workspace --all-targets"
 language = "system"
 args = ["--", "-D", "warnings"]
 types = ["file"]
-files = '^(Cargo\.toml|build\.rs|src/.*\.rs|crates/.*(Cargo\.toml|.*\.rs))$'
+files = '^(Cargo\.toml|src/.*\.rs|crates/.*(Cargo\.toml|.*\.rs))$'
 pass_filenames = false
 stages = ["pre-commit", "pre-merge-commit", "pre-push", "manual"]
 
@@ -90,6 +90,6 @@ description = "Run workspace tests without a database."
 entry = "cargo test --locked --workspace"
 language = "system"
 types = ["file"]
-files = '^(Cargo\.toml|build\.rs|src/.*\.rs|crates/.*(Cargo\.toml|.*\.rs))$'
+files = '^(Cargo\.toml|src/.*\.rs|crates/.*(Cargo\.toml|.*\.rs))$'
 pass_filenames = false
 stages = ["pre-push", "pre-merge-commit", "manual"]

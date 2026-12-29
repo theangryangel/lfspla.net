@@ -8,8 +8,10 @@ use sea_orm::entity::prelude::*;
 use crate::models::Hotlap;
 use crate::models::chart::benchmark_sql;
 use lfsplanet_core::models::{Player, badge::PlayerBadge};
-use lfsplanet_core::{country::CountryCode, milliseconds::Milliseconds};
-use lfsplanet_country_ext::FlagCode;
+use lfsplanet_core::{
+    country::{CountryCode, FlagCode},
+    milliseconds::Milliseconds,
+};
 use sea_orm::{
     ColumnTrait, DatabaseConnection, DbBackend, FromQueryResult, PaginatorTrait, QueryFilter,
     Select, Statement,

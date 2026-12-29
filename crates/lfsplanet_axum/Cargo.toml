@@ -1,0 +1,34 @@
+[package]
+name = "lfsplanet_axum"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Shared Axum extractors, errors, pagination, auth, and DTOs for lfspla.net APIs"
+
+[lib]
+bench = false
+doctest = false
+
+[dependencies]
+axum = { workspace = true }
+insim_core = { workspace = true }
+lfsplanet_core = { workspace = true }
+oauth2 = { workspace = true }
+object_store = { workspace = true }
+sea-orm = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+subtle = { workspace = true }
+thiserror = { workspace = true }
+time = { workspace = true }
+tower-sessions = { workspace = true }
+tracing = { workspace = true }
+utoipa = { workspace = true }
+validator = { workspace = true }
+
+[dev-dependencies]
+serde_urlencoded = { workspace = true }
+tokio = { workspace = true }
+
+[lints]
+workspace = true

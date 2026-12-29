@@ -2,10 +2,6 @@
 //! start order and time-of-day settings.
 
 use anyhow::ensure;
-use insim_extra::{
-    commands::time::{Month, TimeOfDay},
-    director::StartOrder,
-};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 /// How the grid is ordered at the start of a race.
@@ -48,17 +44,6 @@ impl std::str::FromStr for StartSetting {
     }
 }
 
-impl From<StartSetting> for StartOrder {
-    fn from(start: StartSetting) -> Self {
-        match start {
-            StartSetting::Fixed => Self::Fixed,
-            StartSetting::Finish => Self::Finish,
-            StartSetting::Reverse => Self::Reverse,
-            StartSetting::Random => Self::Random,
-        }
-    }
-}
-
 /// A time of day: `live` for the real time at the track, or
 /// `{ set: { at: "17:00", date: "21 Mar", utc: 0, speed: 60 } }`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
@@ -92,23 +77,6 @@ impl TimeSetting {
         }
         Ok(())
     }
-
-    pub fn to_time_of_day(self) -> TimeOfDay {
-        match self {
-            Self::Live => TimeOfDay::live(),
-            Self::Set {
-                at,
-                date,
-                utc,
-                speed,
-            } => TimeOfDay::Set {
-                date: date.map(|date| (date.day, date.month)),
-                at: at.map(|at| (at.hour, at.minute)),
-                utc,
-                speed,
-            },
-        }
-    }
 }
 
 /// A time of day as `HH:MM`.
@@ -136,6 +104,43 @@ impl std::str::FromStr for ClockTime {
 impl std::fmt::Display for ClockTime {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "{:02}:{:02}", self.hour, self.minute)
+    }
+}
+
+/// Calendar month for a ZINC combo's configured date.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Month {
+    Jan,
+    Feb,
+    Mar,
+    Apr,
+    May,
+    Jun,
+    Jul,
+    Aug,
+    Sep,
+    Oct,
+    Nov,
+    Dec,
+}
+
+impl std::fmt::Display for Month {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let name = match self {
+            Self::Jan => "Jan",
+            Self::Feb => "Feb",
+            Self::Mar => "Mar",
+            Self::Apr => "Apr",
+            Self::May => "May",
+            Self::Jun => "Jun",
+            Self::Jul => "Jul",
+            Self::Aug => "Aug",
+            Self::Sep => "Sep",
+            Self::Oct => "Oct",
+            Self::Nov => "Nov",
+            Self::Dec => "Dec",
+        };
+        f.write_str(name)
     }
 }
 

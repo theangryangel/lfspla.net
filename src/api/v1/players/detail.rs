@@ -6,12 +6,12 @@ use lfsplanet_hotlaps::models::player::PlayerHotlapProfile;
 use super::response::chart_result_responses;
 use crate::api::{ApiError, ApiState, ErrorResponse, extractors as extract, v1::PlayerSummary};
 use axum::{Json, extract::State};
-use lfsplanet_api_hotlaps::Hotlap;
 use lfsplanet_core::models::{
     badge::PlayerBadge,
     team::{self, TeamFilter, TeamOrder},
 };
 use lfsplanet_hotlaps::models::player::PlayerProfile;
+use lfsplanet_hotlaps_api::Hotlap;
 use sea_orm::{EntityTrait, FromQueryResult, QuerySelect};
 use serde::Serialize;
 use utoipa::ToSchema;

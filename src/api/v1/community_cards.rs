@@ -1,9 +1,9 @@
 //! Public, enabled community cards in catalogue display order.
 
-use super::attachments::{self, Attachment};
 use crate::api::{ApiError, ApiState, ErrorResponse, ListResponse};
 use crate::community_card::{self, CommunityCardContent, CommunityCardTheme};
 use axum::{Json, extract::State};
+use lfsplanet_axum::attachments::{self, Attachment};
 use serde::Serialize;
 use utoipa::ToSchema;
 use utoipa_axum::{router::OpenApiRouter, routes};

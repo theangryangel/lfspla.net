@@ -2,13 +2,15 @@ use std::{collections::HashSet, path::Path};
 
 use anyhow::{Context, anyhow, ensure};
 use insim::core::{track::Track, vehicle::Vehicle};
-use insim_extra::director::Handicap;
 use serde::{Deserialize, Serialize};
 
 use super::{SourceClasses, SourceEvent, SourceTrack};
 use crate::{
     combo_config::{StartSetting, TimeSetting},
-    models::EventConfig,
+    models::{
+        EventConfig,
+        vehicle::{MAX_HANDICAP_INTAKE_RESTRICTION, MAX_HANDICAP_MASS},
+    },
     race_length::RaceLength,
     safety::SafetyMode,
 };
@@ -54,15 +56,13 @@ impl ZincVehicleEntry {
             .validate()
             .with_context(|| format!("tyres for {code}"))?;
         ensure!(
-            self.h_mass <= Handicap::MAX_MASS,
-            "h_mass for {code} must be between 0 and {} kg, got {}",
-            Handicap::MAX_MASS,
+            self.h_mass <= MAX_HANDICAP_MASS,
+            "h_mass for {code} must be between 0 and {MAX_HANDICAP_MASS} kg, got {}",
             self.h_mass
         );
         ensure!(
-            self.h_tres <= Handicap::MAX_INTAKE_RESTRICTION,
-            "h_tres for {code} must be between 0 and {}%, got {}",
-            Handicap::MAX_INTAKE_RESTRICTION,
+            self.h_tres <= MAX_HANDICAP_INTAKE_RESTRICTION,
+            "h_tres for {code} must be between 0 and {MAX_HANDICAP_INTAKE_RESTRICTION}%, got {}",
             self.h_tres
         );
         Ok(())

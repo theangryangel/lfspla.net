@@ -1,8 +1,8 @@
 //! Conversion of player chart results to the shared hotlap response.
 
 use crate::api::v1::PlayerSummary;
-use lfsplanet_api_hotlaps::Hotlap;
 use lfsplanet_hotlaps::models::player::PlayerChartResult;
+use lfsplanet_hotlaps_api::Hotlap;
 
 pub(in crate::api::v1) fn chart_result_responses(
     results: Vec<PlayerChartResult>,

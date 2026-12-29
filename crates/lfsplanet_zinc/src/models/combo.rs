@@ -3,29 +3,21 @@
 
 use std::collections::{HashMap, HashSet};
 
-use anyhow::{Context, anyhow};
-use insim_extra::director::{AllowedVehicle, DirectorConfig, Layout};
 use lfsplanet_core::{
     db::escaped_like::EscapedLike,
     models::track::{self as core_track, location as core_location},
 };
-use rand::seq::IndexedRandom;
 use sea_orm::{
     ColumnTrait, Condition, EntityTrait, ExprTrait, Order, QueryFilter, QueryOrder, QuerySelect,
     QueryTrait, Select,
     entity::prelude::*,
     sea_query::{Expr, Func, JoinType, Query, extension::postgres::PgExpr},
 };
-use serde::Deserialize;
 
 use super::{
     combo_class, combo_vehicle, track as zinc_track, vehicle as zinc_vehicle, vehicle_class_vehicle,
 };
-use crate::{
-    combo_config::{StartSetting, TimeSetting},
-    race_length::RaceLength,
-    safety::SafetyMode,
-};
+use crate::safety::SafetyMode;
 
 #[sea_orm::model]
 #[derive(Clone, Debug, PartialEq, DeriveEntityModel)]
@@ -253,55 +245,6 @@ pub trait ComboOrder: QueryOrder + Sized {
 }
 
 impl ComboOrder for Select<Entity> {}
-
-impl Model {
-    /// Convert this stored combo, its [`zinc_track::Model`], and its allowed
-    /// vehicles (with optional handicaps) into an `insim_extra` [`DirectorConfig`].
-    pub fn to_director_config(
-        &self,
-        track: &zinc_track::Model,
-        vehicles: impl IntoIterator<Item = impl Into<AllowedVehicle>>,
-    ) -> anyhow::Result<DirectorConfig> {
-        let length = RaceLength::from_columns(&self.race_length_kind, Some(self.race_length))
-            .ok_or_else(|| {
-                anyhow!(
-                    "combo {} has invalid race length ({:?}, {})",
-                    self.id,
-                    self.race_length_kind,
-                    self.race_length
-                )
-            })?;
-        let start: StartSetting = self
-            .start_order
-            .parse()
-            .map_err(|error| anyhow!("combo {} has invalid start_order: {error}", self.id))?;
-        let times = Vec::<TimeSetting>::deserialize(&self.times)
-            .with_context(|| format!("combo {} has invalid times JSON", self.id))?;
-        let races = u32::try_from(self.races)
-            .ok()
-            .filter(|&n| n > 0)
-            .ok_or_else(|| anyhow!("combo {} has invalid races count {}", self.id, self.races))?;
-        let wind = u8::try_from(self.wind)
-            .map_err(|_| anyhow!("combo {} has out-of-range wind {}", self.id, self.wind))?;
-
-        let time = times
-            .choose(&mut rand::rng())
-            .copied()
-            .map(TimeSetting::to_time_of_day);
-        let mut config = DirectorConfig::untimed(track.track_id.0)
-            .laps(length.into())
-            .start(start.into())
-            .must_pit(self.must_pit)
-            .vehicles(vehicles)
-            .time(time)
-            .rounds(races)
-            .wind(wind);
-        if let Some(layout) = &track.layout {
-            config = config.layout(Layout::Axload(layout.clone()));
-        }
-        Ok(config)
-    }
-}
 
 /// One active `zinc_vehicle` resolved for a combo, paired with its class name
 /// (from `zinc_combo_class` or `zinc_combo_vehicle.class_name`).

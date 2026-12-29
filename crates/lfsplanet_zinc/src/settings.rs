@@ -73,11 +73,11 @@ impl std::fmt::Debug for ZincSettings {
 }
 
 impl ZincSettings {
-    pub(crate) fn practice_duration(&self) -> Duration {
+    pub fn practice_duration(&self) -> Duration {
         Duration::from_secs(self.practice_seconds)
     }
 
-    pub(crate) fn restart_after(&self) -> Duration {
+    pub fn restart_after(&self) -> Duration {
         Duration::from_secs(self.restart_after_seconds)
     }
 }

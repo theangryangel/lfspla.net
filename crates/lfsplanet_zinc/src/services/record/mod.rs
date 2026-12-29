@@ -261,7 +261,7 @@ async fn insert_round(
 /// The in-game name as the website shows it: colours stripped (while escaped
 /// markers still mean what they say), then unescaped. The username if that
 /// leaves nothing.
-pub(crate) fn display_name(driver: &DriverName) -> String {
+pub fn display_name(driver: &DriverName) -> String {
     use insim::core::string::{colours, escaping};
     let name = escaping::unescape(&colours::strip(&driver.pname))
         .trim()

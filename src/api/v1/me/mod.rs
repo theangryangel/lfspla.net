@@ -3,9 +3,8 @@
 mod personal_access_tokens;
 
 use crate::api::{
-    ApiError, ApiState, ErrorResponse,
+    ApiError, ApiState, ErrorResponse, Patch,
     extractors::{AuthenticatedPlayer, BrowserAuthenticatedPlayer, csrf_token},
-    patch::Patch,
     v1::PlayerSummary,
 };
 use axum::{
@@ -14,8 +13,10 @@ use axum::{
     http::{HeaderMap, StatusCode, header},
 };
 use celes::Country;
-use lfsplanet_core::{country::CountryCode, models::player::ProfileLinks};
-use lfsplanet_country_ext::{CountryFlagsExt, FlagCode};
+use lfsplanet_core::{
+    country::{CountryCode, CountryFlagsExt, FlagCode},
+    models::player::ProfileLinks,
+};
 
 use serde::{Deserialize, Serialize};
 use tower_sessions::Session;

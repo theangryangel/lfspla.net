@@ -846,15 +846,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "convert_case"
-version = "0.12.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1af709f1f33454bf52eadfc8c78b3b9ef9cb26fb54d16dc9cd9a7299f899fd1b"
-dependencies = [
- "unicode-segmentation",
-]
-
-[[package]]
 name = "cookie"
 version = "0.18.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1201,7 +1192,7 @@ version = "2.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "799a97264921d8623a957f6c3b9011f3b5492f557bbb7a5a19b7fa6d06ba8dcb"
 dependencies = [
- "convert_case 0.10.0",
+ "convert_case",
  "proc-macro2",
  "quote",
  "rustc_version",
@@ -2060,7 +2051,6 @@ dependencies = [
 [[package]]
 name = "insim"
 version = "4.1.0"
-source = "git+https://github.com/theangryangel/insim.rs.git?rev=7df38384e2010e6a4b9a29c45d3cddf38ad3042e#7df38384e2010e6a4b9a29c45d3cddf38ad3042e"
 dependencies = [
  "bitflags",
  "bytes",
@@ -2079,7 +2069,6 @@ dependencies = [
 [[package]]
 name = "insim_core"
 version = "3.0.0"
-source = "git+https://github.com/theangryangel/insim.rs.git?rev=7df38384e2010e6a4b9a29c45d3cddf38ad3042e#7df38384e2010e6a4b9a29c45d3cddf38ad3042e"
 dependencies = [
  "arrayvec",
  "bitflags",
@@ -2087,7 +2076,7 @@ dependencies = [
  "encoding_rs",
  "glam",
  "insim_macros",
- "itertools 0.15.0",
+ "itertools 0.16.0",
  "num-traits",
  "polling",
  "serde",
@@ -2100,13 +2089,11 @@ dependencies = [
 [[package]]
 name = "insim_extra"
 version = "0.2.0"
-source = "git+https://github.com/theangryangel/insim.rs.git?rev=7df38384e2010e6a4b9a29c45d3cddf38ad3042e#7df38384e2010e6a4b9a29c45d3cddf38ad3042e"
 dependencies = [
  "fixedbitset",
  "futures",
  "insim",
  "insim_extra_macros",
- "multi_index_map",
  "taffy",
  "thiserror 2.0.24",
  "tokio",
@@ -2116,7 +2103,6 @@ dependencies = [
 [[package]]
 name = "insim_extra_macros"
 version = "0.1.0"
-source = "git+https://github.com/theangryangel/insim.rs.git?rev=7df38384e2010e6a4b9a29c45d3cddf38ad3042e#7df38384e2010e6a4b9a29c45d3cddf38ad3042e"
 dependencies = [
  "darling 0.24.1",
  "proc-macro2",
@@ -2127,7 +2113,6 @@ dependencies = [
 [[package]]
 name = "insim_macros"
 version = "0.1.0"
-source = "git+https://github.com/theangryangel/insim.rs.git?rev=7df38384e2010e6a4b9a29c45d3cddf38ad3042e#7df38384e2010e6a4b9a29c45d3cddf38ad3042e"
 dependencies = [
  "darling 0.24.1",
  "proc-macro2",
@@ -2138,7 +2123,6 @@ dependencies = [
 [[package]]
 name = "insim_pth"
 version = "3.1.0"
-source = "git+https://github.com/theangryangel/insim.rs.git?rev=7df38384e2010e6a4b9a29c45d3cddf38ad3042e#7df38384e2010e6a4b9a29c45d3cddf38ad3042e"
 dependencies = [
  "bitflags",
  "bytes",
@@ -2335,22 +2319,23 @@ dependencies = [
  "celes",
  "clap",
  "fake",
+ "futures",
  "hex",
  "http-body-util",
  "insim_core",
- "lfsplanet_api_core",
- "lfsplanet_api_hotlaps",
- "lfsplanet_api_pubstat",
- "lfsplanet_api_zinc",
+ "lfsplanet_axum",
  "lfsplanet_core",
- "lfsplanet_country_ext",
+ "lfsplanet_core_api",
  "lfsplanet_hotlaps",
+ "lfsplanet_hotlaps_api",
  "lfsplanet_jobs",
  "lfsplanet_lfs_installations",
  "lfsplanet_lfs_net_api",
+ "lfsplanet_pubstat_api",
  "lfsplanet_race_calendar",
  "lfsplanet_spr",
  "lfsplanet_zinc",
+ "lfsplanet_zinc_api",
  "oauth2",
  "object_store",
  "rand 0.10.5",
@@ -2382,22 +2367,18 @@ dependencies = [
 ]
 
 [[package]]
-name = "lfsplanet_api_core"
+name = "lfsplanet_axum"
 version = "0.1.0"
 dependencies = [
  "axum",
- "hex",
  "insim_core",
  "lfsplanet_core",
- "lfsplanet_country_ext",
  "oauth2",
  "object_store",
- "rand 0.10.5",
  "sea-orm",
  "serde",
  "serde_json",
  "serde_urlencoded",
- "sha2 0.11.3",
  "subtle",
  "thiserror 2.0.24",
  "time",
@@ -2406,79 +2387,6 @@ dependencies = [
  "tracing",
  "utoipa",
  "validator",
-]
-
-[[package]]
-name = "lfsplanet_api_hotlaps"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "axum",
- "axum-response-cache",
- "celes",
- "http-body-util",
- "insim_core",
- "lfsplanet_api_core",
- "lfsplanet_core",
- "lfsplanet_hotlaps",
- "lfsplanet_spr",
- "object_store",
- "sea-orm",
- "serde",
- "serde_json",
- "serde_urlencoded",
- "sqlx",
- "time",
- "tokio",
- "tower",
- "tower-sessions",
- "tracing",
- "utoipa",
- "utoipa-axum",
- "validator",
-]
-
-[[package]]
-name = "lfsplanet_api_pubstat"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "axum",
- "flate2",
- "insim_core",
- "lfsplanet_api_core",
- "lfsplanet_core",
- "lfsplanet_hotlaps",
- "lfsplanet_pubstat_types",
- "sea-orm",
- "serde",
- "serde_json",
- "sqlx",
- "time",
- "tokio",
- "tower",
- "tower-http 0.7.1",
-]
-
-[[package]]
-name = "lfsplanet_api_zinc"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "axum",
- "insim_core",
- "lfsplanet_api_core",
- "lfsplanet_core",
- "lfsplanet_zinc",
- "sea-orm",
- "serde",
- "serde_json",
- "sqlx",
- "time",
- "tokio",
- "tower",
- "utoipa",
- "utoipa-axum",
 ]
 
 [[package]]
@@ -2491,7 +2399,6 @@ dependencies = [
  "futures",
  "hex",
  "insim_core",
- "lfsplanet_country_ext",
  "lfsplanet_lfs_net_api",
  "object_store",
  "rand 0.10.5",
@@ -2511,14 +2418,32 @@ dependencies = [
 ]
 
 [[package]]
-name = "lfsplanet_country_ext"
+name = "lfsplanet_core_api"
 version = "0.1.0"
 dependencies = [
+ "anyhow",
+ "axum",
  "celes",
+ "http-body-util",
+ "insim_core",
+ "lfsplanet_axum",
+ "lfsplanet_core",
+ "lfsplanet_lfs_net_api",
+ "object_store",
  "sea-orm",
  "serde",
  "serde_json",
+ "sqlx",
+ "strum",
+ "time",
+ "tokio",
+ "tower",
+ "tower-http 0.7.1",
+ "tower-sessions",
+ "tracing",
  "utoipa",
+ "utoipa-axum",
+ "validator",
 ]
 
 [[package]]
@@ -2545,7 +2470,6 @@ dependencies = [
  "insim_core",
  "itertools 0.16.0",
  "lfsplanet_core",
- "lfsplanet_country_ext",
  "lfsplanet_game_version_req",
  "lfsplanet_jobs",
  "lfsplanet_lfs_installations",
@@ -2567,6 +2491,36 @@ dependencies = [
  "tracing",
  "url",
  "utoipa",
+ "validator",
+]
+
+[[package]]
+name = "lfsplanet_hotlaps_api"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "axum-response-cache",
+ "celes",
+ "http-body-util",
+ "insim_core",
+ "lfsplanet_axum",
+ "lfsplanet_core",
+ "lfsplanet_hotlaps",
+ "lfsplanet_spr",
+ "object_store",
+ "sea-orm",
+ "serde",
+ "serde_json",
+ "serde_urlencoded",
+ "sqlx",
+ "time",
+ "tokio",
+ "tower",
+ "tower-sessions",
+ "tracing",
+ "utoipa",
+ "utoipa-axum",
  "validator",
 ]
 
@@ -2630,7 +2584,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "lfsplanet_pubstat_types"
+name = "lfsplanet_pubstat"
 version = "0.1.0"
 dependencies = [
  "insim_core",
@@ -2639,6 +2593,28 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.24",
  "xml",
+]
+
+[[package]]
+name = "lfsplanet_pubstat_api"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "flate2",
+ "insim_core",
+ "lfsplanet_axum",
+ "lfsplanet_core",
+ "lfsplanet_hotlaps",
+ "lfsplanet_pubstat",
+ "sea-orm",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "time",
+ "tokio",
+ "tower",
+ "tower-http 0.7.1",
 ]
 
 [[package]]
@@ -2686,14 +2662,11 @@ name = "lfsplanet_zinc"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "axum",
  "futures",
  "insim",
- "insim_extra",
  "lfsplanet_core",
  "lfsplanet_jobs",
  "object_store",
- "rand 0.10.5",
  "reqwest 0.13.5",
  "sea-orm",
  "serde",
@@ -2704,6 +2677,49 @@ dependencies = [
  "tokio",
  "tracing",
  "utoipa",
+]
+
+[[package]]
+name = "lfsplanet_zinc_api"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "insim_core",
+ "lfsplanet_axum",
+ "lfsplanet_core",
+ "lfsplanet_zinc",
+ "sea-orm",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "time",
+ "tokio",
+ "tower",
+ "utoipa",
+ "utoipa-axum",
+]
+
+[[package]]
+name = "lfsplanet_zinc_insim"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "insim",
+ "insim_extra",
+ "lfsplanet_core",
+ "lfsplanet_zinc",
+ "rand 0.10.5",
+ "sea-orm",
+ "serde",
+ "serde-saphyr",
+ "serde_json",
+ "sqlx",
+ "time",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]
@@ -2779,29 +2795,6 @@ dependencies = [
  "nix 0.29.0",
  "serde",
  "winapi",
-]
-
-[[package]]
-name = "manyhow"
-version = "0.14.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f1704b073316272a6785b70599f91f73b49022c2e290b065591ee6b9109ed8c7"
-dependencies = [
- "manyhow-macros",
- "proc-macro2",
- "quote",
- "syn 3.0.10",
-]
-
-[[package]]
-name = "manyhow-macros"
-version = "0.14.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "31601db71f1f5fb6f831a18aa3052d13a62528ee4f2cba7e8c9a5e258d953725"
-dependencies = [
- "proc-macro-utils",
- "proc-macro2",
- "quote",
 ]
 
 [[package]]
@@ -2907,29 +2900,6 @@ dependencies = [
  "mime",
  "spin 0.9.9",
  "version_check",
-]
-
-[[package]]
-name = "multi_index_map"
-version = "0.16.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0aab44545c6fef9e1ecd6ac8b8186632d4ad7f1b1b3dc117f099ce69487c3043"
-dependencies = [
- "multi_index_map_derive",
- "slab",
-]
-
-[[package]]
-name = "multi_index_map_derive"
-version = "0.16.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "09b5619648234eca4bf867fbd55bf376e942d64374759163edb82aeac73a7237"
-dependencies = [
- "convert_case 0.12.0",
- "manyhow",
- "proc-macro2",
- "quote",
- "syn 3.0.10",
 ]
 
 [[package]]
@@ -3169,7 +3139,6 @@ dependencies = [
 [[package]]
 name = "outgauge"
 version = "0.1.0"
-source = "git+https://github.com/theangryangel/insim.rs.git?rev=7df38384e2010e6a4b9a29c45d3cddf38ad3042e#7df38384e2010e6a4b9a29c45d3cddf38ad3042e"
 dependencies = [
  "bitflags",
  "bytes",
@@ -3180,7 +3149,6 @@ dependencies = [
 [[package]]
 name = "outsim"
 version = "0.1.1"
-source = "git+https://github.com/theangryangel/insim.rs.git?rev=7df38384e2010e6a4b9a29c45d3cddf38ad3042e#7df38384e2010e6a4b9a29c45d3cddf38ad3042e"
 dependencies = [
  "bitflags",
  "bytes",
@@ -3418,17 +3386,6 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.10",
-]
-
-[[package]]
-name = "proc-macro-utils"
-version = "0.10.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "eeaf08a13de400bc215877b5bdc088f241b12eb42f0a548d3390dc1c56bb7071"
-dependencies = [
- "proc-macro2",
- "quote",
- "smallvec",
 ]
 
 [[package]]
@@ -4711,14 +4668,13 @@ dependencies = [
 
 [[package]]
 name = "taffy"
-version = "0.16.0"
+version = "0.17.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cae92eb1b204bfd239b5c463e1bd2c3ce4913d2d3abfb5c64f5cfee9d65e5c68"
+checksum = "53d148f24fdaab91dc43a46c92c0f7e5723ed36d5a6b1f3c7bda93203420a574"
 dependencies = [
  "rustc-hash",
  "serde",
  "slotmap",
- "smallvec",
 ]
 
 [[package]]
