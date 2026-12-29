@@ -109,6 +109,9 @@ pub(crate) async fn get_stats(
                     TrackLocationSummary::find(&locations, &combo.track_location)?,
                     combo.track_reverse,
                     combo.track_open_configuration,
+                    combo.track_is_drag,
+                    combo.track_splits.0,
+                    combo.track_clubs.0,
                     attachment(
                         combo.track_image_public_id,
                         combo.track_image_original_filename,
@@ -122,6 +125,8 @@ pub(crate) async fn get_stats(
                     combo.vehicle,
                     combo.vehicle_name,
                     combo.vehicle_license,
+                    combo.vehicle_class,
+                    combo.vehicle_drive,
                     attachment(
                         combo.vehicle_image_public_id,
                         combo.vehicle_image_original_filename,

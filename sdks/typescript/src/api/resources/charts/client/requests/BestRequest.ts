@@ -25,8 +25,20 @@ export interface BestRequest {
   country?: string;
   /** Controller: wheel, mouse, keyboard, or keyboard_stabilised. */
   controller?: string;
+  /** Wind strength: none, weak, or strong. */
+  wind?: LfsplanetApi.HotlapWind;
+  /** Require manual clutch (`true`) or auto-clutch (`false`). */
+  manual_clutch?: boolean;
+  /** Require H-pattern/manual shifter (`true`) or non-shifter (`false`). */
+  manual_shifter?: boolean;
+  /** Require automatic gears (`true`) or manual gear shifts (`false`). */
+  automatic_gears?: boolean;
+  /** Require brake help (`true`) or no brake help (`false`). */
+  brake_help?: boolean;
+  /** Require ABS enabled (`true`) or disabled (`false`). */
+  abs_enabled?: boolean;
   /** One-based page number; defaults to 1. */
   page?: number;
-  /** Results per page, from 1 to 100; defaults to 50. */
+  /** Results per page, from 0 to 100 (0 returns only pagination counts); defaults to 50. */
   per_page?: number;
 }

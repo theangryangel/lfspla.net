@@ -97,30 +97,45 @@ impl Model {
     pub fn tracks_for_vehicle(
         &self,
         vehicle: Option<&Vehicle>,
-        discipline: Option<crate::hotlap_discipline::HotLapDiscipline>,
+        is_drag: Option<bool>,
     ) -> Select<TrackEntity> {
-        let mut charts = self.discipline_charts(discipline);
+        let mut charts = ChartEntity::find().filter(ChartColumn::EraId.eq(self.id));
         if let Some(vehicle) = vehicle {
             charts = charts.filter(ChartColumn::VehicleId.eq(vehicle.to_string()));
         }
-        TrackEntity::find().filter(
+        let mut tracks = TrackEntity::find().filter(
             TrackColumn::Id.in_subquery(
                 charts
                     .select_only()
                     .column(ChartColumn::TrackId)
                     .into_query(),
             ),
-        )
+        );
+        if let Some(is_drag) = is_drag {
+            tracks = tracks.filter(TrackColumn::IsDrag.eq(is_drag));
+        }
+        tracks
     }
 
     pub fn vehicles_for_track(
         &self,
         track: Option<&Track>,
-        discipline: Option<crate::hotlap_discipline::HotLapDiscipline>,
+        is_drag: Option<bool>,
     ) -> Select<VehicleEntity> {
-        let mut charts = self.discipline_charts(discipline);
+        let mut charts = ChartEntity::find().filter(ChartColumn::EraId.eq(self.id));
         if let Some(track) = track {
             charts = charts.filter(ChartColumn::TrackId.eq(track.to_string()));
+        }
+        if let Some(is_drag) = is_drag {
+            charts = charts.filter(
+                ChartColumn::TrackId.in_subquery(
+                    TrackEntity::find()
+                        .select_only()
+                        .column(TrackColumn::Id)
+                        .filter(TrackColumn::IsDrag.eq(is_drag))
+                        .into_query(),
+                ),
+            );
         }
         VehicleEntity::find()
             .filter(VehicleColumn::Available.eq(true))
@@ -134,34 +149,24 @@ impl Model {
             )
     }
 
-    fn discipline_charts(
-        &self,
-        discipline: Option<crate::hotlap_discipline::HotLapDiscipline>,
-    ) -> Select<ChartEntity> {
-        use crate::models::{ranking, ranking_chart_membership as membership};
-        let charts = ChartEntity::find().filter(ChartColumn::EraId.eq(self.id));
-        let Some(discipline) = discipline else {
-            return charts;
-        };
-        charts.filter(
-            ChartColumn::Id.in_subquery(
-                membership::Entity::find()
-                    .select_only()
-                    .column(membership::Column::ChartId)
-                    .filter(membership::Column::EraId.eq(self.id))
-                    .filter(
-                        membership::Column::RankingId.in_subquery(
-                            ranking::Entity::find()
-                                .select_only()
-                                .column(ranking::Column::Id)
-                                .filter(ranking::Column::EraId.eq(self.id))
-                                .filter(ranking::Column::Discipline.eq(discipline))
-                                .into_query(),
-                        ),
-                    )
-                    .into_query(),
-            ),
-        )
+    /// Returns the IDs of all eras that offer at least one drag strip chart.
+    pub async fn drag_era_ids(
+        database: &impl ConnectionTrait,
+    ) -> Result<std::collections::HashSet<i64>, DbErr> {
+        let rows = database
+            .query_all_raw(sea_orm::Statement::from_string(
+                sea_orm::DbBackend::Postgres,
+                "SELECT DISTINCT chart.era_id
+                 FROM chart
+                 JOIN track ON track.id = chart.track_id
+                 WHERE track.is_drag",
+            ))
+            .await?;
+        let mut ids = std::collections::HashSet::with_capacity(rows.len());
+        for row in rows {
+            ids.insert(row.try_get::<i64>("", "era_id")?);
+        }
+        Ok(ids)
     }
 
     pub async fn accepting_version(

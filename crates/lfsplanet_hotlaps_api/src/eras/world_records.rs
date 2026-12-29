@@ -255,8 +255,13 @@ mod tests {
             get(&app, "/teams?page=5&per_page=1").await.1["items"],
             serde_json::json!([])
         );
+        let (status, count_only) = get(&app, "/teams?per_page=0").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(count_only["items"], serde_json::json!([]));
+        assert_eq!(count_only["pagination"]["total_items"], 4);
+        assert_eq!(count_only["pagination"]["total_pages"], 0);
         assert_eq!(
-            get(&app, "/teams?per_page=0").await.0,
+            get(&app, "/teams?per_page=101").await.0,
             StatusCode::BAD_REQUEST
         );
         let (_, nations) = get(&app, "/nations").await;

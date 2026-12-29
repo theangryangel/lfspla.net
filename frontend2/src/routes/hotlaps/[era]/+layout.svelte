@@ -1,7 +1,6 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import type {
-		HotLapDiscipline,
 		PersonalRankingEntry,
 		NationRankingEntry,
 		TeamRankingEntryResponse,
@@ -91,15 +90,13 @@
 			void goto(`${base}/submissions`, { replace: true });
 			return;
 		}
-		const value = url.searchParams.get('discipline');
-		const discipline: HotLapDiscipline | undefined =
-			value === 'circuit' || value === 'drag' ? value : undefined;
 		const mode = url.searchParams.get('picker');
 		if (mode === 'charts') {
-			void goto(
-				`${base}/charts${discipline ? `?discipline=${discipline}` : ''}`,
-				{ replace: true },
-			);
+			const target =
+				url.searchParams.get('discipline') === 'drag'
+					? `/drag/${encodeURIComponent(data.era.id)}`
+					: `${base}/charts`;
+			void goto(target, { replace: true });
 			return;
 		} else if (mode === 'rankings') {
 			const query = new URLSearchParams();
@@ -137,7 +134,7 @@
 			Upload replays
 		</a>
 	{/if}
-	<EraIdentity stats={data.eraStats} class="hidden self-stretch 2xl:flex" />
+	<EraIdentity stats={data.eraStats} class="hidden self-stretch xl:flex" />
 {/snippet}
 
 {#snippet eraMark()}
@@ -190,7 +187,7 @@
 			mark={eraMark}
 			actions={eraActions}
 		/>
-		<div class="border-b 2xl:hidden">
+		<div class="border-b xl:hidden">
 			<EraIdentity stats={data.eraStats} tiles class="grid grid-cols-3" />
 		</div>
 		{#if onRankingIndex}

@@ -211,6 +211,9 @@ pub struct TrackSummary {
     pub location: TrackLocationSummary,
     pub reverse: bool,
     pub open_configuration: bool,
+    pub is_drag: bool,
+    pub splits: Vec<String>,
+    pub clubs: Vec<track::TrackClub>,
     #[schema(required)]
     pub image: Option<Attachment>,
     #[schema(required)]
@@ -218,12 +221,16 @@ pub struct TrackSummary {
 }
 
 impl TrackSummary {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         code: lfsplanet_core::track_id::TrackId,
         name: String,
         location: TrackLocationSummary,
         reverse: bool,
         open_configuration: bool,
+        is_drag: bool,
+        splits: Vec<String>,
+        clubs: Vec<track::TrackClub>,
         image: Option<Attachment>,
         outline: Option<Attachment>,
     ) -> Self {
@@ -233,6 +240,9 @@ impl TrackSummary {
             location,
             reverse,
             open_configuration,
+            is_drag,
+            splits,
+            clubs,
             image,
             outline,
         }
@@ -249,6 +259,9 @@ impl TrackSummary {
             TrackLocationSummary::find(locations, &track.location)?,
             track.reverse,
             track.open_configuration,
+            track.is_drag,
+            track.splits.0,
+            track.clubs.0,
             track
                 .image_attachment_id
                 .and_then(|id| attachments.get(&id).cloned()),
@@ -304,6 +317,12 @@ pub struct VehicleSummary {
     pub code: String,
     pub name: String,
     pub license: String,
+    /// Vehicle category for standard cars and synced mods, when known.
+    #[schema(required)]
+    pub class: Option<lfsplanet_lfs_net_api::VehicleClass>,
+    /// Driven wheels for standard cars and synced mods, when known.
+    #[schema(required)]
+    pub drive: Option<lfsplanet_lfs_net_api::Drivetrain>,
     /// Stored vehicle image, when available.
     #[schema(required)]
     pub image: Option<Attachment>,
@@ -314,6 +333,8 @@ impl VehicleSummary {
         code: lfsplanet_core::vehicle_id::VehicleId,
         name: String,
         license: String,
+        class: Option<lfsplanet_lfs_net_api::VehicleClass>,
+        drive: Option<lfsplanet_lfs_net_api::Drivetrain>,
         image: Option<Attachment>,
     ) -> Self {
         Self {
@@ -321,6 +342,8 @@ impl VehicleSummary {
             code: code.to_string(),
             name,
             license,
+            class,
+            drive,
         }
     }
 
@@ -333,7 +356,14 @@ impl VehicleSummary {
                     .and_then(|id| attachments.get(&id).cloned())
             })
             .flatten();
-        Self::new(vehicle.id, vehicle.name, vehicle.license, image)
+        Self::new(
+            vehicle.id,
+            vehicle.name,
+            vehicle.license,
+            vehicle.class,
+            vehicle.drive,
+            image,
+        )
     }
 
     pub async fn load_by_ids(

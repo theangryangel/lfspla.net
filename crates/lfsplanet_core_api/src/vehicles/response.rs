@@ -2,8 +2,7 @@
 use crate::{VehicleSummary, attachment_summary as attachments};
 use lfsplanet_core::models::vehicle::Model;
 use lfsplanet_lfs_net_api::{
-    Drivetrain, EngineLayout, Transmission, VehicleClass, VehicleModMetadata,
-    VehicleModSpecifications,
+    Drivetrain, EngineLayout, Transmission, VehicleModMetadata, VehicleModSpecifications,
 };
 use serde::Serialize;
 use std::collections::HashMap;
@@ -13,7 +12,6 @@ use utoipa::ToSchema;
 pub(crate) struct ExplorerVehicle {
     #[serde(flatten)]
     vehicle: VehicleSummary,
-    class: Option<VehicleClass>,
     author: Option<String>,
     /// Player identity linked to the upstream author username, when available.
     author_player_id: Option<i64>,
@@ -57,7 +55,6 @@ impl ExplorerVehicle {
             }
         });
         Self {
-            class: vehicle.class,
             author: vehicle.author_username.clone(),
             author_player_id: vehicle.author_player_id,
             approved: metadata.as_ref().map(|m| m.approved),

@@ -43,6 +43,18 @@ pub(crate) struct ChartHotlapQuery {
     country: Option<String>,
     /// Controller: wheel, mouse, keyboard, or keyboard_stabilised.
     controller: Option<String>,
+    /// Wind strength: none, weak, or strong.
+    wind: Option<lfsplanet_hotlaps::models::hotlap::HotlapWind>,
+    /// Require manual clutch (`true`) or auto-clutch (`false`).
+    manual_clutch: Option<bool>,
+    /// Require H-pattern/manual shifter (`true`) or non-shifter (`false`).
+    manual_shifter: Option<bool>,
+    /// Require automatic gears (`true`) or manual gear shifts (`false`).
+    automatic_gears: Option<bool>,
+    /// Require brake help (`true`) or no brake help (`false`).
+    brake_help: Option<bool>,
+    /// Require ABS enabled (`true`) or disabled (`false`).
+    abs_enabled: Option<bool>,
 }
 
 fn rank_column() -> HotlapListColumn {
@@ -107,6 +119,12 @@ pub(crate) async fn best(
     let mut filters = HotlapListFilters::for_chart(&chart);
     filters.country = country_filter(query.country.as_deref())?;
     filters.controller = controller_filter(query.controller.as_deref())?;
+    filters.wind = query.wind;
+    filters.manual_clutch = query.manual_clutch;
+    filters.manual_shifter = query.manual_shifter;
+    filters.automatic_gears = query.automatic_gears;
+    filters.brake_help = query.brake_help;
+    filters.abs_enabled = query.abs_enabled;
     let page = HotlapModel::list(
         &state.database,
         filters,

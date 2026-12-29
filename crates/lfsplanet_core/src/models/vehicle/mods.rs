@@ -74,6 +74,8 @@ impl crate::models::Vehicle {
             let mods = chunk
                 .iter()
                 .map(|entry| {
+                    let metadata = merged_metadata(entry, previous.get(&entry.id));
+                    let drive = extract_drive(&metadata);
                     Ok(VehicleMutation {
                         id: Set(entry.id.parse::<VehicleId>()?),
                         kind: Set("mod".to_owned()),
@@ -85,6 +87,7 @@ impl crate::models::Vehicle {
                             sea_orm::DbErr::Type(format!("mod {} has an invalid version", entry.id))
                         })?)),
                         class: Set(entry.class),
+                        drive: Set(drive),
                         author_username: Set(entry
                             .author_username
                             .as_deref()
@@ -103,7 +106,7 @@ impl crate::models::Vehicle {
                             .transpose()
                             .map_err(|error| sea_orm::DbErr::Type(error.to_string()))?),
                         available: Set(true),
-                        metadata: Set(Some(merged_metadata(entry, previous.get(&entry.id)))),
+                        metadata: Set(Some(metadata)),
                         fetched_at: Set(Some(observed_at)),
                         last_seen_at: Set(Some(observed_at)),
                         image_attachment_id: Set(None),
@@ -121,6 +124,7 @@ impl crate::models::Vehicle {
                             VehicleColumn::NormalizedName,
                             VehicleColumn::Version,
                             VehicleColumn::Class,
+                            VehicleColumn::Drive,
                             VehicleColumn::AuthorUsername,
                             VehicleColumn::AuthorPlayerId,
                             VehicleColumn::WorkInProgress,
@@ -218,6 +222,14 @@ fn author_key(username: &str) -> Option<String> {
 
 /// Keep detail-only fields on unchanged revisions while refreshing list counters.
 /// A new revision starts with the list payload, making missing details retryable.
+/// Extracts the drivetrain code from cached mod specification JSON, if present.
+pub fn extract_drive(metadata: &serde_json::Value) -> Option<lfsplanet_lfs_net_api::Drivetrain> {
+    let code = metadata.get("vehicle")?.get("drive")?.as_u64()?;
+    u8::try_from(code)
+        .ok()
+        .and_then(|code| lfsplanet_lfs_net_api::Drivetrain::try_from(code).ok())
+}
+
 fn merged_metadata(
     entry: &RemoteVehicleMod,
     previous: Option<&(Option<i16>, Option<serde_json::Value>)>,

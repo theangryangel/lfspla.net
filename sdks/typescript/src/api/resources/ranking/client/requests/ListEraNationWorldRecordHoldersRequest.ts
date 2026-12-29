@@ -11,6 +11,6 @@ export interface ListEraNationWorldRecordHoldersRequest {
   era: string;
   /** One-based page number; defaults to 1. */
   page?: number;
-  /** Results per page, from 1 to 100; defaults to 50. */
+  /** Results per page, from 0 to 100 (0 returns only pagination counts); defaults to 50. */
   per_page?: number;
 }

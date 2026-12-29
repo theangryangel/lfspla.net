@@ -1,3 +1,5 @@
 kind: Vehicle
 id: FXO
+class: saloon_car
+drive: front_wheel_drive
 image: ./FXO.png

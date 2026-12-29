@@ -79,6 +79,10 @@ pub async fn standings(
     limit: u64,
     offset: u64,
 ) -> Result<(Vec<Standing>, u64), DbErr> {
+    let total = ranked_count(database).await?;
+    if limit == 0 {
+        return Ok((Vec::new(), total));
+    }
     let rows = Standing::find_by_statement(Statement::from_sql_and_values(
         DbBackend::Postgres,
         format!(
@@ -89,7 +93,6 @@ pub async fn standings(
     ))
     .all(database)
     .await?;
-    let total = ranked_count(database).await?;
     Ok((rows, total))
 }
 
@@ -113,6 +116,18 @@ pub async fn nation_standings(
     limit: u64,
     offset: u64,
 ) -> Result<(Vec<NationStanding>, u64), DbErr> {
+    let total = count(
+        database,
+        "SELECT COUNT(DISTINCT UPPER(p.country_code)) AS count
+         FROM zinc_round_entry e
+         JOIN player p ON p.id = e.player_id
+         WHERE p.country_code IS NOT NULL",
+        [],
+    )
+    .await?;
+    if limit == 0 {
+        return Ok((Vec::new(), total));
+    }
     let rows = NationStanding::find_by_statement(Statement::from_sql_and_values(
         DbBackend::Postgres,
         grouped_standings_sql(
@@ -124,15 +139,6 @@ pub async fn nation_standings(
         [limit_value(limit), limit_value(offset)],
     ))
     .all(database)
-    .await?;
-    let total = count(
-        database,
-        "SELECT COUNT(DISTINCT UPPER(p.country_code)) AS count
-         FROM zinc_round_entry e
-         JOIN player p ON p.id = e.player_id
-         WHERE p.country_code IS NOT NULL",
-        [],
-    )
     .await?;
     Ok((rows, total))
 }
@@ -157,6 +163,19 @@ pub async fn team_standings(
     limit: u64,
     offset: u64,
 ) -> Result<(Vec<TeamStanding>, u64), DbErr> {
+    let total = count(
+        database,
+        "SELECT COUNT(DISTINCT t.id) AS count
+         FROM zinc_round_entry e
+         JOIN team_member tm ON tm.player_id = e.player_id
+         JOIN team t ON t.id = tm.team_id
+         WHERE t.status = 'active'",
+        [],
+    )
+    .await?;
+    if limit == 0 {
+        return Ok((Vec::new(), total));
+    }
     let rows = TeamStanding::find_by_statement(Statement::from_sql_and_values(
         DbBackend::Postgres,
         grouped_standings_sql(
@@ -170,16 +189,6 @@ pub async fn team_standings(
         [limit_value(limit), limit_value(offset)],
     ))
     .all(database)
-    .await?;
-    let total = count(
-        database,
-        "SELECT COUNT(DISTINCT t.id) AS count
-         FROM zinc_round_entry e
-         JOIN team_member tm ON tm.player_id = e.player_id
-         JOIN team t ON t.id = tm.team_id
-         WHERE t.status = 'active'",
-        [],
-    )
     .await?;
     Ok((rows, total))
 }

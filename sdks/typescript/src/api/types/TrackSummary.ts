@@ -6,11 +6,14 @@ import * as LfsplanetApi from "../index.js";
  * Canonical LFS track configuration metadata.
  */
 export interface TrackSummary {
+  clubs: LfsplanetApi.TrackClub[];
   code: string;
   image: LfsplanetApi.Attachment | null;
+  is_drag: boolean;
   location: LfsplanetApi.TrackLocationSummary;
   name: string;
   open_configuration: boolean;
   outline: LfsplanetApi.Attachment | null;
   reverse: boolean;
+  splits: string[];
 }

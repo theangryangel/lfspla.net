@@ -1,3 +1,5 @@
 kind: Vehicle
 id: UF1
+class: saloon_car
+drive: front_wheel_drive
 image: ./UF1.png

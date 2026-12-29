@@ -18,13 +18,16 @@ export namespace PaginatedResponseTrackSummary {
      * Canonical LFS track configuration metadata.
      */
     export interface Item {
+      clubs: LfsplanetApi.TrackClub[];
       code: string;
       image: LfsplanetApi.Attachment | null;
+      is_drag: boolean;
       location: LfsplanetApi.TrackLocationSummary;
       name: string;
       open_configuration: boolean;
       outline: LfsplanetApi.Attachment | null;
       reverse: boolean;
+      splits: string[];
     }
   }
 }

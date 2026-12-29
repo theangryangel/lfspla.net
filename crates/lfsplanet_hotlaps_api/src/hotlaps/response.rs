@@ -10,7 +10,7 @@ use std::collections::HashMap;
 use lfsplanet_core::models::badge::PlayerBadge;
 use lfsplanet_hotlaps::models::{
     Era, Hotlap as HotlapModel,
-    hotlap::{DriverSide, HotlapState, SteeringInput},
+    hotlap::{DriverSide, HotlapState, HotlapWind, SteeringInput},
     player::PlayerChartResult,
 };
 use serde::Serialize;
@@ -77,6 +77,12 @@ pub struct Hotlap {
     pub(crate) driver_side: DriverSide,
     #[schema(required)]
     pub(crate) abs_enabled: Option<bool>,
+    #[schema(required)]
+    pub(crate) wind: Option<HotlapWind>,
+    #[schema(required)]
+    pub(crate) added_mass: Option<i16>,
+    #[schema(required)]
+    pub(crate) intake_restriction: Option<i16>,
     pub(crate) era_title: String,
     pub(crate) player: HotlapPlayer,
     pub(crate) state: HotlapState,
@@ -118,6 +124,9 @@ impl Hotlap {
             automatic_clutch: controls.automatic_clutch,
             driver_side: controls.driver_side,
             abs_enabled: hotlap.abs_enabled,
+            wind: hotlap.wind,
+            added_mass: hotlap.added_mass,
+            intake_restriction: hotlap.intake_restriction,
             id: hotlap.id,
             era_id: era.slug.clone(),
             era_title: era.title.clone(),
@@ -206,6 +215,9 @@ impl Hotlap {
             automatic_clutch: controls.automatic_clutch,
             driver_side: controls.driver_side,
             abs_enabled: result.abs_enabled,
+            wind: result.wind,
+            added_mass: result.added_mass,
+            intake_restriction: result.intake_restriction,
             state: HotlapState::Valid,
             position: Some(result.position),
             distance_to_world_record_ms: Some(result.distance_to_world_record_ms),

@@ -1,9 +1,14 @@
-import { createApi, type HotLapDiscipline } from "#lib/api.js";
+import { createApi } from "#lib/api.js";
 import { lastChart, rememberChart } from "#lib/chart-history.js";
 import { error, redirect } from "@sveltejs/kit";
 import type { PageLoad } from "./$types";
 
 export const load: PageLoad = async ({ params, url, fetch }) => {
+  // Legacy drag query links forward to the standalone drag section.
+  if (url.searchParams.get("discipline") === "drag") {
+    redirect(308, `/drag/${encodeURIComponent(params.era)}`);
+  }
+
   // A chart used to be named by the query string. Saved links keep working,
   // permanently redirected to the path that names the same combination.
   const legacyTrack = url.searchParams.get("track");
@@ -21,33 +26,25 @@ export const load: PageLoad = async ({ params, url, fetch }) => {
   }
 
   const api = createApi(fetch);
-  const value = url.searchParams.get("discipline");
-  const discipline: HotLapDiscipline | undefined =
-    value === "circuit" || value === "drag" ? value : undefined;
-  const suffix = discipline ? `?discipline=${discipline}` : "";
-  const candidates = [
-    lastChart(params.era),
-    discipline ? lastChart(params.era, discipline) : null,
-  ];
-  for (const remembered of candidates) {
-    if (!remembered) continue;
+  const remembered = lastChart(params.era);
+  if (remembered) {
     const offered = await api.tracks.listEraTracks({
       era: params.era,
       vehicle: remembered.vehicle,
-      discipline,
+      is_drag: false,
     });
     if (
       offered.items.some((candidate) => candidate.code === remembered.track)
     ) {
-      rememberChart(params.era, remembered, discipline);
+      rememberChart(params.era, remembered);
       redirect(
         307,
-        `/hotlaps/${encodeURIComponent(params.era)}/charts/${encodeURIComponent(remembered.track)}/${encodeURIComponent(remembered.vehicle)}${suffix}`,
+        `/hotlaps/${encodeURIComponent(params.era)}/charts/${encodeURIComponent(remembered.track)}/${encodeURIComponent(remembered.vehicle)}`,
       );
     }
   }
   const tracks = (
-    await api.tracks.listEraTracks({ era: params.era, discipline })
+    await api.tracks.listEraTracks({ era: params.era, is_drag: false })
   ).items;
   const track =
     tracks.find((candidate) => candidate.code === "BL1") ?? tracks[0];
@@ -56,20 +53,16 @@ export const load: PageLoad = async ({ params, url, fetch }) => {
     await api.vehicles.listEraVehicles({
       era: params.era,
       track: track.code,
-      discipline,
+      is_drag: false,
       limit: 100,
     })
   ).items;
   const vehicle =
     vehicles.find((candidate) => candidate.code === "XFG") ?? vehicles[0];
   if (!vehicle) error(404, "No vehicles available for this chart.");
-  rememberChart(
-    params.era,
-    { track: track.code, vehicle: vehicle.code },
-    discipline,
-  );
+  rememberChart(params.era, { track: track.code, vehicle: vehicle.code });
   redirect(
     307,
-    `/hotlaps/${encodeURIComponent(params.era)}/charts/${encodeURIComponent(track.code)}/${encodeURIComponent(vehicle.code)}${suffix}`,
+    `/hotlaps/${encodeURIComponent(params.era)}/charts/${encodeURIComponent(track.code)}/${encodeURIComponent(vehicle.code)}`,
   );
 };

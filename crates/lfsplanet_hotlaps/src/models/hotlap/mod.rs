@@ -56,6 +56,12 @@ pub struct Model {
     /// Raw 16-bit player flags for steering, driving aids, and driver side.
     /// `steering` is also stored separately for SQL filters.
     pub player_flags: PlayerFlagsBits,
+    /// Wind strength from the SPR header; `None` for imports that did not record it.
+    pub wind: Option<crate::models::hotlap::HotlapWind>,
+    /// Added ballast in kg from the SPR header; `None` for historical imports.
+    pub added_mass: Option<i16>,
+    /// Intake air restriction percentage from the SPR header; `None` for historical imports.
+    pub intake_restriction: Option<i16>,
     pub created_at: TimeDateTimeWithTimeZone,
     pub game_version: GameVersionCode,
     pub state: crate::models::hotlap::HotlapState,

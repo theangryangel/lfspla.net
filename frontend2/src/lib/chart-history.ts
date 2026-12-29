@@ -1,22 +1,15 @@
-import type { HotLapDiscipline } from "#lib/api.js";
-
 export interface ChartSelection {
   track: string;
   vehicle: string;
 }
 
-function key(era: string, discipline?: HotLapDiscipline) {
-  return `hotlap-chart:${era}:${discipline ?? "all"}`;
+function key(era: string) {
+  return `hotlap-chart:${era}`;
 }
 
-export function lastChart(
-  era: string,
-  discipline?: HotLapDiscipline,
-): ChartSelection | null {
+export function lastChart(era: string): ChartSelection | null {
   try {
-    const value = JSON.parse(
-      localStorage.getItem(key(era, discipline)) ?? "null",
-    );
+    const value = JSON.parse(localStorage.getItem(key(era)) ?? "null");
     return typeof value?.track === "string" &&
       typeof value?.vehicle === "string"
       ? { track: value.track, vehicle: value.vehicle }
@@ -26,13 +19,9 @@ export function lastChart(
   }
 }
 
-export function rememberChart(
-  era: string,
-  selection: ChartSelection,
-  discipline?: HotLapDiscipline,
-) {
+export function rememberChart(era: string, selection: ChartSelection) {
   try {
-    localStorage.setItem(key(era, discipline), JSON.stringify(selection));
+    localStorage.setItem(key(era), JSON.stringify(selection));
   } catch {
     // Browsing still works when storage is unavailable.
   }

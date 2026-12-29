@@ -39,6 +39,9 @@ pub struct NewHotlap<'a> {
     pub abs_enabled: Option<bool>,
     /// Raw 16-bit player flags for steering, driving aids, and driver side.
     pub player_flags: u16,
+    pub wind: Option<super::HotlapWind>,
+    pub added_mass: Option<i16>,
+    pub intake_restriction: Option<i16>,
     pub game_version: &'a GameVersion,
 }
 
@@ -219,6 +222,9 @@ LIMIT 1
             player_flags: Set(PlayerFlagsBits(PlayerFlags::from_bits_retain(
                 new.player_flags,
             ))),
+            wind: Set(new.wind),
+            added_mass: Set(new.added_mass),
+            intake_restriction: Set(new.intake_restriction),
             created_at: NotSet,
             game_version: Set(GameVersionCode(new.game_version.clone())),
             state: Set(HotlapState::Pending),

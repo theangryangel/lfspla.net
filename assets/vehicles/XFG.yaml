@@ -1,3 +1,5 @@
 kind: Vehicle
 id: XFG
+class: saloon_car
+drive: front_wheel_drive
 image: ./XFG.png

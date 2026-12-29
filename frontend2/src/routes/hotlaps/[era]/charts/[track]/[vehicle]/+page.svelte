@@ -21,6 +21,7 @@
 	import Empty from '#lib/components/app/Empty.svelte';
 	import Flag from '#lib/components/app/Flag.svelte';
 	import { controlTags, delta, lapTime, steeringLabels } from '#lib/format.js';
+	import { hotlapControlFilterDefinitions } from '#lib/hotlap-filters.js';
 	import { navigating, page } from '$app/state';
 	import { setQuery } from '#lib/query.js';
 	import { useSession } from '#lib/session.svelte.js';
@@ -53,9 +54,7 @@
 	});
 
 	const loading = $derived(navigating.to?.url.pathname === page.url.pathname);
-	const filtered = $derived(
-		Boolean(data.filters.country || data.filters.controller),
-	);
+	const filtered = $derived(Object.values(data.filters).some(Boolean));
 	const requestedColumn = $derived(page.url.searchParams.get('column') ?? '');
 	const column = $derived(
 		(requestedColumn === 'set'
@@ -81,24 +80,9 @@
 				: selectedLaps;
 	}
 
-	const definitions: FilterDefinition[] = $derived([
-		{
-			key: 'country',
-			label: 'Nation',
-			options: data.countries.map((country) => ({
-				value: country.code,
-				label: country.name,
-			})),
-		},
-		{
-			key: 'controller',
-			label: 'Controller',
-			options: Object.entries(steeringLabels).map(([value, label]) => ({
-				value,
-				label,
-			})),
-		},
-	]);
+	const definitions: FilterDefinition[] = $derived(
+		hotlapControlFilterDefinitions(data.countries),
+	);
 </script>
 
 <div class="racing-chart space-y-4">

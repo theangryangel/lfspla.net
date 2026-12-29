@@ -70,7 +70,19 @@
 		filterMode?: boolean;
 		lapFilters?: Pick<
 			ListHotlapsRequest,
-			'track' | 'vehicle' | 'country' | 'controller' | 'lfs_username'
+			| 'track'
+			| 'vehicle'
+			| 'class'
+			| 'drive'
+			| 'country'
+			| 'controller'
+			| 'wind'
+			| 'manual_clutch'
+			| 'manual_shifter'
+			| 'automatic_gears'
+			| 'brake_help'
+			| 'abs_enabled'
+			| 'lfs_username'
 		>;
 	} = $props();
 

@@ -52,10 +52,10 @@ export class TracksClient {
     request: LfsplanetApi.ListEraTracksRequest,
     requestOptions?: TracksClient.RequestOptions,
   ): Promise<core.WithRawResponse<LfsplanetApi.ListResponseTrackSummary>> {
-    const { era, vehicle, discipline } = request;
+    const { era, vehicle, is_drag: isDrag } = request;
     const _queryParams: Record<string, unknown> = {
       vehicle,
-      discipline: discipline != null ? discipline : undefined,
+      is_drag: isDrag,
     };
     let _headers: core.Fetcher.Args["headers"] = mergeHeaders(
       this._options?.headers,

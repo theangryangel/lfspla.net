@@ -100,25 +100,28 @@ pub async fn races(
         AND ($2::BIGINT IS NULL OR EXISTS (
             SELECT 1 FROM zinc_round_entry pe WHERE pe.round_id = r.id AND pe.player_id = $2))";
     let track = filter.track.map(|t| t.to_string());
+    let total = count(
+        database,
+        &format!("SELECT COUNT(*) AS count FROM zinc_round r WHERE {condition}"),
+        [track.clone().into(), filter.player_id.into()],
+    )
+    .await?;
+    if limit == 0 {
+        return Ok((Vec::new(), total));
+    }
     let rows = RaceSummary::find_by_statement(Statement::from_sql_and_values(
         DbBackend::Postgres,
         format!(
             "{RACES} WHERE {condition} ORDER BY r.started_at DESC, r.id DESC LIMIT $3 OFFSET $4"
         ),
         [
-            track.clone().into(),
+            track.into(),
             filter.player_id.into(),
             limit_value(limit),
             limit_value(offset),
         ],
     ))
     .all(database)
-    .await?;
-    let total = count(
-        database,
-        &format!("SELECT COUNT(*) AS count FROM zinc_round r WHERE {condition}"),
-        [track.into(), filter.player_id.into()],
-    )
     .await?;
     Ok((rows, total))
 }

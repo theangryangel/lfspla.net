@@ -17,7 +17,9 @@ export namespace ListResponseVehicleSummary {
      * Metadata for one canonical Live for Speed vehicle.
      */
     export interface Item {
+      class: LfsplanetApi.VehicleClass | null;
       code: string;
+      drive: LfsplanetApi.Drivetrain | null;
       image: LfsplanetApi.Attachment | null;
       license: string;
       name: string;

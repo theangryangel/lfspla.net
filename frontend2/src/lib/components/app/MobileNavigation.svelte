@@ -46,9 +46,19 @@
 		>
 			<details open class="-mx-6 border-b border-white/10 pb-4">
 				<summary class="cursor-pointer px-6 text-base font-semibold">
-					Hotlaps &amp; Drag
+					Hotlaps
 				</summary>
-				<HotlapMenuContent {eras} onNavigate={closeMobileMenu} />
+				<HotlapMenuContent
+					{eras}
+					section="hotlaps"
+					onNavigate={closeMobileMenu}
+				/>
+			</details>
+			<details class="-mx-6 border-b border-white/10 py-4">
+				<summary class="cursor-pointer px-6 text-base font-semibold">
+					Drag
+				</summary>
+				<HotlapMenuContent {eras} section="drag" onNavigate={closeMobileMenu} />
 			</details>
 			<details class="-mx-6 border-b border-white/10 py-4">
 				<summary class="cursor-pointer px-6 text-base font-semibold">

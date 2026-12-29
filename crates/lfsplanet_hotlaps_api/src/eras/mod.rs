@@ -35,6 +35,7 @@ pub(crate) struct EraSummary {
     #[schema(value_type = Option<String>, format = DateTime, required)]
     closes_at: Option<time::OffsetDateTime>,
     version_requirement: String,
+    has_drag: bool,
     rankings: Vec<RankingSummary>,
 }
 
@@ -69,17 +70,22 @@ pub(crate) async fn list(
     // offers. sea-orm prepends the era key ordering so it can group the rows,
     // which is the same chronological order the era list has always used, and
     // the ranking position survives as the final sort key.
-    let eras = era::Entity::find()
-        .find_with_related(ranking_store::Entity)
-        .order_by_asc(ranking_store::Column::Position)
-        .all(&state.database)
-        .await
-        .map_err(ApiError::database)?;
+    let (eras, drag_eras) = tokio::try_join!(
+        era::Entity::find()
+            .find_with_related(ranking_store::Entity)
+            .order_by_asc(ranking_store::Column::Position)
+            .all(&state.database),
+        lfsplanet_hotlaps::models::Era::drag_era_ids(&state.database),
+    )
+    .map_err(ApiError::database)?;
 
     let now = time::OffsetDateTime::now_utc();
     Ok(Json(ListResponse::from(
         eras.into_iter()
-            .map(|(era, rankings)| era_summary(era, rankings, now))
+            .map(|(era, rankings)| {
+                let has_drag = drag_eras.contains(&era.id);
+                era_summary(era, rankings, has_drag, now)
+            })
             .collect::<Vec<_>>(),
     )))
 }
@@ -99,16 +105,20 @@ pub(crate) async fn detail(
     extract::Era(era): extract::Era,
     State(state): State<HotlapsApiState>,
 ) -> Result<Json<EraSummary>, ApiError> {
-    let rankings = ranking_store::Entity::find()
-        .in_era(era.id)
-        .order_by_asc(ranking_store::Column::Position)
-        .all(&state.database)
-        .await
-        .map_err(ApiError::database)?;
+    let (rankings, drag_eras) = tokio::try_join!(
+        ranking_store::Entity::find()
+            .in_era(era.id)
+            .order_by_asc(ranking_store::Column::Position)
+            .all(&state.database),
+        lfsplanet_hotlaps::models::Era::drag_era_ids(&state.database),
+    )
+    .map_err(ApiError::database)?;
+    let has_drag = drag_eras.contains(&era.id);
 
     Ok(Json(era_summary(
         era,
         rankings,
+        has_drag,
         time::OffsetDateTime::now_utc(),
     )))
 }
@@ -117,6 +127,7 @@ pub(crate) async fn detail(
 fn era_summary(
     era: lfsplanet_hotlaps::models::Era,
     rankings: Vec<lfsplanet_hotlaps::models::Ranking>,
+    has_drag: bool,
     now: time::OffsetDateTime,
 ) -> EraSummary {
     let open = era.is_open_at(now);
@@ -128,6 +139,7 @@ fn era_summary(
         opens_at: era.opens_at,
         closes_at: era.closes_at,
         version_requirement: era.version_requirement.to_string(),
+        has_drag,
         rankings: rankings.into_iter().map(Into::into).collect(),
     }
 }

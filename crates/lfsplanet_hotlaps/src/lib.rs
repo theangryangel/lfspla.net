@@ -2,7 +2,6 @@
 
 pub mod era_slug;
 pub mod game_version;
-pub mod hotlap_discipline;
 pub mod installation_id;
 pub mod models;
 pub mod player_flags;

@@ -202,6 +202,29 @@ mod tests {
     }
 
     #[test]
+    fn era_and_track_assets_validate() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets");
+        let mut paths = Vec::new();
+        for dir in ["tracks", "vehicles", "eras"] {
+            for entry in std::fs::read_dir(root.join(dir)).unwrap() {
+                let path = entry.unwrap().path();
+                if path.extension().is_some_and(|ext| ext == "yaml") {
+                    paths.push(path);
+                }
+            }
+        }
+        let batch = load(&paths).unwrap();
+        assert!(!batch.core.is_empty());
+        assert!(!batch.eras.is_empty());
+        let latest = batch
+            .eras
+            .iter()
+            .find(|era| era.definition.id.as_str() == "2026-08-26")
+            .expect("2026-08-26 era exists");
+        assert!(latest.definition.charts.is_some());
+    }
+
+    #[test]
     fn zinc_assets_validate() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/zinc");
         let mut paths = vec![root.join("classes.yaml")];

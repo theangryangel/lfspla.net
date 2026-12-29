@@ -11,6 +11,7 @@
 	let { vehicle }: { vehicle: ExplorerVehicle } = $props();
 	const mod = $derived(/^[0-9A-F]{6}$/i.test(vehicle.code));
 	const specs = $derived(vehicle.specifications);
+	const drive = $derived(vehicle.drive ?? specs?.drive);
 	const number = (value: number) => Math.round(value).toLocaleString();
 	const details = $derived([
 		[
@@ -27,7 +28,7 @@
 						? 'Combustion'
 						: null,
 		],
-		['Drivetrain', specs?.drive != null ? drives[specs.drive] : undefined],
+		['Drivetrain', drive != null ? drives[drive] : undefined],
 		[
 			'Gearbox',
 			specs?.transmission != null

@@ -1,3 +1,5 @@
 kind: Vehicle
 id: FXR
+class: gt
+drive: all_wheel_drive
 image: ./FXR.png

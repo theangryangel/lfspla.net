@@ -193,27 +193,20 @@ async fn progress<T, E>(label: &str, task: impl Future<Output = Result<T, E>>) -
 async fn create_era(database: &sea_orm::DatabaseTransaction) -> anyhow::Result<Era> {
     // Demo generation explicitly supplies every canonical track and standard vehicle.
     for track in insim_core::track::Track::ALL {
-        lfsplanet_core::catalogue::tracks::TrackDefinition {
-            id: *track,
-            outline: None,
-            image: None,
-        }
-        .apply(
-            database,
-            None,
-            false,
-            std::path::Path::new("demo"),
-            lfsplanet_core::models::track::location::canonical_code(*track),
-        )
-        .await?;
+        demo_track_definition(*track)
+            .apply(
+                database,
+                None,
+                false,
+                std::path::Path::new("demo"),
+                lfsplanet_core::models::track::location::canonical_code(*track),
+            )
+            .await?;
     }
     for (vehicle, _) in lfsplanet_core::models::vehicle::STANDARD_VEHICLES {
-        lfsplanet_core::catalogue::vehicles::VehicleDefinition {
-            id: *vehicle,
-            image: None,
-        }
-        .apply(database, None, false, std::path::Path::new("demo"))
-        .await?;
+        demo_vehicle_definition(*vehicle)
+            .apply(database, None, false, std::path::Path::new("demo"))
+            .await?;
     }
     database
         .execute_raw(Statement::from_string(
@@ -277,8 +270,10 @@ async fn create_era(database: &sea_orm::DatabaseTransaction) -> anyhow::Result<E
             "INSERT INTO ranking_chart_membership (era_id, ranking_id, position, chart_id)
          SELECT ranking.era_id, ranking.id,
             (row_number() OVER (PARTITION BY ranking.id ORDER BY chart.track_id, chart.vehicle_id) - 1)::integer, chart.id
-         FROM ranking JOIN chart ON chart.era_id = ranking.era_id
-         WHERE ranking.era_id = $1",
+         FROM ranking
+         JOIN chart ON chart.era_id = ranking.era_id
+         JOIN track ON track.id = chart.track_id
+         WHERE ranking.era_id = $1 AND NOT track.is_drag",
             [era.id.into()],
         ))
         .await?;
@@ -305,4 +300,129 @@ async fn insert_hotlaps(database: &impl ConnectionTrait, rows: &[Value]) -> anyh
         ))
         .await?;
     Ok(usize::try_from(result.rows_affected())?)
+}
+
+fn demo_track_definition(
+    id: insim_core::track::Track,
+) -> lfsplanet_core::catalogue::tracks::TrackDefinition {
+    let is_drag = matches!(
+        id,
+        insim_core::track::Track::Au3 | insim_core::track::Track::Au4
+    );
+    lfsplanet_core::catalogue::tracks::TrackDefinition {
+        id,
+        is_drag,
+        splits: if is_drag {
+            vec!["1/8 mi".into()]
+        } else {
+            Vec::new()
+        },
+        clubs: if is_drag {
+            demo_quarter_mile_clubs()
+        } else {
+            Vec::new()
+        },
+        outline: None,
+        image: None,
+    }
+}
+
+fn demo_quarter_mile_clubs() -> Vec<lfsplanet_core::models::track::TrackClub> {
+    use lfsplanet_core::models::track::TrackClub;
+    vec![
+        TrackClub {
+            id: "sub-9".into(),
+            label: "Sub-9s Club".into(),
+            min_time_ms: None,
+            max_time_ms: Some(9_000),
+        },
+        TrackClub {
+            id: "9s".into(),
+            label: "9-Second Club".into(),
+            min_time_ms: Some(9_000),
+            max_time_ms: Some(10_000),
+        },
+        TrackClub {
+            id: "10s".into(),
+            label: "10-Second Club".into(),
+            min_time_ms: Some(10_000),
+            max_time_ms: Some(11_000),
+        },
+        TrackClub {
+            id: "11s".into(),
+            label: "11-Second Club".into(),
+            min_time_ms: Some(11_000),
+            max_time_ms: Some(12_000),
+        },
+        TrackClub {
+            id: "12s".into(),
+            label: "12-Second Club".into(),
+            min_time_ms: Some(12_000),
+            max_time_ms: Some(13_000),
+        },
+        TrackClub {
+            id: "13s".into(),
+            label: "13-Second Club".into(),
+            min_time_ms: Some(13_000),
+            max_time_ms: Some(14_000),
+        },
+        TrackClub {
+            id: "14s".into(),
+            label: "14-Second Club".into(),
+            min_time_ms: Some(14_000),
+            max_time_ms: Some(15_000),
+        },
+    ]
+}
+
+fn demo_vehicle_definition(
+    id: insim_core::vehicle::Vehicle,
+) -> lfsplanet_core::catalogue::vehicles::VehicleDefinition {
+    use insim_core::vehicle::Vehicle;
+    use lfsplanet_lfs_net_api::{Drivetrain, VehicleClass};
+    let class = match id {
+        Vehicle::Uf1
+        | Vehicle::Xfg
+        | Vehicle::Xrg
+        | Vehicle::Xrt
+        | Vehicle::Rb4
+        | Vehicle::Fxo
+        | Vehicle::Lx4
+        | Vehicle::Lx6
+        | Vehicle::Rac
+        | Vehicle::Fz5 => Some(VehicleClass::SaloonCar),
+        Vehicle::Ufr | Vehicle::Xfr | Vehicle::Fxr | Vehicle::Xrr | Vehicle::Fzr => {
+            Some(VehicleClass::Gt)
+        }
+        Vehicle::Fbm | Vehicle::Fox | Vehicle::Fo8 => Some(VehicleClass::Formula),
+        Vehicle::Mrt => Some(VehicleClass::FormulaSae),
+        Vehicle::Bf1 => Some(VehicleClass::Formula1),
+        _ => None,
+    };
+    let drive = match id {
+        Vehicle::Uf1 | Vehicle::Xfg | Vehicle::Fxo | Vehicle::Ufr | Vehicle::Xfr => {
+            Some(Drivetrain::FrontWheelDrive)
+        }
+        Vehicle::Rb4 | Vehicle::Fxr => Some(Drivetrain::AllWheelDrive),
+        Vehicle::Xrg
+        | Vehicle::Xrt
+        | Vehicle::Lx4
+        | Vehicle::Lx6
+        | Vehicle::Rac
+        | Vehicle::Fz5
+        | Vehicle::Mrt
+        | Vehicle::Fbm
+        | Vehicle::Fox
+        | Vehicle::Fo8
+        | Vehicle::Bf1
+        | Vehicle::Xrr
+        | Vehicle::Fzr => Some(Drivetrain::RearWheelDrive),
+        _ => None,
+    };
+    lfsplanet_core::catalogue::vehicles::VehicleDefinition {
+        id,
+        class,
+        drive,
+        image: None,
+    }
 }

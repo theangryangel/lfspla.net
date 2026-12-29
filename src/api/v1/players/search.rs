@@ -73,6 +73,9 @@ pub(crate) async fn search(
         .count(&state.database)
         .await
         .map_err(ApiError::database)?;
+    if pagination.per_page == 0 {
+        return Ok(Json(pagination.response(Vec::new(), total_items)));
+    }
     let matches = players
         .order_by_asc(Func::lower(Expr::col(PlayerColumn::LfsUsername)))
         .order_by_asc(PlayerColumn::Id)

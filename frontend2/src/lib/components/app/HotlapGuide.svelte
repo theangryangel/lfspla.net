@@ -26,9 +26,9 @@
 						{era.version_requirement}
 					</strong>.
 				{:else}
-					Choose an open era from <a href="/hotlaps">Hotlaps &amp; Drag</a>,
-					then browse its charts for a track and vehicle combination. Check the
-					era's accepted LFS versions before recording your run. Historical eras
+					Choose an open era from <a href="/hotlaps">Hotlaps</a>, then browse
+					its charts for a track and vehicle combination. Check the era's
+					accepted LFS versions before recording your run. Historical eras
 					preserve older records and are closed to uploads.
 				{/if}
 			</p>

@@ -93,7 +93,7 @@ export function pageItems<T>(items: T[], requested: number, size = 50) {
   };
 }
 
-/** Format reported controls. Unknown legacy flags are omitted. */
+/** Format reported controls and replay conditions. Unknown legacy flags are omitted. */
 export function controlTags(hotlap: {
   brake_help_enabled: boolean;
   automatic_gears: boolean;
@@ -102,6 +102,9 @@ export function controlTags(hotlap: {
   automatic_clutch: boolean;
   driver_side: string;
   abs_enabled: boolean | null;
+  wind?: "none" | "weak" | "strong" | null;
+  added_mass?: number | null;
+  intake_restriction?: number | null;
 }): string[] {
   const tags = [hotlap.automatic_gears ? "Auto gears" : "Manual gears"];
   if (hotlap.manual_shifter) tags.push("H-shifter");
@@ -110,5 +113,13 @@ export function controlTags(hotlap: {
   if (hotlap.brake_help_enabled) tags.push("Brake help");
   if (hotlap.abs_enabled) tags.push("ABS");
   tags.push(hotlap.driver_side === "left" ? "LHD" : "RHD");
+  if (hotlap.wind === "weak") tags.push("Weak wind");
+  else if (hotlap.wind === "strong") tags.push("Strong wind");
+  if (hotlap.added_mass && hotlap.added_mass > 0) {
+    tags.push(`+${hotlap.added_mass} kg`);
+  }
+  if (hotlap.intake_restriction && hotlap.intake_restriction > 0) {
+    tags.push(`${hotlap.intake_restriction}% rest.`);
+  }
   return tags;
 }

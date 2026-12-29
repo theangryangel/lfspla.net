@@ -49,6 +49,9 @@ pub(crate) async fn list_vehicles(
         .count(&state.database)
         .await
         .map_err(ApiError::database)?;
+    if pagination.per_page == 0 {
+        return Ok(Json(pagination.response(Vec::new(), total_items)));
+    }
     let vehicles = query
         .order(vehicles)
         .offset(offset)
@@ -254,7 +257,7 @@ mod tests {
         ).await).await;
         assert_eq!(filtered["pagination"]["total_items"], 1);
         for query in [
-            "?drive=front_wheel_drive",
+            "?kind=mod&drive=front_wheel_drive",
             "?max_power_kw=100",
             "?min_mass_kg=1500",
             "?electric=true",

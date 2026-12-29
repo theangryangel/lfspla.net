@@ -33,10 +33,13 @@ pub(super) async fn cache_details(
             let details = client.vehicle_mod(&entry.id).await?;
             anyhow::ensure!(details.version == entry.version, "mod revision changed during synchronization");
             // A concurrent newer catalogue refresh must not receive older details.
+            let drive = lfsplanet_core::models::vehicle::mods::extract_drive(&details.metadata);
             let updated = Entity::update_many()
                 .filter(Column::Id.eq(&entry.id))
                 .filter(Column::Version.eq(i16::try_from(entry.version)?))
                 .filter(Column::Available.eq(true))
+                .col_expr(Column::Class, Expr::value(details.class))
+                .col_expr(Column::Drive, Expr::value(drive))
                 .col_expr(Column::Metadata, Expr::value(details.metadata))
                 .exec(database).await?;
             Ok::<_, anyhow::Error>(updated.rows_affected == 1)

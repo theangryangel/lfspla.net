@@ -20,6 +20,7 @@ insim_core = { workspace = true }
 lfsplanet_axum = { workspace = true }
 lfsplanet_core = { workspace = true }
 lfsplanet_hotlaps = { workspace = true }
+lfsplanet_lfs_net_api = { workspace = true }
 object_store = { workspace = true }
 sea-orm = { workspace = true }
 serde = { workspace = true }

@@ -62,6 +62,8 @@ vehicle_code! {
 
 vehicle_code! {
     /// Driven wheels; `None` is an explicit upstream value, not missing data.
+    #[cfg_attr(feature = "sea-orm", derive(sea_orm::EnumIter, sea_orm::DeriveActiveEnum))]
+    #[cfg_attr(feature = "sea-orm", sea_orm(rs_type = "i16", db_type = "SmallInteger"))]
     pub enum Drivetrain {
         None = 0,
         RearWheelDrive = 1,

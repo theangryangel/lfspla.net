@@ -120,7 +120,6 @@ pub(super) async fn persist(
             active.position = Set(position);
             active.title = Set(definition.title.trim().to_owned());
             active.description = Set(definition.description.trim().to_owned());
-            active.discipline = Set(definition.discipline);
             active.benchmark_percent = Set(definition.rules.benchmark_percent);
             active.nation_max_points = Set(definition.rules.nation_max_points);
             active.nation_driver_limit = Set(definition.rules.nation_driver_limit);
@@ -134,7 +133,6 @@ pub(super) async fn persist(
                 position: Set(position),
                 title: Set(definition.title.trim().to_owned()),
                 description: Set(definition.description.trim().to_owned()),
-                discipline: Set(definition.discipline),
                 benchmark_percent: Set(definition.rules.benchmark_percent),
                 nation_max_points: Set(definition.rules.nation_max_points),
                 nation_driver_limit: Set(definition.rules.nation_driver_limit),
@@ -178,14 +176,15 @@ pub(super) async fn persist(
         .filter(RankingColumn::Slug.is_not_in(desired_slugs))
         .exec(transaction)
         .await?;
-    // Defer pruning until every membership has been reconciled, so shared
-    // charts retain their IDs and laps even if their owning ranking changes.
+    // Defer pruning until every ranking membership and standalone chart has
+    // been reconciled, so existing charts retain their IDs and laps when moved
+    // between rankings and standalone era charts.
+    let kept_chart_ids: Vec<i64> = chart_ids.values().copied().collect();
     transaction
         .execute_raw(Statement::from_sql_and_values(
             DbBackend::Postgres,
-            "DELETE FROM chart WHERE era_id = $1 AND NOT EXISTS
-         (SELECT 1 FROM ranking_chart_membership WHERE chart_id = chart.id)",
-            [era.id.into()],
+            "DELETE FROM chart WHERE era_id = $1 AND NOT (id = ANY($2::bigint[]))",
+            [era.id.into(), kept_chart_ids.into()],
         ))
         .await?;
     Ok(())
@@ -230,6 +229,27 @@ pub(super) async fn validate_ranking_references(
     transaction: &DatabaseTransaction,
 ) -> anyhow::Result<()> {
     use crate::models::ranking::{self, RankingBadgeDefinition};
+    if let Some(row) = transaction
+        .query_one_raw(Statement::from_string(
+            DbBackend::Postgres,
+            "SELECT era.slug AS era_slug, ranking.slug, chart.track_id
+             FROM ranking_chart_membership membership
+             JOIN ranking ON ranking.id = membership.ranking_id
+             JOIN era ON era.id = ranking.era_id
+             JOIN chart ON chart.id = membership.chart_id
+             JOIN track ON track.id = chart.track_id
+             WHERE track.is_drag
+             LIMIT 1",
+        ))
+        .await?
+    {
+        let era_slug: String = row.try_get("", "era_slug")?;
+        let slug: String = row.try_get("", "slug")?;
+        let track: String = row.try_get("", "track_id")?;
+        anyhow::bail!(
+            "ranking {era_slug}/{slug} includes drag track {track}; define drag combinations under era charts instead"
+        );
+    }
     for ranking in ranking::Entity::find().all(transaction).await? {
         let Some(value) = ranking.badge else { continue };
         let badge: RankingBadgeDefinition = serde_json::from_value(value)?;

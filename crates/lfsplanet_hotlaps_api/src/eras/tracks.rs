@@ -18,8 +18,8 @@ use utoipa_axum::{router::OpenApiRouter, routes};
 pub(crate) struct TrackSearchQuery {
     /// Restrict tracks to those paired with this canonical vehicle.
     vehicle: Option<String>,
-    /// Only combinations included in rankings of this discipline.
-    discipline: Option<lfsplanet_hotlaps::hotlap_discipline::HotLapDiscipline>,
+    /// Filter by whether the track is a drag strip (`true`) or circuit (`false`).
+    is_drag: Option<bool>,
 }
 
 /// Builds era-scoped track routes.
@@ -54,7 +54,7 @@ pub(crate) async fn list_for_era(
         .map(parse_known_vehicle)
         .transpose()?;
     let tracks = era
-        .tracks_for_vehicle(vehicle.as_ref(), query.discipline)
+        .tracks_for_vehicle(vehicle.as_ref(), query.is_drag)
         .in_catalogue_order()
         .all(&state.database)
         .await?;

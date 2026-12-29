@@ -4,7 +4,14 @@
 	import FilterBar from '#lib/components/app/FilterBar.svelte';
 	import FindChartButton from '#lib/components/app/FindChartButton.svelte';
 	import type { FilterDefinition } from '#lib/filter-bar.js';
-	import { steeringLabels } from '#lib/format.js';
+	import type { Drivetrain, VehicleClass } from '@lfsplanet/sdk/types';
+	import {
+		driveFilterDefinition,
+		hotlapControlFilterDefinitions,
+		hotlapControlFilterValues,
+		parseHotlapControlQuery,
+		vehicleClassFilterDefinition,
+	} from '#lib/hotlap-filters.js';
 	import { setQuery } from '#lib/query.js';
 	import { useSession } from '#lib/session.svelte.js';
 	import type { EraSummary } from '#lib/api.js';
@@ -20,49 +27,43 @@
 		refreshKey?: unknown;
 	} = $props();
 	const session = useSession();
-	const filters = $derived(
-		Object.fromEntries(
-			[
-				'world_records',
-				'mine',
-				'lfs_username',
-				'track',
-				'vehicle',
-				'country',
-				'controller',
-				'submitted_from',
-				'submitted_before',
-			].map((key) => [key, page.url.searchParams.get(key) ?? '']),
-		),
+	const controlQuery = $derived(parseHotlapControlQuery(page.url.searchParams));
+	const vehicleClass = $derived(
+		(page.url.searchParams.get('class') || undefined) as
+			| VehicleClass
+			| undefined,
 	);
-	const lapFilters = $derived(
-		Object.fromEntries(
-			Object.entries(filters).filter(
-				([key, value]) => value && key !== 'world_records' && key !== 'mine',
-			),
-		),
+	const drive = $derived(
+		(page.url.searchParams.get('drive') || undefined) as Drivetrain | undefined,
 	);
+	const filters = $derived<Record<string, string>>({
+		world_records: page.url.searchParams.get('world_records') ?? '',
+		mine: page.url.searchParams.get('mine') ?? '',
+		lfs_username: page.url.searchParams.get('lfs_username') ?? '',
+		track: page.url.searchParams.get('track') ?? '',
+		vehicle: page.url.searchParams.get('vehicle') ?? '',
+		class: vehicleClass ?? '',
+		drive: drive ?? '',
+		submitted_from: page.url.searchParams.get('submitted_from') ?? '',
+		submitted_before: page.url.searchParams.get('submitted_before') ?? '',
+		...hotlapControlFilterValues(controlQuery),
+	});
+	const lapFilters = $derived({
+		lfs_username: filters.lfs_username || undefined,
+		track: filters.track || undefined,
+		vehicle: filters.vehicle || undefined,
+		class: vehicleClass,
+		drive,
+		...controlQuery,
+	});
 	const definitions: FilterDefinition[] = $derived([
 		{ key: 'submitted', label: 'Submission date', dateRange: true },
 		{ key: 'lfs_username', label: 'Driver', placeholder: 'LFS username' },
 		{ key: 'track', label: 'Track', placeholder: 'Track code, e.g. BL1' },
 		{ key: 'vehicle', label: 'Vehicle', placeholder: 'Vehicle code or mod ID' },
-		{
-			key: 'country',
-			label: 'Nation',
-			options: countries.map((country) => ({
-				value: country.code,
-				label: country.name,
-			})),
-		},
-		{
-			key: 'controller',
-			label: 'Controller',
-			options: Object.entries(steeringLabels).map(([value, label]) => ({
-				value,
-				label,
-			})),
-		},
+		vehicleClassFilterDefinition,
+		driveFilterDefinition,
+		...hotlapControlFilterDefinitions(countries),
 	]);
 	const worldRecords = $derived(filters.world_records === 'true');
 	const mine = $derived(session.signedIn && filters.mine === 'true');

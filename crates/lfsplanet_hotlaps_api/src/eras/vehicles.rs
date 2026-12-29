@@ -22,8 +22,8 @@ const MAX_SEARCH_LIMIT: u32 = 100;
 pub(crate) struct VehicleSearchQuery {
     /// Restrict suggestions to combinations on this canonical track.
     track: Option<String>,
-    /// Only combinations included in rankings of this discipline.
-    discipline: Option<lfsplanet_hotlaps::hotlap_discipline::HotLapDiscipline>,
+    /// Filter to vehicles eligible on drag tracks (`true`) or circuit tracks (`false`).
+    is_drag: Option<bool>,
     /// Vehicle code or name search text.
     q: Option<String>,
     /// Maximum number of vehicles to return (1-100).
@@ -81,7 +81,7 @@ pub(crate) async fn list_for_era(
             )
         })?;
     let vehicles: Vec<_> = era
-        .vehicles_for_track(track.as_ref(), query.discipline)
+        .vehicles_for_track(track.as_ref(), query.is_drag)
         .name_or_id_contains(search)
         .in_catalogue_search_order(search)
         .limit(u64::from(limit))

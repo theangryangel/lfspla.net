@@ -4,22 +4,36 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	let {
 		eras,
+		section = 'hotlaps',
 		onNavigate = () => {},
-	}: { eras: EraSummary[]; onNavigate?: () => void } = $props();
-	const openEras = $derived([...eras].reverse().filter((era) => era.open));
-	const historicalEras = $derived(
-		[...eras].reverse().filter((era) => !era.open),
+	}: {
+		eras: EraSummary[];
+		section?: 'hotlaps' | 'drag';
+		onNavigate?: () => void;
+	} = $props();
+	const filteredEras = $derived(
+		section === 'drag' ? eras.filter((era) => era.has_drag) : eras,
 	);
+	const openEras = $derived(
+		[...filteredEras].reverse().filter((era) => era.open),
+	);
+	const historicalEras = $derived(
+		[...filteredEras].reverse().filter((era) => !era.open),
+	);
+	const basePath = $derived(section === 'drag' ? '/drag' : '/hotlaps');
 </script>
 
 <div
 	class="era-menu mx-auto grid w-full max-w-screen-2xl md:grid-cols-[12rem_minmax(0,1fr)] lg:grid-cols-[15rem_minmax(0,1fr)]"
 >
 	<div class="border-b border-white/10 p-4 md:border-r md:border-b-0 md:p-5">
-		<h2 class="racing-section-title text-white">Hotlaps &amp; Drag</h2>
+		<h2 class="racing-section-title text-white">
+			{section === 'drag' ? 'Drag Strip' : 'Hotlaps'}
+		</h2>
 		<p class="mt-2 text-sm leading-relaxed text-muted-foreground">
-			Eras group LFS versions with compatible physics and tracks, keeping
-			records fair when the game changes.
+			{section === 'drag'
+				? 'Quarter-mile elapsed times, splits, and ET clubs across compatible LFS physics eras.'
+				: 'Eras group LFS versions with compatible physics and tracks, keeping records fair when the game changes.'}
 		</p>
 	</div>
 	<div
@@ -44,9 +58,12 @@
 				>
 					{#each openEras as era (era.id)}
 						<a
-							href={`/hotlaps/${encodeURIComponent(era.id)}`}
+							href={`${basePath}/${encodeURIComponent(era.id)}`}
 							onclick={onNavigate}
-							aria-current={page.params.era === era.id ? 'page' : undefined}
+							aria-current={page.params.era === era.id &&
+							page.url.pathname.startsWith(basePath)
+								? 'page'
+								: undefined}
 							class="group flex min-h-28 min-w-0 flex-col justify-between gap-3 border border-white/15 bg-white/5 p-4 transition-colors hover:border-brand-yellow hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-brand-yellow aria-[current=page]:border-brand-yellow"
 						>
 							<div class="min-w-0 space-y-2">
@@ -60,7 +77,9 @@
 							<span
 								class="text-sm font-semibold text-brand-yellow underline-offset-4 group-hover:underline"
 							>
-								View charts &amp; rankings
+								{section === 'drag'
+									? 'View strip records & clubs'
+									: 'View charts & rankings'}
 							</span>
 						</a>
 					{/each}
@@ -80,9 +99,12 @@
 					{#each historicalEras as era (era.id)}
 						<Button
 							variant="ghost"
-							href={`/hotlaps/${encodeURIComponent(era.id)}`}
+							href={`${basePath}/${encodeURIComponent(era.id)}`}
 							onclick={onNavigate}
-							aria-current={page.params.era === era.id ? 'page' : undefined}
+							aria-current={page.params.era === era.id &&
+							page.url.pathname.startsWith(basePath)
+								? 'page'
+								: undefined}
 							class="h-auto min-h-8 w-full justify-start whitespace-normal py-1.5 text-left break-words"
 						>
 							{era.title}
@@ -91,8 +113,12 @@
 				</div>
 			</section>
 		{/if}
-		{#if !eras.length}
-			<p class="text-sm text-muted-foreground">No hotlap eras available.</p>
+		{#if !filteredEras.length}
+			<p class="text-sm text-muted-foreground">
+				{section === 'drag'
+					? 'No drag eras available.'
+					: 'No hotlap eras available.'}
+			</p>
 		{/if}
 	</div>
 </div>

@@ -5,7 +5,7 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as ToggleGroup from '#lib/components/ui/toggle-group/index.js';
 	import RankingList from '#lib/components/app/RankingList.svelte';
-	import { useApi, type HotLapDiscipline, type EraSummary } from '#lib/api.js';
+	import { useApi, type EraSummary } from '#lib/api.js';
 	import { useSession } from '#lib/session.svelte.js';
 
 	let { era, selected }: { era: EraSummary; selected?: string } = $props();
@@ -13,7 +13,6 @@
 	const session = useSession();
 	let visible = $state(false);
 	let search = $state('');
-	let discipline = $state<HotLapDiscipline | undefined>();
 	let participation = $state<'all' | 'participating' | 'missed'>('all');
 	let progress = $state<Record<
 		string,
@@ -25,12 +24,7 @@
 	let opener: HTMLElement | null = null;
 	let dialogContent = $state<HTMLElement | null>(null);
 
-	export function open(
-		from?: HTMLElement | null,
-		query = '',
-		filter?: HotLapDiscipline,
-	) {
-		discipline = filter;
+	export function open(from?: HTMLElement | null, query = '') {
 		opener = from ?? null;
 		search = query;
 		participation = 'all';
@@ -74,13 +68,8 @@
 		};
 	});
 
-	const available = $derived(
-		era.rankings.filter(
-			(ranking) => !discipline || ranking.discipline === discipline,
-		),
-	);
 	const matches = $derived(
-		available.filter((ranking) => {
+		era.rankings.filter((ranking) => {
 			const own = progress?.[ranking.id];
 			const participating =
 				!session.signedIn ||
@@ -133,16 +122,10 @@
 		}}
 	>
 		<Dialog.Header class="pr-8">
-			<Dialog.Title
-				>{discipline === 'drag'
-					? 'Choose a drag ranking'
-					: discipline === 'circuit'
-						? 'Choose a circuit ranking'
-						: 'Choose a ranking'}</Dialog.Title
-			>
-			<Dialog.Description
-				>{era.title} - Rankings available in this era.</Dialog.Description
-			>
+			<Dialog.Title>Choose a ranking</Dialog.Title>
+			<Dialog.Description>
+				{era.title} - Rankings available in this era.
+			</Dialog.Description>
 		</Dialog.Header>
 		<Input
 			aria-label="Search rankings"
@@ -160,36 +143,41 @@
 				<ToggleGroup.Item
 					value="participating"
 					disabled={!session.signedIn || !progress}
-					>Participating</ToggleGroup.Item
 				>
+					Participating
+				</ToggleGroup.Item>
 				<ToggleGroup.Item
 					value="missed"
-					disabled={!session.signedIn || !progress}>Missed</ToggleGroup.Item
+					disabled={!session.signedIn || !progress}
 				>
+					Missed
+				</ToggleGroup.Item>
 			</ToggleGroup.Root>
-			<span class="text-muted-foreground"
-				>{matches.length} of {available.length}</span
-			>
+			<span class="text-muted-foreground">
+				{matches.length} of {era.rankings.length}
+			</span>
 		</div>
 		{#if !session.signedIn}
 			<Button
 				variant="outline"
 				size="sm"
 				class="justify-self-start"
-				onclick={session.signIn}>Sign in to see your progress</Button
+				onclick={session.signIn}
 			>
+				Sign in to see your progress
+			</Button>
 		{:else if loading}
 			<p class="text-muted-foreground" role="status">
 				Loading your progress...
 			</p>
 		{:else if failed}
 			<div class="flex items-center gap-2" role="status">
-				<span class="text-muted-foreground"
-					>Your progress could not be loaded.</span
-				>
-				<Button variant="outline" size="sm" onclick={() => retry++}
-					>Retry</Button
-				>
+				<span class="text-muted-foreground">
+					Your progress could not be loaded.
+				</span>
+				<Button variant="outline" size="sm" onclick={() => retry++}>
+					Retry
+				</Button>
 			</div>
 		{/if}
 		<RankingList
@@ -198,7 +186,7 @@
 			{selected}
 			progress={session.signedIn ? progress : null}
 			onChoose={choose}
-			empty={available.length
+			empty={era.rankings.length
 				? 'No matching rankings. Try another search or participation filter.'
 				: 'No rankings in this era yet.'}
 		/>

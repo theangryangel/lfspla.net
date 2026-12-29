@@ -15,6 +15,7 @@ export const load: PageLoad = async ({ depends, fetch }) => {
       api.hotlaps
         .listHotlaps({
           state: "valid",
+          is_drag: false,
           column: "submitted",
           order: "desc",
           page: 1,

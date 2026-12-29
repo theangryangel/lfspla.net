@@ -5,7 +5,8 @@
 		{
 			title: 'Racing',
 			links: [
-				{ label: 'Hotlaps & Drag', href: '/hotlaps' },
+				{ label: 'Hotlaps', href: '/hotlaps' },
+				{ label: 'Drag strip', href: '/drag' },
 				{ label: 'ZINC pick-up racing', href: '/zinc' },
 				{ label: 'Event calendar', href: '/events' },
 			],

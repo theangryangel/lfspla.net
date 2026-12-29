@@ -131,13 +131,12 @@ impl VehicleQuery {
                     .filter(Expr::cust(format!("metadata->'{key}'")).eq(serde_json::json!(value)));
             }
         }
-        for (key, value) in [
-            ("drive", self.drive.map(u8::from)),
-            ("shiftType", self.transmission.map(u8::from)),
-        ] {
-            if let Some(value) = value {
-                vehicles = vehicles.filter(spec_number(key).eq(f64::from(value)));
-            }
+        if let Some(drive) = self.drive {
+            vehicles = vehicles.filter(Column::Drive.eq(drive));
+        }
+        if let Some(transmission) = self.transmission {
+            vehicles =
+                vehicles.filter(spec_number("shiftType").eq(f64::from(u8::from(transmission))));
         }
         for (key, min, max) in self.ranges() {
             if let Some(min) = min {
