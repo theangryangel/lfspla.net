@@ -101,7 +101,7 @@ rankings:
         - "FAC497"
   - id: mhr
     title: Main Hotlap Rank
-    description: A varied selection of 18 charts, pairing each standard car with a selected track configuration.
+    description: A varied selection of 20 charts, pairing each standard car with a selected track configuration.
     badge:
       id: mhr
       qualification:
@@ -145,6 +145,10 @@ rankings:
         vehicle: XRR
       - track: KY3
         vehicle: FZR
+      - track: RO1
+        vehicle: FBM
+      - track: RO7
+        vehicle: BF1
   - id: nutter
     title: Nutter Rank
     description: "The exhaustive rank: every standard car and track configuration selected for this era."
