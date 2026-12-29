@@ -40,9 +40,6 @@ lfsplanet hotlaps installation path 0.8
 # Optional: trim large unused files after install/update
 lfsplanet hotlaps installation trim 0.7 --dds --yes
 lfsplanet hotlaps installation trim 0.8 --dds --lgh --yes
-
-# Test one local replay directly through the HLVC sandbox
-lfsplanet hotlaps validate 0.8 /path/to/replay.spr
 ```
 
 Installers are cached under `installation_root/.cache/installers` (delete a cached file to force a fresh download). Existing installations are never overwritten.

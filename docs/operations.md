@@ -58,9 +58,5 @@ lfsplanet players deny auth LFS_USERNAME      # or allow
 ## Recovery commands
 
 ```sh
-lfsplanet hotlaps fix-eras                    # reclassify laps after era version-rule changes
-lfsplanet hotlaps rebadge --era 2007-12-21    # or --open / --all / --pending
 lfsplanet hotlaps delete 123                  # delete a lap, restore next PB, rebuild badges
-lfsplanet hotlaps verify-sprs era 0.8         # audit stored SPRs (also supports player / hotlap)
-lfsplanet hotlaps verify-sprs era 0.8 --delete-invalid
 ```

@@ -18,7 +18,7 @@ pub(super) async fn run(args: &Args, id: i64) -> anyhow::Result<()> {
             .context("hotlap era missing")?;
         Era::rebuild_badges(&era, &database)
             .await
-            .context("hotlap deleted, but badge rebuilding failed; run hotlaps rebadge")?;
+            .context("hotlap deleted, but badge rebuilding failed")?;
     }
     tracing::info!(
         hotlap_id = id,

@@ -30,10 +30,7 @@ impl PendingEras {
     pub async fn finish(self, database: &DatabaseConnection) -> anyhow::Result<Vec<EraSlug>> {
         for era in self.changed_eras {
             era.rebuild_badges(database).await.with_context(|| {
-                format!(
-                    "era {} was applied, but badge rebuilding failed; run hotlaps rebadge --all",
-                    era.slug
-                )
+                format!("era {} was applied, but badge rebuilding failed", era.slug)
             })?;
         }
         Ok(self.applied)
