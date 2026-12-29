@@ -8,11 +8,12 @@
 	import DestinationMenuContent from './DestinationMenuContent.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	let { eras }: { eras: EraSummary[] } = $props();
-	type Menu = 'hotlaps' | 'online' | 'explore';
+	type Menu = 'hotlaps' | 'drag' | 'online' | 'explore';
 	let openMenu = $state<Menu | null>(null);
 	let activeTrigger: HTMLElement | null = null;
 	const menus: { id: Menu; label: string }[] = [
-		{ id: 'hotlaps', label: 'Hotlaps & Drag' },
+		{ id: 'hotlaps', label: 'Hotlaps' },
+		{ id: 'drag', label: 'Drag' },
 		{ id: 'online', label: 'Online' },
 		{ id: 'explore', label: 'Explore' },
 	];
@@ -44,6 +45,7 @@
 	}
 	function menuActive(menu: Menu) {
 		if (menu === 'hotlaps') return isActive('/hotlaps');
+		if (menu === 'drag') return isActive('/drag');
 		return menu === 'online'
 			? isActive('/zinc') || isActive('/events')
 			: exploreLinks.some((link) => isActive(link.href));
@@ -85,8 +87,12 @@
 					aria-labelledby={`${menu.id}-menu-trigger`}
 					class={panelClass}
 				>
-					{#if menu.id === 'hotlaps'}
-						<HotlapMenuContent {eras} onNavigate={closeMenu} />
+					{#if menu.id === 'hotlaps' || menu.id === 'drag'}
+						<HotlapMenuContent
+							{eras}
+							section={menu.id}
+							onNavigate={closeMenu}
+						/>
 					{:else}
 						<DestinationMenuContent section={menu.id} onNavigate={closeMenu} />
 					{/if}

@@ -1,3 +1,5 @@
 kind: Vehicle
 id: FZ5
+class: saloon_car
+drive: rear_wheel_drive
 image: ./FZ5.png

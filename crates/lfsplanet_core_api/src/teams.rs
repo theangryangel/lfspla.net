@@ -105,6 +105,9 @@ pub(crate) async fn list_teams(
         .count(&state.database)
         .await
         .map_err(ApiError::database)?;
+    if pagination.per_page == 0 {
+        return Ok(Json(pagination.response(Vec::new(), total_items)));
+    }
     let teams = teams
         .in_name_order()
         .offset(offset)

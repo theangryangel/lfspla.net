@@ -17,6 +17,10 @@ use std::path::{Path, PathBuf};
 pub struct VehicleDefinition {
     pub id: Vehicle,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub class: Option<lfsplanet_lfs_net_api::VehicleClass>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drive: Option<lfsplanet_lfs_net_api::Drivetrain>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub image: Option<PathBuf>,
 }
 
@@ -62,6 +66,8 @@ impl VehicleDefinition {
                 || vehicle.name != *name
                 || vehicle.normalized_name != normalized_name
                 || vehicle.license != license
+                || vehicle.class != self.class
+                || vehicle.drive != self.drive
                 || vehicle.sequence != sequence
                 || !vehicle.available
         });
@@ -72,7 +78,8 @@ impl VehicleDefinition {
                 .unwrap_or(ActiveModel {
                     id: Set(id),
                     version: Set(None),
-                    class: Set(None),
+                    class: Set(self.class),
+                    drive: Set(self.drive),
                     author_username: Set(None),
                     author_player_id: Set(None),
                     work_in_progress: Set(false),
@@ -90,6 +97,8 @@ impl VehicleDefinition {
             model.name = Set((*name).to_owned());
             model.normalized_name = Set(normalized_name);
             model.license = Set(license);
+            model.class = Set(self.class);
+            model.drive = Set(self.drive);
             model.available = Set(true);
             if vehicle.is_some() {
                 model.update(transaction).await

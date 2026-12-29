@@ -1,3 +1,5 @@
 kind: Vehicle
 id: XRR
+class: gt
+drive: rear_wheel_drive
 image: ./XRR.png

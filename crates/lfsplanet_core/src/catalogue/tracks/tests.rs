@@ -95,3 +95,93 @@ async fn artwork_attachments_are_stable_and_gc_discovers_all_parent_references(
     assert_eq!(sweep.eligible, 1);
     Ok(())
 }
+
+#[test]
+fn bundled_au_tracks_resolve_split_and_club_anchors() {
+    let documents =
+        catalogue::load::files(&crate::test_support::bundled_files("tracks", "yaml")).unwrap();
+    let au = documents
+        .iter()
+        .find_map(|doc| match &doc.definition {
+            catalogue::CatalogueDefinition::Location(loc) if loc.id == "AU" => Some(loc),
+            _ => None,
+        })
+        .expect("AU location should be present");
+    let au3 = au
+        .tracks
+        .iter()
+        .find(|track| track.id == Track::Au3)
+        .expect("AU3 should be present");
+    let au4 = au
+        .tracks
+        .iter()
+        .find(|track| track.id == Track::Au4)
+        .expect("AU4 should be present");
+    assert_eq!(au3.splits, ["1/8 mi"]);
+    assert_eq!(au3.clubs.len(), 7);
+    assert_eq!(au3.clubs[0].id, "sub-9");
+    assert_eq!(au3.clubs[0].min_time_ms, None);
+    assert_eq!(au3.clubs[0].max_time_ms, Some(9_000));
+    assert_eq!(au4.splits, au3.splits);
+    assert_eq!(au4.clubs, au3.clubs);
+}
+
+#[test]
+fn track_validation_rejects_invalid_splits_and_overlapping_clubs() {
+    let source = Path::new("AU.yaml");
+    let too_many_splits = TrackDefinition {
+        id: Track::Au3,
+        is_drag: true,
+        splits: vec!["a".into(), "b".into(), "c".into(), "d".into()],
+        clubs: vec![],
+        outline: None,
+        image: None,
+    };
+    assert!(too_many_splits.validate(source).is_err());
+
+    let overlapping_clubs = TrackDefinition {
+        id: Track::Au3,
+        is_drag: true,
+        splits: vec!["1/8 mi".into()],
+        clubs: vec![
+            TrackClub {
+                id: "9s".into(),
+                label: "9s".into(),
+                min_time_ms: Some(9_000),
+                max_time_ms: Some(10_500),
+            },
+            TrackClub {
+                id: "10s".into(),
+                label: "10s".into(),
+                min_time_ms: Some(10_000),
+                max_time_ms: Some(11_000),
+            },
+        ],
+        outline: None,
+        image: None,
+    };
+    assert!(overlapping_clubs.validate(source).is_err());
+
+    let duplicate_ids = TrackDefinition {
+        id: Track::Au3,
+        is_drag: true,
+        splits: vec![],
+        clubs: vec![
+            TrackClub {
+                id: "9s".into(),
+                label: "9s".into(),
+                min_time_ms: Some(9_000),
+                max_time_ms: Some(10_000),
+            },
+            TrackClub {
+                id: "9s".into(),
+                label: "10s".into(),
+                min_time_ms: Some(10_000),
+                max_time_ms: Some(11_000),
+            },
+        ],
+        outline: None,
+        image: None,
+    };
+    assert!(duplicate_ids.validate(source).is_err());
+}

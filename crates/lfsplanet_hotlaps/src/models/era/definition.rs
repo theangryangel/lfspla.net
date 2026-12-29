@@ -51,6 +51,10 @@ pub struct EraDefinition {
     pub version_requirement: GameVersionReq,
     #[validate(length(min = 1), nested)]
     pub rankings: Vec<RankingDefinition>,
+    /// Standalone eligible track/vehicle pairs outside any benchmark ranking (e.g. drag strip).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[validate(nested)]
+    pub charts: Option<CombinationDefinitions>,
 }
 
 /// One ranking declared by an era definition.
@@ -62,8 +66,6 @@ pub struct RankingDefinition {
     pub title: String,
     #[validate(custom(function = "lfsplanet_core::validate::validate_non_blank"))]
     pub description: String,
-    #[serde(default)]
-    pub discipline: crate::hotlap_discipline::HotLapDiscipline,
     #[validate(nested)]
     pub rules: RankingRules,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -229,12 +231,16 @@ impl EraDefinition {
     pub fn allows_combination(&self, track: Track, vehicle: Vehicle) -> bool {
         !track.is_open()
             && vehicle != Vehicle::Unknown
-            && self.rankings.iter().any(|ranking| {
+            && (self.rankings.iter().any(|ranking| {
                 ranking
                     .combinations
                     .pairs()
                     .any(|pair| pair.track == track && pair.vehicle == vehicle)
-            })
+            }) || self.charts.as_ref().is_some_and(|charts| {
+                charts
+                    .pairs()
+                    .any(|pair| pair.track == track && pair.vehicle == vehicle)
+            }))
     }
 }
 
@@ -252,6 +258,7 @@ fn decode_stored_badge(
 fn definition_from_rows(
     model: Era,
     rankings: Vec<crate::models::ranking::RankingWithCharts>,
+    standalone_charts: Vec<crate::models::Chart>,
 ) -> anyhow::Result<EraDefinition> {
     let rankings = rankings
         .into_iter()
@@ -270,7 +277,6 @@ fn definition_from_rows(
                 id: ranking.slug,
                 title: ranking.title,
                 description: ranking.description,
-                discipline: ranking.discipline,
                 rules,
                 badge,
                 combinations: combinations
@@ -285,6 +291,17 @@ fn definition_from_rows(
         })
         .collect::<anyhow::Result<Vec<_>>>()?;
 
+    let charts = (!standalone_charts.is_empty()).then(|| {
+        standalone_charts
+            .into_iter()
+            .map(|chart| CombinationDefinition {
+                track: chart.track_id.0,
+                vehicle: chart.vehicle_id.0,
+            })
+            .collect::<Vec<_>>()
+            .into()
+    });
+
     Ok(EraDefinition {
         id: model.slug,
         title: model.title,
@@ -294,7 +311,39 @@ fn definition_from_rows(
         closes_at: model.closes_at,
         version_requirement: model.version_requirement,
         rankings,
+        charts,
     })
+}
+
+async fn load_standalone_charts<C>(
+    database: &C,
+    era_id: Option<i64>,
+) -> Result<HashMap<i64, Vec<crate::models::Chart>>, sea_orm::DbErr>
+where
+    C: ConnectionTrait,
+{
+    use crate::models::{chart, ranking_chart_membership as membership};
+    use sea_orm::{QuerySelect, QueryTrait};
+
+    let mut query = chart::Entity::find()
+        .filter(
+            chart::Column::Id.not_in_subquery(
+                membership::Entity::find()
+                    .select_only()
+                    .column(membership::Column::ChartId)
+                    .into_query(),
+            ),
+        )
+        .order_by_asc(chart::Column::TrackId)
+        .order_by_asc(chart::Column::VehicleId);
+    if let Some(era_id) = era_id {
+        query = query.filter(chart::Column::EraId.eq(era_id));
+    }
+    let mut by_era: HashMap<i64, Vec<crate::models::Chart>> = HashMap::new();
+    for row in query.all(database).await? {
+        by_era.entry(row.era_id).or_default().push(row);
+    }
+    Ok(by_era)
 }
 
 /// Loads every complete era definition through a connection or transaction.
@@ -311,6 +360,9 @@ where
         .await
         .context("failed to load rankings and charts")?;
     rankings.sort_by_key(|loaded| (loaded.definition.era_id, loaded.definition.position));
+    let mut standalone = load_standalone_charts(database, None)
+        .await
+        .context("failed to load standalone era charts")?;
 
     let mut rankings_by_era: HashMap<i64, Vec<_>> = HashMap::new();
     for loaded in rankings {
@@ -323,7 +375,11 @@ where
     eras.into_iter()
         .map(|era| {
             let id = era.id;
-            definition_from_rows(era, rankings_by_era.remove(&id).unwrap_or_default())
+            definition_from_rows(
+                era,
+                rankings_by_era.remove(&id).unwrap_or_default(),
+                standalone.remove(&id).unwrap_or_default(),
+            )
         })
         .collect()
 }
@@ -346,8 +402,17 @@ where
     .await
     .context("failed to load rankings and charts")?;
     rankings.sort_by_key(|loaded| loaded.definition.position);
+    let mut standalone = load_standalone_charts(database, Some(era.id))
+        .await
+        .context("failed to load standalone era charts")?;
 
-    definition_from_rows(era, rankings).map(Some)
+    let era_id = era.id;
+    definition_from_rows(
+        era,
+        rankings,
+        standalone.remove(&era_id).unwrap_or_default(),
+    )
+    .map(Some)
 }
 
 #[cfg(any(test, feature = "test-support"))]
@@ -370,7 +435,6 @@ pub fn test_definitions() -> Vec<EraDefinition> {
             id: RankingSlug::try_from("test".to_owned()).expect("valid test ranking slug"),
             title: "Test ranking".to_owned(),
             description: "Test ranking description".to_owned(),
-            discipline: crate::hotlap_discipline::HotLapDiscipline::Circuit,
             rules: RankingRules {
                 benchmark_percent: 103,
                 nation_max_points: 10,
@@ -383,6 +447,7 @@ pub fn test_definitions() -> Vec<EraDefinition> {
             }]
             .into(),
         }],
+        charts: None,
     })
     .collect()
 }
@@ -391,6 +456,7 @@ pub fn combination_keys(era: &EraDefinition) -> HashSet<(String, String)> {
     era.rankings
         .iter()
         .flat_map(|ranking| ranking.combinations.pairs())
+        .chain(era.charts.iter().flat_map(CombinationDefinitions::pairs))
         .map(|pair| (pair.track.to_string(), pair.vehicle.to_string()))
         .collect()
 }
@@ -399,6 +465,9 @@ fn validate_era_definition(file: &EraDefinition) -> Result<(), ValidationError> 
     let result = (|| -> anyhow::Result<()> {
         validate_open_window(file)?;
         validate_rankings(file)?;
+        if let Some(charts) = &file.charts {
+            validate_combination_set("era charts", charts)?;
+        }
         Ok(())
     })();
 
@@ -423,37 +492,36 @@ fn validate_rankings(file: &EraDefinition) -> anyhow::Result<()> {
             "duplicate ranking {}",
             definition.id
         );
-        validate_chart_matrix(definition)?;
-        validate_ranking_charts(definition)?;
+        let label = format!("ranking {}", definition.id);
+        validate_combination_set(&label, &definition.combinations)?;
     }
     Ok(())
 }
 
-fn validate_ranking_charts(definition: &RankingDefinition) -> anyhow::Result<()> {
-    let combinations = &definition.combinations;
+fn validate_combination_set(
+    label: &str,
+    combinations: &CombinationDefinitions,
+) -> anyhow::Result<()> {
+    validate_chart_matrix(label, combinations)?;
     ensure!(
         combinations.pairs().next().is_some(),
-        "ranking {} must contain combinations",
-        definition.id
+        "{label} must contain combinations",
     );
     let mut chart_keys = HashSet::new();
     for chart in combinations.pairs() {
         ensure!(
             !chart.track.is_open(),
-            "ranking {} uses ineligible track {}",
-            definition.id,
+            "{label} uses ineligible track {}",
             chart.track
         );
         ensure!(
             chart.vehicle != Vehicle::Unknown,
-            "ranking {} uses ineligible vehicle {}",
-            definition.id,
+            "{label} uses ineligible vehicle {}",
             chart.vehicle
         );
         ensure!(
             chart_keys.insert((chart.track, chart.vehicle)),
-            "ranking {} contains duplicate chart {}/{}",
-            definition.id,
+            "{label} contains duplicate chart {}/{}",
             chart.track,
             chart.vehicle
         );
@@ -476,55 +544,43 @@ fn validation_error(code: &'static str, message: impl Into<String>) -> Validatio
     error
 }
 
-fn validate_chart_matrix(ranking: &RankingDefinition) -> anyhow::Result<()> {
-    let Some(matrix) = ranking.combinations.matrix_definition() else {
+fn validate_chart_matrix(label: &str, combinations: &CombinationDefinitions) -> anyhow::Result<()> {
+    let Some(matrix) = combinations.matrix_definition() else {
         return Ok(());
     };
     let mut matrix_tracks = HashSet::new();
     for track in &matrix.tracks {
         ensure!(
             matrix_tracks.insert(track),
-            "ranking {} matrix contains duplicate track {}",
-            ranking.id,
-            track
+            "{label} matrix contains duplicate track {track}",
         );
         ensure!(
             !track.is_open(),
-            "ranking {} matrix uses ineligible track {}",
-            ranking.id,
-            track
+            "{label} matrix uses ineligible track {track}",
         );
     }
     let mut matrix_vehicles = HashSet::new();
     for vehicle in &matrix.vehicles {
         ensure!(
             matrix_vehicles.insert(vehicle),
-            "ranking {} matrix contains duplicate vehicle {}",
-            ranking.id,
-            vehicle
+            "{label} matrix contains duplicate vehicle {vehicle}",
         );
         ensure!(
             *vehicle != Vehicle::Unknown,
-            "ranking {} matrix uses ineligible vehicle {}",
-            ranking.id,
-            vehicle
+            "{label} matrix uses ineligible vehicle {vehicle}",
         );
     }
     for exclusion in &matrix.exclude {
         for track in &exclusion.tracks {
             ensure!(
                 matrix_tracks.contains(track),
-                "ranking {} matrix excludes track {} outside its track axis",
-                ranking.id,
-                track
+                "{label} matrix excludes track {track} outside its track axis",
             );
         }
         for vehicle in &exclusion.vehicles {
             ensure!(
                 matrix_vehicles.contains(vehicle),
-                "ranking {} matrix excludes vehicle {} outside its vehicle axis",
-                ranking.id,
-                vehicle
+                "{label} matrix excludes vehicle {vehicle} outside its vehicle axis",
             );
         }
     }

@@ -1,3 +1,5 @@
 kind: Vehicle
 id: RB4
+class: saloon_car
+drive: all_wheel_drive
 image: ./RB4.png

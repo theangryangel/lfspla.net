@@ -1,3 +1,5 @@
 kind: Vehicle
 id: MRT
+class: formula_sae
+drive: rear_wheel_drive
 image: ./MRT.png

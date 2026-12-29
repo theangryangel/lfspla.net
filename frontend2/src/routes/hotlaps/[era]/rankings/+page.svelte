@@ -1,7 +1,6 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import { Input } from '#lib/components/ui/input/index.js';
-	import HotlapDisciplineBadge from '#lib/components/app/HotlapDisciplineBadge.svelte';
 	import Progress from '#lib/components/app/Progress.svelte';
 	import TableFrame from '#lib/components/app/TableFrame.svelte';
 	import * as Table from '#lib/components/ui/table/index.js';
@@ -65,7 +64,6 @@
 										>
 											{ranking.title}
 										</a>
-										<HotlapDisciplineBadge discipline={ranking.discipline} />
 									</div>
 									{#if ranking.description}<p
 											class="mt-1 text-sm text-muted-foreground"

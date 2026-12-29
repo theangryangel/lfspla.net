@@ -16,11 +16,13 @@ use axum::{
 use insim_core::{track::Track, vehicle::Vehicle};
 use lfsplanet_hotlaps::models::{
     Hotlap as HotlapModel,
-    hotlap::{HotlapListColumn, HotlapListFilters, HotlapListPage, HotlapState},
+    hotlap::{HotlapListColumn, HotlapListFilters, HotlapListPage, HotlapState, HotlapWind},
 };
+use lfsplanet_lfs_net_api::{Drivetrain, VehicleClass};
 
 use serde::Deserialize;
 use utoipa::{IntoParams, ToSchema};
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum HotlapListState {
@@ -55,19 +57,46 @@ pub(crate) struct HotlapQuery {
     /// LFS track configuration code, for example BL1 or SO4R.
     #[param(value_type = Option<String>)]
     track: Option<Track>,
+    /// Filter to drag strips (`true`) or circuits (`false`).
+    is_drag: Option<bool>,
     /// Standard vehicle code or six-digit hexadecimal mod identifier.
     #[serde(default, deserialize_with = "deserialize_vehicle")]
     #[param(value_type = Option<String>)]
     vehicle: Option<Vehicle>,
+    /// Filter by vehicle class (`saloon_car`, `gt`, `formula`, etc.).
+    class: Option<VehicleClass>,
+    /// Filter by vehicle drivetrain (`rear_wheel_drive`, `front_wheel_drive`, `all_wheel_drive`, `none`).
+    drive: Option<Drivetrain>,
     /// Only current ranked chart personal bests; defaults to false.
     #[serde(default)]
     ranked_only: bool,
+    /// Keep only each driver's single fastest qualifying run within the filtered set.
+    #[serde(default)]
+    best_per_player: bool,
     /// Only ranked chart personal bests at this position or better.
     rank: Option<i64>,
+    /// Minimum lap/elapsed time in milliseconds (inclusive).
+    #[param(minimum = 0)]
+    min_time_ms: Option<i64>,
+    /// Maximum lap/elapsed time in milliseconds (exclusive).
+    #[param(minimum = 1)]
+    max_time_ms: Option<i64>,
     /// ISO 3166-1 alpha-2 player country.
     country: Option<String>,
     /// Controller: wheel, mouse, keyboard, or keyboard_stabilised.
     controller: Option<String>,
+    /// Wind strength: none, weak, or strong.
+    wind: Option<HotlapWind>,
+    /// Require manual clutch (`true`) or auto-clutch (`false`).
+    manual_clutch: Option<bool>,
+    /// Require H-pattern/manual shifter (`true`) or non-shifter (`false`).
+    manual_shifter: Option<bool>,
+    /// Require automatic gears (`true`) or manual gear shifts (`false`).
+    automatic_gears: Option<bool>,
+    /// Require brake help (`true`) or no brake help (`false`).
+    brake_help: Option<bool>,
+    /// Require ABS enabled (`true`) or disabled (`false`).
+    abs_enabled: Option<bool>,
     /// Only the caller's uploaded replays (requires authentication), including management details.
     #[serde(default)]
     mine: bool,
@@ -138,6 +167,19 @@ impl HotlapQuery {
         {
             return Err(invalid());
         }
+        if self.min_time_ms.is_some_and(|value| value < 0)
+            || self.max_time_ms.is_some_and(|value| value <= 0)
+            || self
+                .min_time_ms
+                .zip(self.max_time_ms)
+                .is_some_and(|(min, max)| max <= min)
+        {
+            return Err(ApiError::new(
+                StatusCode::BAD_REQUEST,
+                "invalid_time_range",
+                "Use non-negative millisecond bounds with max_time_ms greater than min_time_ms",
+            ));
+        }
         Ok(HotlapListFilters {
             submitted_from,
             submitted_before,
@@ -146,11 +188,23 @@ impl HotlapQuery {
             owner,
             lfs_username: self.lfs_username.as_deref(),
             track: self.track,
+            is_drag: self.is_drag,
             vehicle: self.vehicle,
+            vehicle_class: self.class,
+            drive: self.drive,
             ranked_only: self.ranked_only,
+            best_per_player: self.best_per_player,
             rank: self.rank,
+            min_time_ms: self.min_time_ms,
+            max_time_ms: self.max_time_ms,
             country: country_filter(self.country.as_deref())?,
             controller: controller_filter(self.controller.as_deref())?,
+            wind: self.wind,
+            manual_clutch: self.manual_clutch,
+            manual_shifter: self.manual_shifter,
+            automatic_gears: self.automatic_gears,
+            brake_help: self.brake_help,
+            abs_enabled: self.abs_enabled,
             ..HotlapListFilters::default()
         })
     }
@@ -299,6 +353,27 @@ mod tests {
             assert_eq!(result["items"][0]["created_at"], expected);
         }
         Ok(())
+    }
+
+    #[test]
+    fn time_ranges_reject_invalid_and_empty_bounds() {
+        for search in [
+            "min_time_ms=-1",
+            "max_time_ms=0",
+            "max_time_ms=-100",
+            "min_time_ms=10000&max_time_ms=10000",
+            "min_time_ms=11000&max_time_ms=10000",
+        ] {
+            assert!(query(search).filters(None).is_err(), "{search}");
+        }
+        for search in [
+            "max_time_ms=9000",
+            "min_time_ms=9000&max_time_ms=10000",
+            "min_time_ms=0&max_time_ms=10000",
+            "best_per_player=true&class=gt&drive=front_wheel_drive&manual_clutch=true&wind=none",
+        ] {
+            assert!(query(search).filters(None).is_ok(), "{search}");
+        }
     }
 
     #[test]

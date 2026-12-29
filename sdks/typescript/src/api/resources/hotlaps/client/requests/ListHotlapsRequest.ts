@@ -15,16 +15,40 @@ export interface ListHotlapsRequest {
   lfs_username?: string;
   /** LFS track configuration code, for example BL1 or SO4R. */
   track?: string;
+  /** Filter to drag strips (`true`) or circuits (`false`). */
+  is_drag?: boolean;
   /** Standard vehicle code or six-digit hexadecimal mod identifier. */
   vehicle?: string;
+  /** Filter by vehicle class (`saloon_car`, `gt`, `formula`, etc.). */
+  class?: LfsplanetApi.VehicleClass;
+  /** Filter by vehicle drivetrain (`rear_wheel_drive`, `front_wheel_drive`, `all_wheel_drive`, `none`). */
+  drive?: LfsplanetApi.Drivetrain;
   /** Only current ranked chart personal bests; defaults to false. */
   ranked_only?: boolean;
+  /** Keep only each driver's single fastest qualifying run within the filtered set. */
+  best_per_player?: boolean;
   /** Only ranked chart personal bests at this position or better. */
   rank?: number;
+  /** Minimum lap/elapsed time in milliseconds (inclusive). */
+  min_time_ms?: number;
+  /** Maximum lap/elapsed time in milliseconds (exclusive). */
+  max_time_ms?: number;
   /** ISO 3166-1 alpha-2 player country. */
   country?: string;
   /** Controller: wheel, mouse, keyboard, or keyboard_stabilised. */
   controller?: string;
+  /** Wind strength: none, weak, or strong. */
+  wind?: LfsplanetApi.HotlapWind;
+  /** Require manual clutch (`true`) or auto-clutch (`false`). */
+  manual_clutch?: boolean;
+  /** Require H-pattern/manual shifter (`true`) or non-shifter (`false`). */
+  manual_shifter?: boolean;
+  /** Require automatic gears (`true`) or manual gear shifts (`false`). */
+  automatic_gears?: boolean;
+  /** Require brake help (`true`) or no brake help (`false`). */
+  brake_help?: boolean;
+  /** Require ABS enabled (`true`) or disabled (`false`). */
+  abs_enabled?: boolean;
   /** Only the caller's uploaded replays (requires authentication), including management details. */
   mine?: boolean;
   /** Inclusive submission date in RFC 3339 format, with a UTC offset. */
@@ -37,6 +61,6 @@ export interface ListHotlapsRequest {
   order?: LfsplanetApi.ListHotlapsRequestOrder;
   /** One-based page number; defaults to 1. */
   page?: number;
-  /** Results per page, from 1 to 100; defaults to 50. */
+  /** Results per page, from 0 to 100 (0 returns only pagination counts); defaults to 50. */
   per_page?: number;
 }

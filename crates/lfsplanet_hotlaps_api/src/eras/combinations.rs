@@ -112,6 +112,10 @@ pub(crate) async fn list(
         select = select.filter(Expr::cust(participants_sql).lte(maximum));
     }
     let total = select.clone().count(&transaction).await?;
+    if pagination.per_page == 0 {
+        transaction.commit().await?;
+        return Ok(Json(pagination.response(Vec::new(), total)));
+    }
     // The existing (chart_id, player_id) primary key makes each count an index-only
     // scan over personal bests, never replay history. PostgreSQL can defer these
     // counts until after LIMIT for catalogue sorts; popularity sorts count before

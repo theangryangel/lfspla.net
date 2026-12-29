@@ -7,6 +7,7 @@ import * as LfsplanetApi from "../index.js";
  */
 export interface Hotlap {
   abs_enabled: boolean | null;
+  added_mass: number | null;
   automatic_clutch: boolean;
   automatic_gears: boolean;
   axis_clutch: boolean;
@@ -22,6 +23,7 @@ export interface Hotlap {
   era_title: string;
   game_version: string;
   id: number;
+  intake_restriction: number | null;
   lap_time_ms: LfsplanetApi.Milliseconds;
   manual_shifter: boolean | null;
   player: LfsplanetApi.HotlapPlayer;
@@ -38,4 +40,5 @@ export interface Hotlap {
   submission?: (LfsplanetApi.HotlapSubmission | null) | undefined;
   track: string;
   vehicle: string;
+  wind: LfsplanetApi.HotlapWind | null;
 }

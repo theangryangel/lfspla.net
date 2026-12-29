@@ -1,6 +1,5 @@
 <script lang="ts">
 	import { Button } from '#lib/components/ui/button/index.js';
-	import HotlapDisciplineBadge from './HotlapDisciplineBadge.svelte';
 	import ChartContributions from './ChartContributions.svelte';
 	import PageIdentity from './PageIdentity.svelte';
 	import RecordHighlight from './RecordHighlight.svelte';
@@ -31,15 +30,6 @@
 		contributions?: RankingContribution[];
 	} = $props();
 	const picker = useCombinationPicker();
-	const disciplines = $derived(
-		(['circuit', 'drag'] as const).filter((discipline) =>
-			era?.rankings.some(
-				(ranking) =>
-					ranking.discipline === discipline &&
-					contributions.some((contribution) => contribution.id === ranking.id),
-			),
-		),
-	);
 </script>
 
 {#snippet selector(
@@ -68,13 +58,14 @@
 				class="w-16 shrink-0 bg-transparent sm:w-20"
 			/>{/if}
 		<span class="min-w-0 flex-1">
-			<span class="racing-page-title block break-words"
-				>{name ?? `Choose a ${kind}`}</span
-			>
+			<span class="racing-page-title block break-words">
+				{name ?? `Choose a ${kind}`}
+			</span>
 			{#if code}<span
 					class="mt-1 block text-sm font-normal text-muted-foreground"
-					>{code}</span
-				>{/if}
+				>
+					{code}
+				</span>{/if}
 		</span>
 		<ChevronDownIcon
 			class="size-4 shrink-0 text-black dark:text-white"
@@ -107,14 +98,6 @@
 			<div
 				class="min-w-0 border-t pt-3 lg:col-span-2 xl:col-span-1 xl:border-t-0 xl:border-l xl:pt-0 xl:pl-5"
 			>
-				{#if disciplines.length}
-					<div class="mb-3 flex flex-wrap gap-2" aria-label="Chart disciplines">
-						{#each disciplines as discipline (discipline)}
-							<HotlapDisciplineBadge {discipline} />
-						{/each}
-					</div>
-				{/if}
-
 				<ChartContributions {era} {contributions} />
 			</div>
 		{/if}

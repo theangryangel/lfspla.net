@@ -1,10 +1,12 @@
-# Standard vehicle artwork
+# Standard vehicles
 
 Each standard vehicle has an explicit tagged definition next to its artwork:
 
 ```yaml
 kind: Vehicle
 id: XFG
+class: saloon_car
+drive: front_wheel_drive
 image: ./XFG.png
 ```
 

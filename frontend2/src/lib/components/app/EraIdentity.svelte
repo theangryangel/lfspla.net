@@ -34,12 +34,12 @@
 			flushEnd={index === highlights.length - 1}
 			class={tiles
 				? 'content-center px-3 py-2 lg:w-auto'
-				: 'content-center px-3 py-2 lg:w-auto lg:px-8 lg:py-0'}
+				: 'content-center px-3 py-2 lg:w-auto lg:px-7 lg:py-0'}
 		>
 			<p
-				class="flex flex-wrap items-baseline gap-x-1.5 {tiles
-					? 'justify-center'
-					: ''}"
+				class="flex items-baseline gap-x-1.5 {tiles
+					? 'flex-wrap justify-center'
+					: 'whitespace-nowrap'}"
 			>
 				<span class="era-figure tabular-nums">
 					{stat.value == null ? '-' : stat.value.toLocaleString()}

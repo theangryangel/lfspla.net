@@ -13,17 +13,13 @@
 
 	import * as ToggleGroup from '#lib/components/ui/toggle-group/index.js';
 	import TrackCard from '#lib/components/app/TrackCard.svelte';
-	import {
-		useApi,
-		type HotLapDiscipline,
-		type VehicleSummary,
-	} from '#lib/api.js';
+	import { useApi, type VehicleSummary } from '#lib/api.js';
 
 	const api = useApi();
 
 	let {
 		era,
-		discipline,
+		isDrag,
 		selected = null,
 		carrying = null,
 		autofocus = false,
@@ -32,7 +28,7 @@
 		onSelect,
 	}: {
 		era: string;
-		discipline?: HotLapDiscipline;
+		isDrag?: boolean;
 		/** The track in use, marked in the grid. */
 		selected?: TrackSummary | null;
 		/** A vehicle to keep, which narrows the grid to the tracks offering it,
@@ -75,11 +71,11 @@
 		let active = true;
 		tracks = null;
 		failed = false;
-		const key = JSON.stringify([era, vehicle || null, discipline ?? null]);
+		const key = JSON.stringify([era, vehicle || null, isDrag ?? null]);
 		let request = requests.get(key);
 		if (!request) {
 			request = api.tracks
-				.listEraTracks({ era, vehicle: vehicle || undefined, discipline })
+				.listEraTracks({ era, vehicle: vehicle || undefined, is_drag: isDrag })
 				.then((response) => response.items)
 				.catch((cause) => {
 					requests.delete(key);
@@ -137,13 +133,13 @@
 		aria-label="Filter tracks by location"
 		onValueChange={(value) => (locationFilter = value || 'all')}
 	>
-		<ToggleGroup.Item value="all" class="flex-initial sm:flex-auto"
-			>All</ToggleGroup.Item
-		>
+		<ToggleGroup.Item value="all" class="flex-initial sm:flex-auto">
+			All
+		</ToggleGroup.Item>
 		{#each locations as location (location.code)}
-			<ToggleGroup.Item value={location.code} class="flex-initial sm:flex-auto"
-				>{location.name}</ToggleGroup.Item
-			>
+			<ToggleGroup.Item value={location.code} class="flex-initial sm:flex-auto">
+				{location.name}
+			</ToggleGroup.Item>
 		{/each}
 	</ToggleGroup.Root>
 {/if}
@@ -154,8 +150,10 @@
 			<button
 				type="button"
 				class="cursor-pointer underline"
-				onclick={() => retry++}>Try again</button
+				onclick={() => retry++}
 			>
+				Try again
+			</button>
 		</div>
 	{:else if !tracks}
 		<p role="status" class="py-12 text-center text-sm text-muted-foreground">

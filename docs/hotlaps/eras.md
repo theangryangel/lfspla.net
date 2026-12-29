@@ -11,9 +11,9 @@ lfsplanet seed assets/eras/*.yaml --yes # --yes required when modifying an exist
 
 Omitted eras are left untouched. Modifying an existing era requires `--yes` and may delete laps that fall outside its updated combinations (shown in the change summary). Referenced installations, tracks, and vehicles must already exist (or be seeded in the same batch).
 
-## Disciplines
+## Standalone charts & Drag strips
 
-Rankings default to `discipline: circuit` and also support `discipline: drag`. Discipline is for navigation and API filtering (`?discipline=circuit|drag`); it does not change chart identity or scoring.
+An era may declare standalone track/vehicle pairs outside any benchmark ranking using an optional `charts:` section (for example, drag strip combinations on `AU3`, which is marked `is_drag: true` in `assets/tracks/AU.yaml`). Benchmark rankings may only reference circuit tracks; drag strip passes are surfaced under `/drag` using ET leaderboards, class/drivetrain filters, and ET clubs instead of 103% benchmarks.
 
 ## Completion badges
 

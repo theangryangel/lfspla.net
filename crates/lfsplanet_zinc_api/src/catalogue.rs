@@ -254,6 +254,9 @@ pub(crate) async fn list_combos(
         .with_class(query.class.as_deref().unwrap_or(""))
         .with_vehicle(query.vehicle.as_deref().unwrap_or(""));
     let total_items = combos_query.clone().count(&state.database).await?;
+    if pagination.per_page == 0 {
+        return Ok(Json(pagination.response(Vec::new(), total_items)));
+    }
     let combos = combos_query
         .in_catalogue_order()
         .offset(offset)

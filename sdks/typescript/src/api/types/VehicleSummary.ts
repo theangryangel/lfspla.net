@@ -6,7 +6,9 @@ import * as LfsplanetApi from "../index.js";
  * Metadata for one canonical Live for Speed vehicle.
  */
 export interface VehicleSummary {
+  class: LfsplanetApi.VehicleClass | null;
   code: string;
+  drive: LfsplanetApi.Drivetrain | null;
   image: LfsplanetApi.Attachment | null;
   license: string;
   name: string;

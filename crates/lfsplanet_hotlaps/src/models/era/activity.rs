@@ -89,6 +89,7 @@ WITH totals AS (
     SELECT player.country_code, COUNT(*)::BIGINT AS world_records
     FROM hotlap_personal_best best
     JOIN chart ON chart.id = best.chart_id
+    JOIN track ON track.id = chart.track_id AND NOT track.is_drag
     JOIN player ON player.id = best.player_id
     WHERE chart.era_id = $1 AND best.position = 1 AND player.country_code IS NOT NULL
     GROUP BY player.country_code
@@ -113,6 +114,7 @@ WITH totals AS (
     SELECT team.id AS team_id, COUNT(*)::BIGINT AS world_records
     FROM hotlap_personal_best best
     JOIN chart ON chart.id = best.chart_id
+    JOIN track ON track.id = chart.track_id AND NOT track.is_drag
     JOIN team_member ON team_member.player_id = best.player_id
     JOIN team ON team.id = team_member.team_id AND team.status = 'active'
     WHERE chart.era_id = $1 AND best.position = 1
@@ -150,6 +152,7 @@ SELECT
     COUNT(*) FILTER (WHERE position = 3)::BIGINT AS thirds
 FROM hotlap_personal_best podiums
 JOIN chart ON chart.id = podiums.chart_id
+JOIN track ON track.id = chart.track_id AND NOT track.is_drag
 JOIN player_order USING (player_id)
 WHERE chart.era_id = $1 AND position BETWEEN 1 AND 3
 GROUP BY podiums.player_id, player_order.first_hotlap_id

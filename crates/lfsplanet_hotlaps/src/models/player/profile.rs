@@ -65,6 +65,9 @@ impl PlayerHotlapProfile for Player {
 
         let mut podiums_by_era = HashMap::<i64, [i64; 3]>::new();
         for result in &chart_results {
+            if result.is_drag {
+                continue;
+            }
             let podium = match result.position {
                 1 => 0,
                 2 => 1,

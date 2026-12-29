@@ -13,6 +13,8 @@
 		label,
 		shortLabel,
 		centered = false,
+		class: className,
+		title,
 	}: {
 		column: Column;
 		activeColumn: Column;
@@ -20,13 +22,16 @@
 		label: string;
 		shortLabel?: string;
 		centered?: boolean;
+		class?: string;
+		title?: string;
 	} = $props();
 	const active = $derived(column === activeColumn);
 	const nextOrder = $derived(active && order === 'asc' ? 'desc' : 'asc');
 </script>
 
 <Table.Head
-	class={centered ? 'text-center' : undefined}
+	class={[centered && 'text-center', className]}
+	{title}
 	aria-sort={active ? (order === 'asc' ? 'ascending' : 'descending') : 'none'}
 >
 	<button

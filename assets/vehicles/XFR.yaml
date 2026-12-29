@@ -1,3 +1,5 @@
 kind: Vehicle
 id: XFR
+class: gt
+drive: front_wheel_drive
 image: ./XFR.png

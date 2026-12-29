@@ -13,6 +13,7 @@ doctest = false
 axum = { workspace = true }
 insim_core = { workspace = true }
 lfsplanet_core = { workspace = true }
+lfsplanet_lfs_net_api = { workspace = true }
 oauth2 = { workspace = true }
 object_store = { workspace = true }
 sea-orm = { workspace = true }

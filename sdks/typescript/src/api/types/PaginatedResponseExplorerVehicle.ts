@@ -19,7 +19,6 @@ export namespace PaginatedResponseExplorerVehicle {
       author?: (string | null) | undefined;
       /** Player identity linked to the upstream author username, when available. */
       author_player_id?: (number | null) | undefined;
-      class?: (LfsplanetApi.VehicleClass | null) | undefined;
       downloads?: (number | null) | undefined;
       electric?: (boolean | null) | undefined;
       num_ratings?: (number | null) | undefined;

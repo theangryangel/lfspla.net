@@ -1,9 +1,5 @@
 import { createContext } from "svelte";
-import type {
-  HotLapDiscipline,
-  TrackSummary,
-  VehicleSummary,
-} from "#lib/api.js";
+import type { TrackSummary, VehicleSummary } from "#lib/api.js";
 
 /** Shared card styling for the track and vehicle grids. */
 export const CARD =
@@ -15,7 +11,6 @@ export type PickerMode = "combination" | "track" | "vehicle";
 export interface PickerRequest {
   /** Changing one half alone needs both, so a request missing either browses. */
   mode?: PickerMode;
-  discipline?: HotLapDiscipline;
   track?: TrackSummary | null;
   vehicle?: VehicleSummary | null;
   /** The control that asked, so closing can hand focus back to it. */

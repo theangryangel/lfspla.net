@@ -28,9 +28,7 @@
 		></div>
 		<div class="mx-auto w-full max-w-screen-2xl px-4 py-7 md:px-6 md:py-10">
 			<div class="flex flex-col gap-3 md:flex-row md:items-center md:gap-8">
-				<h1 class="hotlaps-title shrink-0 text-foreground">
-					HOTLAPS &amp; DRAG
-				</h1>
+				<h1 class="hotlaps-title shrink-0 text-foreground">HOTLAPS</h1>
 				<div class="max-w-lg md:border-l md:border-border md:pl-8">
 					<p class="text-lg font-semibold md:text-xl">
 						Validated lap records for Live for Speed.

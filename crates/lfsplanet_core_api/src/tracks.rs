@@ -52,6 +52,9 @@ pub(crate) async fn list_tracks(
         );
     }
     let total_items = tracks.clone().count(&state.database).await?;
+    if pagination.per_page == 0 {
+        return Ok(Json(pagination.response(Vec::new(), total_items)));
+    }
     let tracks = tracks
         .in_catalogue_order()
         .offset(offset)

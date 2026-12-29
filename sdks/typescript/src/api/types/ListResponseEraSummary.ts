@@ -19,6 +19,7 @@ export namespace ListResponseEraSummary {
     export interface Item {
       closes_at: string | null;
       description?: (string | null) | undefined;
+      has_drag: boolean;
       id: LfsplanetApi.EraSlug;
       open: boolean;
       opens_at: string | null;

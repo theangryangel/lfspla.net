@@ -59,6 +59,9 @@ impl Model {
     ) -> Result<(Vec<super::EventListEntry>, u64), DbErr> {
         let events = filters.select();
         let total = events.clone().count(database).await?;
+        if limit == 0 {
+            return Ok((Vec::new(), total));
+        }
         let items = events
             .join(
                 JoinType::InnerJoin,

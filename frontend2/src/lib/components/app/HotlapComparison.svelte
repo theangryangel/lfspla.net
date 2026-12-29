@@ -2,6 +2,7 @@
 	import type { Hotlap } from '#lib/api.js';
 	import { intermediateSplits, sectorTimes } from '#lib/hotlap-comparison.js';
 	import { delta, lapTime, relativeColor } from '#lib/format.js';
+	import { dragDelta, dragTime } from '#lib/drag.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { useComparison } from '#lib/compare.svelte.js';
 	import { mergeProps } from 'bits-ui';
@@ -14,10 +15,14 @@
 	import X from '@lucide/svelte/icons/x';
 	let {
 		laps,
+		drag = false,
+		splits: splitLabels = [],
 		onRemove,
 		onClear,
 	}: {
 		laps: Hotlap[];
+		drag?: boolean;
+		splits?: string[];
 		onRemove: (lap: Hotlap) => void;
 		onClear: () => void;
 	} = $props();
@@ -27,33 +32,43 @@
 	const absolute = $derived(
 		laps.map((lap) => [...intermediateSplits(lap), lap.lap_time_ms]),
 	);
+	const formatTime = $derived(drag ? dragTime : lapTime);
 	const rows = $derived([
 		...Array.from(
 			{ length: Math.max(0, ...splits.map((s) => s.length)) },
 			(_, i) => ({
-				label: `Split ${i + 1}`,
+				label: drag
+					? i === 0
+						? splitLabels[0] || 'Split 1'
+						: i === 1
+							? 'Back half'
+							: splitLabels[i] || `Split ${i + 1}`
+					: splitLabels[i] || `Split ${i + 1}`,
 				relative: laps.map((_, j) => splits[j][i]),
 				absolute: laps.map((_, j) => absolute[j][i]),
 			}),
 		),
 		{
-			label: 'Lap time',
+			label: drag ? 'ET' : 'Lap time',
 			relative: [] as number[],
 			absolute: laps.map((lap) => lap.lap_time_ms),
 		},
 	]);
 	function signedDelta(ms: number) {
+		if (drag) return ms === 0 ? `\u00a0${dragTime(0)}` : dragDelta(ms);
 		return ms === 0 ? `\u00a0${lapTime(0)}` : delta(ms);
 	}
 </script>
 
 <section
-	aria-label="Lap comparison"
+	aria-label={drag ? 'Pass comparison' : 'Lap comparison'}
 	class="overflow-hidden rounded-lg border border-border bg-popover/95 text-popover-foreground shadow-lg backdrop-blur-xl"
 >
 	<div class="flex items-center justify-between gap-3 px-3 py-2 sm:px-4">
 		<h2 class="flex items-center gap-2 text-sm font-semibold">
-			<Timer class="size-4 text-primary" aria-hidden="true" />Lap comparison
+			<Timer class="size-4 text-primary" aria-hidden="true" />{drag
+				? 'Pass comparison'
+				: 'Lap comparison'}
 		</h2>
 		<div class="flex items-center gap-1">
 			{#if laps.length === 2}
@@ -97,18 +112,19 @@
 				class="size-7"
 				onclick={onClear}
 				aria-label="Clear lap comparison"
-				><X class="size-3.5" aria-hidden="true" /></Button
 			>
+				<X class="size-3.5" aria-hidden="true" />
+			</Button>
 		</div>
 	</div>
 	{#if !minimized}
 		<div class="overflow-x-auto">
 			<table class="w-full min-w-[22rem] table-fixed text-sm">
-				<caption class="sr-only"
-					>Relative times measure each segment; absolute times measure elapsed
+				<caption class="sr-only">
+					Relative times measure each segment; absolute times measure elapsed
 					time from the start. Differences are first minus second relative time.
-					Faster relative times are green; slower times are red.</caption
-				>
+					Faster relative times are green; slower times are red.
+				</caption>
 				<thead>
 					<tr class="border-b border-border">
 						{#each [0, 1] as index}
@@ -116,8 +132,9 @@
 									scope="col"
 									class="pb-2 text-center text-sm font-medium text-muted-foreground"
 									title="First selected relative time minus second selected relative time"
-									>Diff</th
-								>{/if}
+								>
+									Diff
+								</th>{/if}
 							<th scope="colgroup" colspan="2" class="px-1 pb-2 font-normal">
 								{#if laps[index]}
 									<div
@@ -131,8 +148,9 @@
 										<span
 											class="min-w-0 truncate"
 											title={laps[index].player.display_name}
-											>{laps[index].player.display_name}</span
 										>
+											{laps[index].player.display_name}
+										</span>
 										<Button
 											variant="ghost"
 											size="icon-sm"
@@ -140,12 +158,13 @@
 											onclick={() => onRemove(laps[index])}
 											aria-label="Remove {laps[index].player
 												.display_name}'s lap"
-											><X class="size-3.5" aria-hidden="true" /></Button
 										>
+											<X class="size-3.5" aria-hidden="true" />
+										</Button>
 									</div>
-								{:else}<span class="text-sm text-muted-foreground"
-										>Select a second lap</span
-									>{/if}
+								{:else}<span class="text-sm text-muted-foreground">
+										{drag ? 'Select a second pass' : 'Select a second lap'}
+									</span>{/if}
 							</th>
 						{/each}
 					</tr>
@@ -179,8 +198,10 @@
 										: a < b
 											? 'Faster elapsed time'
 											: 'Slower elapsed time'
-									: undefined}>{lapTime(a)}</td
+									: undefined}
 							>
+								{formatTime(a)}
+							</td>
 							<td
 								class="py-2 text-center font-mono tabular-nums {relativeColor(
 									left,
@@ -192,9 +213,14 @@
 										: left < right
 											? 'Faster segment'
 											: 'Slower segment'
-									: undefined}>{lapTime(left)}</td
+									: undefined}
 							>
+								{formatTime(left)}
+							</td>
 							<th scope="row" class="py-2 text-center font-normal">
+								{#if drag}<span class="block text-xs text-muted-foreground">
+										{row.label}
+									</span>{/if}
 								<span
 									class="block whitespace-nowrap font-mono tabular-nums"
 									title={index === rows.length - 1
@@ -215,8 +241,10 @@
 										: right < left
 											? 'Faster segment'
 											: 'Slower segment'
-									: undefined}>{lapTime(right)}</td
+									: undefined}
 							>
+								{formatTime(right)}
+							</td>
 							<td
 								class="py-2 text-center font-mono tabular-nums {relativeColor(
 									b,
@@ -228,8 +256,10 @@
 										: b < a
 											? 'Faster elapsed time'
 											: 'Slower elapsed time'
-									: undefined}>{lapTime(b)}</td
+									: undefined}
 							>
+								{formatTime(b)}
+							</td>
 						</tr>
 					{/each}
 				</tbody>

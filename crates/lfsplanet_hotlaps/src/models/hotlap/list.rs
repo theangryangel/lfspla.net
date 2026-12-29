@@ -64,6 +64,29 @@ impl Hotlap {
         page: HotlapListPage,
     ) -> Result<HotlapPage, HotlapListError> {
         let hotlaps = filters.select();
+        if page.limit == 0 {
+            let total = hotlaps.count(database).await?;
+            let chart_contributions = match filters.chart {
+                Some(chart) => Some(
+                    chart
+                        .rankings()
+                        .all(database)
+                        .await?
+                        .into_iter()
+                        .map(|ranking| RankingContribution {
+                            id: ranking.slug.to_string(),
+                            title: ranking.title,
+                        })
+                        .collect::<Vec<_>>(),
+                ),
+                None => None,
+            };
+            return Ok(HotlapPage {
+                entries: Vec::new(),
+                total,
+                chart_contributions,
+            });
+        }
         let transaction = database
             .begin_with_config(
                 Some(IsolationLevel::RepeatableRead),
@@ -125,7 +148,7 @@ impl Hotlap {
         }
         let benchmark_gap = if filters.chart.is_some() {
             format!(
-                "current_lap.lap_time_ms - {}",
+                "CASE WHEN track.is_drag THEN NULL::BIGINT ELSE current_lap.lap_time_ms - {} END",
                 crate::models::chart::benchmark_sql("record_lap.lap_time_ms", 103)
             )
         } else {
@@ -147,6 +170,7 @@ impl Hotlap {
                              current_lap.lap_time_ms - record_lap.lap_time_ms AS distance_to_world_record_ms
                       FROM hotlap_personal_best current
                       JOIN hotlap current_lap ON current_lap.id = current.hotlap_id
+                      JOIN track ON track.id = current_lap.track
                       JOIN hotlap_personal_best record
                         ON record.chart_id = current.chart_id
                        AND record.position = 1
@@ -249,9 +273,21 @@ pub struct HotlapListFilters<'a> {
     pub owner: Option<i64>,
     pub lfs_username: Option<&'a str>,
     pub track: Option<insim_core::track::Track>,
+    pub is_drag: Option<bool>,
     pub vehicle: Option<insim_core::vehicle::Vehicle>,
+    pub vehicle_class: Option<lfsplanet_lfs_net_api::VehicleClass>,
+    pub drive: Option<lfsplanet_lfs_net_api::Drivetrain>,
     pub ranked_only: bool,
     pub rank: Option<i64>,
+    pub best_per_player: bool,
+    pub min_time_ms: Option<i64>,
+    pub max_time_ms: Option<i64>,
+    pub wind: Option<super::HotlapWind>,
+    pub manual_clutch: Option<bool>,
+    pub manual_shifter: Option<bool>,
+    pub automatic_gears: Option<bool>,
+    pub brake_help: Option<bool>,
+    pub abs_enabled: Option<bool>,
     pub submitted_from: Option<time::OffsetDateTime>,
     pub submitted_before: Option<time::OffsetDateTime>,
 }
@@ -268,6 +304,12 @@ impl<'a> HotlapListFilters<'a> {
     }
 
     pub fn select(&self) -> Select<HotlapEntity> {
+        use lfsplanet_core::models::{
+            track::{Column as TrackColumn, Entity as TrackEntity},
+            vehicle::{Column as VehicleColumn, Entity as VehicleEntity},
+        };
+        use lfsplanet_spr::PlayerFlags;
+
         let mut hotlaps = HotlapEntity::find();
         if let Some(from) = self.submitted_from {
             hotlaps = hotlaps.filter(HotlapColumn::CreatedAt.gte(from));
@@ -319,8 +361,52 @@ impl<'a> HotlapListFilters<'a> {
         if let Some(track) = self.track {
             hotlaps = hotlaps.filter(HotlapColumn::Track.eq(track.to_string()));
         }
+        if let Some(is_drag) = self.is_drag {
+            hotlaps = hotlaps.filter(
+                HotlapColumn::Track.in_subquery(
+                    TrackEntity::find()
+                        .filter(TrackColumn::IsDrag.eq(is_drag))
+                        .select_only()
+                        .column(TrackColumn::Id)
+                        .into_query(),
+                ),
+            );
+        }
         if let Some(vehicle) = self.vehicle {
             hotlaps = hotlaps.filter(HotlapColumn::Vehicle.eq(vehicle.to_string()));
+        }
+        if self.vehicle_class.is_some() || self.drive.is_some() {
+            let mut vehicles = VehicleEntity::find()
+                .select_only()
+                .column(VehicleColumn::Id);
+            if let Some(class) = self.vehicle_class {
+                vehicles = vehicles.filter(VehicleColumn::Class.eq(class));
+            }
+            if let Some(drive) = self.drive {
+                vehicles = vehicles.filter(VehicleColumn::Drive.eq(drive));
+            }
+            hotlaps = hotlaps.filter(HotlapColumn::Vehicle.in_subquery(vehicles.into_query()));
+        }
+        if let Some(wind) = self.wind {
+            hotlaps = hotlaps.filter(HotlapColumn::Wind.eq(wind));
+        }
+        if let Some(abs_enabled) = self.abs_enabled {
+            hotlaps = hotlaps.filter(HotlapColumn::AbsEnabled.eq(abs_enabled));
+        }
+        for (flag, wanted) in [
+            (
+                PlayerFlags::AUTOCLUTCH.bits(),
+                self.manual_clutch.map(|manual| !manual),
+            ),
+            (PlayerFlags::SHIFTER.bits(), self.manual_shifter),
+            (PlayerFlags::AUTOGEARS.bits(), self.automatic_gears),
+            (PlayerFlags::HELP_B.bits(), self.brake_help),
+        ] {
+            if let Some(set) = wanted {
+                let op = if set { "<>" } else { "=" };
+                hotlaps =
+                    hotlaps.filter(Expr::cust(format!("(hotlap.player_flags & {flag}) {op} 0")));
+            }
         }
         if self.ranked_only {
             hotlaps = hotlaps.filter(sea_orm::sea_query::Expr::cust(
@@ -331,6 +417,28 @@ impl<'a> HotlapListFilters<'a> {
             hotlaps = hotlaps.filter(sea_orm::sea_query::Expr::cust(format!(
                 "EXISTS (SELECT 1 FROM hotlap_personal_best WHERE hotlap_id = hotlap.id AND position <= {rank})"
             )));
+        }
+        if self.best_per_player {
+            // Pick each driver's fastest run in the current category first, then
+            // apply time-bracket bounds so exclusive ET clubs place each driver
+            // strictly in their quickest bracket.
+            let mut best = hotlaps;
+            QueryTrait::query(&mut best)
+                .distinct_on([(HotlapEntity, HotlapColumn::PlayerId)])
+                .order_by((HotlapEntity, HotlapColumn::PlayerId), Order::Asc)
+                .order_by((HotlapEntity, HotlapColumn::LapTimeMs), Order::Asc)
+                .order_by((HotlapEntity, HotlapColumn::CreatedAt), Order::Asc)
+                .order_by((HotlapEntity, HotlapColumn::Id), Order::Asc);
+            hotlaps = HotlapEntity::find().filter(
+                HotlapColumn::Id
+                    .in_subquery(best.select_only().column(HotlapColumn::Id).into_query()),
+            );
+        }
+        if let Some(min_time_ms) = self.min_time_ms {
+            hotlaps = hotlaps.filter(HotlapColumn::LapTimeMs.gte(min_time_ms));
+        }
+        if let Some(max_time_ms) = self.max_time_ms {
+            hotlaps = hotlaps.filter(HotlapColumn::LapTimeMs.lt(max_time_ms));
         }
         hotlaps
     }

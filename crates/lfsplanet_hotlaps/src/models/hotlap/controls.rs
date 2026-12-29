@@ -66,6 +66,31 @@ pub enum HotlapState {
     Invalid,
 }
 
+/// Wind strength reported in the SPR replay header.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, EnumIter, DeriveActiveEnum, Serialize, Deserialize, ToSchema,
+)]
+#[sea_orm(rs_type = "String", db_type = "Text")]
+#[serde(rename_all = "snake_case")]
+pub enum HotlapWind {
+    #[sea_orm(string_value = "none")]
+    None,
+    #[sea_orm(string_value = "weak")]
+    Weak,
+    #[sea_orm(string_value = "strong")]
+    Strong,
+}
+
+impl From<insim_core::wind::Wind> for HotlapWind {
+    fn from(wind: insim_core::wind::Wind) -> Self {
+        match wind {
+            insim_core::wind::Wind::None => Self::None,
+            insim_core::wind::Wind::Weak => Self::Weak,
+            insim_core::wind::Wind::Strong => Self::Strong,
+        }
+    }
+}
+
 /// First LFS version whose player flags carry `SHIFTER`.
 ///
 /// The bit is set in 0 of the 43,437 archived 0.5P-0.5Q laps, while flags as

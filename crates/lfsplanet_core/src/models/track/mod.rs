@@ -4,13 +4,39 @@ use sea_orm::entity::prelude::*;
 
 use crate::db::escaped_like::EscapedLike;
 use sea_orm::{
-    Condition, QueryFilter, QueryOrder, Select,
+    Condition, FromJsonQueryResult, QueryFilter, QueryOrder, Select,
     sea_query::{Expr, extension::postgres::PgExpr},
 };
+use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
 
 pub mod location;
 
 pub use location::Model as TrackLocation;
+
+/// Ordered labels for intermediate splits (split 1 through split 3).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, FromJsonQueryResult)]
+#[serde(transparent)]
+pub struct TrackSplits(pub Vec<String>);
+
+/// One exclusive time bracket ("club") configured on a track.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TrackClub {
+    pub id: String,
+    pub label: String,
+    #[serde(default)]
+    #[schema(required)]
+    pub min_time_ms: Option<i64>,
+    #[serde(default)]
+    #[schema(required)]
+    pub max_time_ms: Option<i64>,
+}
+
+/// Ordered time brackets configured on a track.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, FromJsonQueryResult)]
+#[serde(transparent)]
+pub struct TrackClubs(pub Vec<TrackClub>);
 
 /// One canonical LFS track configuration.
 #[sea_orm::model]
@@ -26,6 +52,11 @@ pub struct Model {
     pub location_record: HasOne<location::Entity>,
     pub reverse: bool,
     pub open_configuration: bool,
+    pub is_drag: bool,
+    #[sea_orm(column_type = "JsonBinary")]
+    pub splits: TrackSplits,
+    #[sea_orm(column_type = "JsonBinary")]
+    pub clubs: TrackClubs,
     pub sequence: i32,
     pub outline_attachment_id: Option<i64>,
     pub image_attachment_id: Option<i64>,

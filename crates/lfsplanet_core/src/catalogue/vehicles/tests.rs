@@ -151,3 +151,36 @@ async fn imports_preserve_existing_images_and_omissions_without_touching_mods(
     assert_eq!(attachments, 3);
     Ok(())
 }
+
+#[test]
+fn bundled_standard_vehicles_define_class_and_drive() -> anyhow::Result<()> {
+    let dir = crate::test_support::assets_dir().join("vehicles");
+    let mut paths: Vec<_> = std::fs::read_dir(&dir)?
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().is_some_and(|ext| ext == "yaml"))
+        .collect();
+    paths.sort();
+    let documents = catalogue::load::files(&paths)?;
+    let vehicles: Vec<_> = documents
+        .iter()
+        .filter_map(|doc| match &doc.definition {
+            catalogue::CatalogueDefinition::Vehicle(vehicle) => Some(vehicle),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(vehicles.len(), STANDARD_VEHICLES.len());
+    for vehicle in vehicles {
+        assert!(
+            vehicle.class.is_some(),
+            "{} is missing class in assets/vehicles",
+            vehicle.id
+        );
+        assert!(
+            vehicle.drive.is_some(),
+            "{} is missing drive in assets/vehicles",
+            vehicle.id
+        );
+    }
+    Ok(())
+}

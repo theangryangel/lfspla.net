@@ -51,12 +51,21 @@
 				flush
 			>
 				<RecentHotlaps laps={data.recentHotlaps} showEra />
-				<div class="flex pt-3">
+				<div class="flex flex-wrap items-center gap-x-6 gap-y-2 pt-3">
 					<a
 						href="/hotlaps"
 						class="inline-flex items-center gap-1.5 text-sm font-medium text-foreground hover:underline"
 					>
 						Explore hotlap charts and rankings <ArrowRightIcon
+							class="size-3.5"
+							aria-hidden="true"
+						/>
+					</a>
+					<a
+						href="/drag"
+						class="inline-flex items-center gap-1.5 text-sm font-medium text-foreground hover:underline"
+					>
+						Explore drag strip <ArrowRightIcon
 							class="size-3.5"
 							aria-hidden="true"
 						/>

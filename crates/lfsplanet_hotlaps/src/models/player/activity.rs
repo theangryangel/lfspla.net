@@ -31,6 +31,7 @@ pub struct PlayerChartResult {
     pub era_slug: EraSlug,
     pub era_title: String,
     pub track: String,
+    pub is_drag: bool,
     pub vehicle: String,
     pub lap_time_ms: Milliseconds,
     pub distance_to_world_record_ms: Milliseconds,
@@ -43,6 +44,9 @@ pub struct PlayerChartResult {
     pub split_4_ms: Milliseconds,
     pub player_flags: crate::player_flags::PlayerFlagsBits,
     pub abs_enabled: Option<bool>,
+    pub wind: Option<crate::models::hotlap::HotlapWind>,
+    pub added_mass: Option<i16>,
+    pub intake_restriction: Option<i16>,
 }
 
 #[allow(async_fn_in_trait)]
@@ -142,6 +146,7 @@ SELECT
     era.slug AS era_slug,
     era.title AS era_title,
     chart.track_id AS track,
+    track.is_drag AS is_drag,
     chart.vehicle_id AS vehicle,
     hotlap.lap_time_ms,
     hotlap.lap_time_ms - record.lap_time_ms AS distance_to_world_record_ms,
@@ -153,9 +158,13 @@ SELECT
     hotlap.split_3_ms,
     hotlap.split_4_ms,
     hotlap.player_flags,
-    hotlap.abs_enabled
+    hotlap.abs_enabled,
+    hotlap.wind,
+    hotlap.added_mass,
+    hotlap.intake_restriction
 FROM hotlap_personal_best pb
 JOIN chart ON chart.id = pb.chart_id
+JOIN track ON track.id = chart.track_id
 JOIN era ON era.id = chart.era_id
 JOIN hotlap ON hotlap.id = pb.hotlap_id
 LEFT JOIN attachment spr ON spr.id = hotlap.spr_attachment_id

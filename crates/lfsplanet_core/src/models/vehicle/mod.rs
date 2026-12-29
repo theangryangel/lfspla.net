@@ -31,6 +31,7 @@ pub struct Model {
     pub license: String,
     pub version: Option<i16>,
     pub class: Option<lfsplanet_lfs_net_api::VehicleClass>,
+    pub drive: Option<lfsplanet_lfs_net_api::Drivetrain>,
     pub author_username: Option<String>,
     pub author_player_id: Option<i64>,
     pub work_in_progress: bool,

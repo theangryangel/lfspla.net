@@ -10,7 +10,7 @@ use crate::{
 };
 use axum::{
     Json,
-    extract::{Path, Query, State},
+    extract::{Path, State},
     http::StatusCode,
 };
 use lfsplanet_core::models::badge::PlayerBadge;
@@ -18,9 +18,9 @@ use lfsplanet_hotlaps::models::{
     chart::BestHotlap,
     ranking::{self, RankingFilter, RankingRules},
 };
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder};
-use serde::{Deserialize, Serialize};
-use utoipa::{IntoParams, ToSchema};
+use sea_orm::{EntityTrait, QueryOrder};
+use serde::Serialize;
+use utoipa::ToSchema;
 use utoipa_axum::{router::OpenApiRouter, routes};
 
 /// A ranking offered by an era.
@@ -29,7 +29,6 @@ pub(crate) struct RankingSummary {
     id: String,
     title: String,
     description: String,
-    discipline: lfsplanet_hotlaps::hotlap_discipline::HotLapDiscipline,
     /// Present only for authenticated requests to the rankings collection.
     #[schema(required)]
     my_progress: Option<RankingProgressResponse>,
@@ -41,7 +40,6 @@ impl From<lfsplanet_hotlaps::models::Ranking> for RankingSummary {
             id: ranking.slug.to_string(),
             title: ranking.title,
             description: ranking.description,
-            discipline: ranking.discipline,
             my_progress: None,
         }
     }
@@ -161,19 +159,12 @@ pub(super) fn router() -> OpenApiRouter<HotlapsApiState> {
         .routes(routes!(nation_contributions))
 }
 
-/// Optional discipline scope for a ranking collection.
-#[derive(Debug, Deserialize, IntoParams)]
-#[into_params(parameter_in = Query)]
-pub(crate) struct RankingSearchQuery {
-    discipline: Option<lfsplanet_hotlaps::hotlap_discipline::HotLapDiscipline>,
-}
-
 #[utoipa::path(
     get,
     path = "/api/v1/eras/{era}/rankings",
     operation_id = "list_era_rankings",
     tag = "ranking",
-    params(("era" = String, Path, description = "Era slug"), RankingSearchQuery),
+    params(("era" = String, Path, description = "Era slug")),
     responses(
         (status = 200, description = "Rankings configured for the era", body = ListResponse<RankingSummary>),
         (status = 404, description = "Era was not found", body = ErrorResponse)
@@ -183,14 +174,10 @@ pub(crate) async fn list(
     extract::Era(era): extract::Era,
     player: Option<AuthenticatedPlayer>,
     State(state): State<HotlapsApiState>,
-    Query(query): Query<RankingSearchQuery>,
 ) -> Result<Json<ListResponse<RankingSummary>>, ApiError> {
     let player = player.map(|AuthenticatedPlayer(player)| player);
-    let mut rankings = ranking::Entity::find().in_era(era.id);
-    if let Some(discipline) = query.discipline {
-        rankings = rankings.filter(ranking::Column::Discipline.eq(discipline));
-    }
-    let rankings = rankings
+    let rankings = ranking::Entity::find()
+        .in_era(era.id)
         .order_by_asc(ranking::Column::Position)
         .all(&state.database)
         .await
