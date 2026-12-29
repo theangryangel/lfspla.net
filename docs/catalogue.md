@@ -31,12 +31,7 @@ tracks:
     # image: ./images/blackwood-gp.webp
 ```
 
-Track IDs must be valid `insim_core::Track` codes. Move a track to another location YAML to reassign it. Empty locations can be inspected/deleted with:
-
-```sh
-lfsplanet track-locations list
-lfsplanet track-locations delete OTHER --yes
-```
+Track IDs must be valid `insim_core::Track` codes. Move a track to another location YAML to reassign it.
 
 ## Standard vehicles
 

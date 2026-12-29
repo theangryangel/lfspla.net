@@ -53,10 +53,10 @@ fake = { version = "5", features = ["derive"] }
 flate2 = "1"
 futures = "0.3"
 hex = "0.4"
-insim = { git = "https://github.com/theangryangel/insim.rs.git", rev = "7df38384e2010e6a4b9a29c45d3cddf38ad3042e", features = ["serde"] }
-insim_core = { git = "https://github.com/theangryangel/insim.rs.git", rev = "7df38384e2010e6a4b9a29c45d3cddf38ad3042e", features = ["serde"] }
-insim_extra = { git = "https://github.com/theangryangel/insim.rs.git", rev = "7df38384e2010e6a4b9a29c45d3cddf38ad3042e" }
-insim_pth = { git = "https://github.com/theangryangel/insim.rs.git", rev = "7df38384e2010e6a4b9a29c45d3cddf38ad3042e" }
+insim = { git = "https://github.com/theangryangel/insim.rs.git", rev = "c0f17cb415a9681396eafd531dae735fccf8b4ba", features = ["serde"] }
+insim_core = { git = "https://github.com/theangryangel/insim.rs.git", rev = "c0f17cb415a9681396eafd531dae735fccf8b4ba", features = ["serde"] }
+insim_extra = { git = "https://github.com/theangryangel/insim.rs.git", rev = "c0f17cb415a9681396eafd531dae735fccf8b4ba" }
+insim_pth = { git = "https://github.com/theangryangel/insim.rs.git", rev = "c0f17cb415a9681396eafd531dae735fccf8b4ba" }
 itertools = "0.16"
 lfsplanet_axum = { path = "crates/lfsplanet_axum" }
 lfsplanet_core = { path = "crates/lfsplanet_core" }
@@ -125,7 +125,6 @@ lfsplanet_lfs_installations = { workspace = true }
 lfsplanet_lfs_net_api = { workspace = true }
 lfsplanet_pubstat_api = { workspace = true }
 lfsplanet_race_calendar = { workspace = true }
-lfsplanet_spr = { workspace = true }
 lfsplanet_zinc = { workspace = true }
 lfsplanet_zinc_api = { workspace = true }
 oauth2 = { workspace = true }
@@ -167,9 +166,3 @@ workspace = true
 
 [profile.dev]
 debug = "line-tables-only"
-
-[patch."https://github.com/theangryangel/insim.rs.git"]
-insim = { path = "../insim.rs/insim" }
-insim_core = { path = "../insim.rs/insim_core" }
-insim_extra = { path = "../insim.rs/insim_extra" }
-insim_pth = { path = "../insim.rs/insim_pth" }

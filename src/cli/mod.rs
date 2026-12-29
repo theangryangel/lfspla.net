@@ -16,7 +16,6 @@ mod players;
 mod race_calendar;
 mod seed;
 mod storage;
-mod track_locations;
 mod vehicles;
 mod worker;
 
@@ -66,12 +65,7 @@ pub(crate) enum Command {
         #[command(subcommand)]
         action: badges::BadgesCommand,
     },
-    /// List track locations and delete empty locations.
-    TrackLocations {
-        #[command(subcommand)]
-        action: track_locations::TrackLocationsCommand,
-    },
-    /// Hotlaps: stored hotlaps, eras and LFS installations.
+    /// Hotlaps: stored hotlaps and LFS installations.
     Hotlaps {
         #[command(subcommand)]
         action: hotlaps::HotlapsCommand,
@@ -114,7 +108,6 @@ pub(crate) async fn run(args: &Args) -> anyhow::Result<()> {
         Command::Hotlaps { action } => hotlaps::run(args, action).await,
         Command::RaceCalendar { action } => race_calendar::run(args, action).await,
         Command::Vehicles { action } => vehicles::run(args, action).await,
-        Command::TrackLocations { action } => track_locations::run(args, action).await,
         Command::Players { action } => players::run(args, action).await,
         Command::Gc(options) => gc::run(args, options).await,
     }

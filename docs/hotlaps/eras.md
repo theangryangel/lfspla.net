@@ -6,11 +6,7 @@ Definitions live as `kind: Era` YAML files under `assets/eras/`, applied to Post
 
 ```sh
 lfsplanet seed assets/eras/*.yaml --dry-run
-lfsplanet seed assets/eras/*.yaml
-lfsplanet hotlaps era list
-lfsplanet hotlaps era export 2007-12-21 > era.yaml
-lfsplanet seed era.yaml --yes # --yes required when modifying an existing era
-lfsplanet hotlaps era delete 2007-12-21 --yes
+lfsplanet seed assets/eras/*.yaml --yes # --yes required when modifying an existing era
 ```
 
 Omitted eras are left untouched. Modifying an existing era requires `--yes` and may delete laps that fall outside its updated combinations (shown in the change summary). Referenced installations, tracks, and vehicles must already exist (or be seeded in the same batch).

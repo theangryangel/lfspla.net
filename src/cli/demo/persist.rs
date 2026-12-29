@@ -164,7 +164,7 @@ pub(super) async fn populate(
         era.rebuild_badges(database),
     )
     .await
-    .context("demo data was committed, but badge rebuilding failed; run hotlaps rebadge --all")?;
+    .context("demo data was committed, but badge rebuilding failed")?;
     Ok(total)
 }
 
