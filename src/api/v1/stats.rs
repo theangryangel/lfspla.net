@@ -2,10 +2,10 @@
 use crate::api::{ApiError, ApiState, ErrorResponse, v1::PlayerSummary};
 use axum::{Json, extract::State};
 use axum_response_cache::CacheLayer;
-use lfsplanet_api_core::{TrackSummary, VehicleSummary};
-use lfsplanet_api_hotlaps::eras::response::Chart;
+use lfsplanet_axum::{TrackLocationSummary, TrackSummary, VehicleSummary, attachments::Attachment};
 use lfsplanet_core::models::team;
 use lfsplanet_hotlaps::models::site_stats::SiteStats;
+use lfsplanet_hotlaps_api::eras::response::Chart;
 use lfsplanet_zinc::models::round;
 use sea_orm::{
     ColumnTrait, ConnectionTrait, DbBackend, EntityTrait, PaginatorTrait, QueryFilter, Statement,
@@ -94,9 +94,9 @@ pub(crate) async fn get_stats(
         ),
         None => (0, 0),
     };
-    let locations = super::track_locations::TrackLocationSummary::load(&state.database).await?;
+    let locations = TrackLocationSummary::load(&state.database).await?;
     let attachment = |id: Option<sea_orm::prelude::Uuid>, filename: Option<String>| {
-        id.map(|id| crate::api::v1::attachments::Attachment::new(id, filename))
+        id.map(|id| Attachment::new(id, filename))
     };
     let convert_combo =
         |combo: lfsplanet_hotlaps::models::site_stats::ComboSpotlight| -> Result<_, ApiError> {
@@ -106,10 +106,7 @@ pub(crate) async fn get_stats(
                 TrackSummary::new(
                     combo.track,
                     combo.track_name,
-                    super::track_locations::TrackLocationSummary::find(
-                        &locations,
-                        &combo.track_location,
-                    )?,
+                    TrackLocationSummary::find(&locations, &combo.track_location)?,
                     combo.track_reverse,
                     combo.track_open_configuration,
                     attachment(

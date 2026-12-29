@@ -1,7 +1,7 @@
 use sea_orm::{ColumnTrait, QueryFilter, QueryOrder, SqlxPostgresConnector};
 
 use super::*;
-use crate::services::server::store::Store;
+use crate::models::stats;
 
 async fn database(pool: sqlx::PgPool) -> anyhow::Result<DatabaseConnection> {
     let database = SqlxPostgresConnector::from_sqlx_postgres_pool(pool);
@@ -110,36 +110,22 @@ async fn a_race_is_written_whole(pool: sqlx::PgPool) -> anyhow::Result<()> {
     assert!(incidents.iter().any(|i| i.other_player_id == Some(cat.id)));
 
     // On-demand reads for individual players and leaderboard pages.
-    let store = Store::postgres(database.clone());
-    let bob_driver = store.load_driver(&driver("bob")).await?;
-    let amy_driver = store.load_driver(&driver("amy")).await?;
+    let amy = Player::find_by_username(&database, "amy").await?.unwrap();
+    let bob_totals = stats::driver_totals(&database, bob.id).await?;
+    let amy_totals = stats::driver_totals(&database, amy.id).await?;
     assert_eq!(
-        (bob_driver.points, bob_driver.yellows, bob_driver.collisions),
+        (bob_totals.points, bob_totals.yellows, bob_totals.collisions),
         (2, 1, 0)
     );
     assert_eq!(
-        (amy_driver.points, amy_driver.yellows, amy_driver.collisions),
+        (amy_totals.points, amy_totals.yellows, amy_totals.collisions),
         (1, 0, 1)
     );
-    let amy_me = store
-        .load_top("amy", crate::services::server::store::TopTarget::Me, 1)
-        .await?;
-    assert_eq!((amy_me.page, amy_me.pages, amy_me.me_page), (1, 2, Some(1)));
-    assert_eq!(amy_me.entries.len(), 1);
-    assert_eq!(amy_me.entries[0].uname, "amy");
-
-    let cat_me = store
-        .load_top("cat", crate::services::server::store::TopTarget::Me, 8)
-        .await?;
-    assert_eq!((cat_me.page, cat_me.me_page), (0, None));
-
-    let top = store
-        .load_top("bob", crate::services::server::store::TopTarget::Page(0), 8)
-        .await?;
-    assert_eq!(top.entries.len(), 2);
-    assert_eq!(top.me_page, Some(0));
-    assert_eq!(top.entries[0].uname, "bob");
-    assert_eq!(top.entries[1].uname, "amy");
+    let (rows, total) = stats::standings_page(&database, 8, 0).await?;
+    assert_eq!(total, 2);
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0].uname, "bob");
+    assert_eq!(rows[1].uname, "amy");
     Ok(())
 }
 

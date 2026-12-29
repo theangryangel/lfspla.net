@@ -186,15 +186,15 @@ pub async fn team_standings(
 
 /// One row of the in-game `!top` / `!rank` leaderboard.
 #[derive(Debug, Clone, FromQueryResult)]
-pub(crate) struct TopRow {
-    pub(crate) position: i64,
-    pub(crate) uname: String,
-    pub(crate) points: i64,
-    pub(crate) safety_rating: i16,
+pub struct TopRow {
+    pub position: i64,
+    pub uname: String,
+    pub points: i64,
+    pub safety_rating: i16,
 }
 
 /// One page of standings with LFS usernames, for `!top` / `!rank`.
-pub(crate) async fn standings_page(
+pub async fn standings_page(
     database: &impl ConnectionTrait,
     limit: u64,
     offset: u64,
@@ -219,7 +219,7 @@ pub(crate) async fn standings_page(
 }
 
 /// How many drivers have a recorded ZINC race.
-pub(crate) async fn ranked_count(database: &impl ConnectionTrait) -> Result<u64, DbErr> {
+pub async fn ranked_count(database: &impl ConnectionTrait) -> Result<u64, DbErr> {
     count(
         database,
         "SELECT COUNT(DISTINCT player_id) AS count FROM zinc_round_entry",
@@ -231,11 +231,11 @@ pub(crate) async fn ranked_count(database: &impl ConnectionTrait) -> Result<u64,
 /// One driver's totals for in-game licensing and `!stats`, without scanning
 /// other players.
 #[derive(Debug, Clone, FromQueryResult)]
-pub(crate) struct DriverTotals {
-    pub(crate) points: i64,
-    pub(crate) yellows: i64,
-    pub(crate) collisions: i64,
-    pub(crate) safety_rating: i16,
+pub struct DriverTotals {
+    pub points: i64,
+    pub yellows: i64,
+    pub collisions: i64,
+    pub safety_rating: i16,
 }
 
 impl Default for DriverTotals {
@@ -249,7 +249,7 @@ impl Default for DriverTotals {
     }
 }
 
-pub(crate) async fn driver_totals(
+pub async fn driver_totals(
     database: &impl ConnectionTrait,
     player_id: i64,
 ) -> Result<DriverTotals, DbErr> {

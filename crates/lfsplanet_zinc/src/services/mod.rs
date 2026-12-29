@@ -1,6 +1,6 @@
 //! ZINC workflows: seeding the catalogue, recording finished races, and
-//! running the live InSim server.
+//! mirroring published race replays.
 
 pub mod catalogue;
 pub mod record;
-pub mod server;
+pub mod replays;

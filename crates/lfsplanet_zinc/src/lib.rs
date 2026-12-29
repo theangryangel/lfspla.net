@@ -22,5 +22,5 @@ pub mod services;
 pub mod settings;
 pub mod tyres;
 
-pub use services::server::{MirrorZincReplay, ZincReplayMirroring, run};
+pub use services::replays::{MirrorZincReplay, ZincReplayMirroring};
 pub use settings::ZincSettings;

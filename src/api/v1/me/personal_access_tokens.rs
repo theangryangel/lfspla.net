@@ -3,14 +3,14 @@
 use crate::api::{
     ApiError, ApiState, ErrorResponse, ListResponse, extractors::BrowserAuthenticatedPlayer,
 };
-use crate::personal_access_token::{
-    self, Column as PersonalAccessTokenColumn, CreatePersonalAccessToken,
-    Entity as PersonalAccessTokenEntity, Model as PersonalAccessToken,
-};
 use axum::{
     Json,
     extract::{Path, State},
     http::StatusCode,
+};
+use lfsplanet_core::models::personal_access_token::{
+    self, Column as PersonalAccessTokenColumn, CreatePersonalAccessToken,
+    Entity as PersonalAccessTokenEntity, Model as PersonalAccessToken,
 };
 use sea_orm::{ModelTrait, QueryOrder};
 use serde::{Deserialize, Serialize};
@@ -94,7 +94,7 @@ pub(crate) async fn create(
     BrowserAuthenticatedPlayer(player): BrowserAuthenticatedPlayer,
     Json(request): Json<CreatePersonalAccessTokenRequest>,
 ) -> Result<(StatusCode, Json<CreatedPersonalAccessTokenResponse>), ApiError> {
-    let created = crate::personal_access_token::Model::issue(
+    let created = PersonalAccessToken::issue(
         &state.database,
         player.id,
         CreatePersonalAccessToken {
@@ -143,7 +143,7 @@ pub(crate) async fn revoke(
     State(state): State<ApiState>,
     BrowserAuthenticatedPlayer(player): BrowserAuthenticatedPlayer,
 ) -> Result<StatusCode, ApiError> {
-    let revoked = crate::personal_access_token::Model::revoke(&state.database, player.id, token_id)
+    let revoked = PersonalAccessToken::revoke(&state.database, player.id, token_id)
         .await
         .map_err(ApiError::database)?;
     if !revoked {

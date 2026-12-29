@@ -1,13 +1,14 @@
 use std::path::Path;
 
-use insim::core::vehicle::Vehicle;
-use insim_extra::commands::time::{Month, TimeOfDay};
 use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, SqlxPostgresConnector, TransactionTrait};
 
 use super::*;
-use crate::models::{
-    combo, combo_class, combo_vehicle, track as zinc_track, vehicle as zinc_vehicle,
-    vehicle_class_vehicle,
+use crate::{
+    combo_config::{ClockTime, DayMonth, Month, TimeSetting},
+    models::{
+        combo, combo_class, combo_vehicle, track as zinc_track, vehicle as zinc_vehicle,
+        vehicle_class_vehicle,
+    },
 };
 
 const SAMPLE_CLASSES: &str = r"
@@ -150,7 +151,7 @@ async fn seeds_idempotently_and_converts_to_director_combo(
     tx.commit().await?;
     assert!(second.is_empty());
 
-    let stored_track = zinc_track::Entity::find_by_id("so1")
+    let _stored_track = zinc_track::Entity::find_by_id("so1")
         .one(&database)
         .await?
         .expect("track stored");
@@ -193,20 +194,19 @@ async fn seeds_idempotently_and_converts_to_director_combo(
     assert_eq!(subset_rows[0].class_name.as_deref(), Some("Starter"));
     assert_eq!(stored_combo.min_players, Some(4));
 
-    let director_config = stored_combo.to_director_config(
-        &stored_track,
-        [Vehicle::Uf1, Vehicle::Xfg, Vehicle::Xrt, Vehicle::Lx4],
-    )?;
-    assert!(matches!(
-        director_config.time,
-        Some(
-            TimeOfDay::Set {
-                date: Some((21, Month::Mar)),
-                at: Some((17, 0)),
-                utc: None,
-                speed: 60,
-            } | TimeOfDay::Live { .. }
-        )
-    ));
+    let times: Vec<TimeSetting> = serde_json::from_value(stored_combo.times.clone())?;
+    assert!(times.contains(&TimeSetting::Set {
+        at: Some(ClockTime {
+            hour: 17,
+            minute: 0
+        }),
+        date: Some(DayMonth {
+            day: 21,
+            month: Month::Mar
+        }),
+        utc: None,
+        speed: 60,
+    }));
+    assert!(times.contains(&TimeSetting::Live));
     Ok(())
 }

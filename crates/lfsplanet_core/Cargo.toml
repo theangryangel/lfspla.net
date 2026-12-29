@@ -19,7 +19,6 @@ celes = { workspace = true }
 futures = { workspace = true }
 hex = { workspace = true }
 insim_core = { workspace = true }
-lfsplanet_country_ext = { workspace = true }
 lfsplanet_lfs_net_api = { workspace = true }
 object_store = { workspace = true }
 rand = { workspace = true }
@@ -35,6 +34,10 @@ tracing = { workspace = true }
 url = { workspace = true }
 utoipa = { workspace = true }
 validator = { workspace = true }
+
+[build-dependencies]
+celes = { workspace = true }
+serde_json = { workspace = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }

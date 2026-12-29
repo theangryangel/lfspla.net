@@ -4,13 +4,12 @@ pub mod api;
 mod catalogue;
 mod cli;
 mod community_card;
-pub(crate) use lfsplanet_api_core::personal_access_token;
 pub mod settings;
 
 use clap::Parser;
 use tracing_subscriber::EnvFilter;
 
-const DEFAULT_LOG_FILTER: &str = "warn,lfsplanet=info,lfsplanet_zinc=info,insim_extra=info";
+const DEFAULT_LOG_FILTER: &str = "warn,lfsplanet=info,lfsplanet_zinc=info";
 
 /// Initializes stderr tracing with `RUST_LOG` or the default filter.
 pub fn init_logging() {

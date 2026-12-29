@@ -18,9 +18,9 @@ pub use races::{
     results,
 };
 pub use standings::{
-    NationStanding, Standing, TeamStanding, nation_standings, standings, team_standings,
+    DriverTotals, NationStanding, Standing, TeamStanding, TopRow, driver_totals, nation_standings,
+    ranked_count, standings, standings_page, team_standings,
 };
-pub(crate) use standings::{driver_totals, standings_page};
 
 #[derive(FromQueryResult)]
 struct Count {

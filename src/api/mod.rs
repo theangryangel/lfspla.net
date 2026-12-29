@@ -2,14 +2,12 @@
 
 pub mod v1;
 
-mod auth;
-pub(crate) mod patch;
 mod state;
 
 pub(crate) mod extractors;
 
-pub use lfsplanet_api_core::{ApiError, ErrorResponse};
-pub(crate) use lfsplanet_api_core::{ListResponse, PaginatedResponse, PaginationQuery};
+pub use lfsplanet_axum::{ApiError, ErrorResponse, Patch};
+pub(crate) use lfsplanet_axum::{ListResponse, PaginatedResponse, PaginationQuery};
 pub use state::ApiState;
 
 use crate::{cli::Args, settings::Settings};
@@ -69,9 +67,10 @@ async fn shutdown_signal() {
 
 /// Builds the public routes and their OpenAPI document.
 fn parts(max_spr_upload_bytes: usize) -> (Router<ApiState>, utoipa::openapi::OpenApi) {
-    let (v1_router, mut openapi) = v1::router().merge(auth::router()).split_for_parts();
-    openapi.merge(lfsplanet_api_hotlaps::openapi(max_spr_upload_bytes));
-    openapi.merge(lfsplanet_api_zinc::openapi());
+    let (v1_router, mut openapi) = v1::router().split_for_parts();
+    openapi.merge(lfsplanet_core_api::openapi());
+    openapi.merge(lfsplanet_hotlaps_api::openapi(max_spr_upload_bytes));
+    openapi.merge(lfsplanet_zinc_api::openapi());
     let router = Router::new().merge(v1_router);
 
     openapi.info.title = "lfspla.net API".into();
@@ -153,7 +152,16 @@ pub fn application(database: &DatabaseConnection, settings: &Settings) -> anyhow
         // days after the last write that actually changed session data.
         .with_always_save(true)
         .with_private(Key::from(settings.web.session_key.as_slice()));
-    let hotlaps_router = lfsplanet_api_hotlaps::router(lfsplanet_api_hotlaps::HotlapsApiState {
+    let core_router = lfsplanet_core_api::router(lfsplanet_core_api::CoreApiState {
+        database: database.clone(),
+        object_store: state.object_store.clone(),
+        oauth: state.oauth.clone(),
+    })
+    .layer(SetResponseHeaderLayer::if_not_present(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("no-store"),
+    ));
+    let hotlaps_router = lfsplanet_hotlaps_api::router(lfsplanet_hotlaps_api::HotlapsApiState {
         database: database.clone(),
         object_store: state.object_store.clone(),
         hotlaps: settings.hotlaps.clone(),
@@ -162,14 +170,14 @@ pub fn application(database: &DatabaseConnection, settings: &Settings) -> anyhow
         header::CACHE_CONTROL,
         HeaderValue::from_static("no-store"),
     ));
-    let pubstat_router = lfsplanet_api_pubstat::router(lfsplanet_api_pubstat::PubstatApiState {
+    let pubstat_router = lfsplanet_pubstat_api::router(lfsplanet_pubstat_api::PubstatApiState {
         database: database.clone(),
     })
     .layer(SetResponseHeaderLayer::if_not_present(
         header::CACHE_CONTROL,
         HeaderValue::from_static("no-store"),
     ));
-    let zinc_router = lfsplanet_api_zinc::router(lfsplanet_api_zinc::ZincApiState {
+    let zinc_router = lfsplanet_zinc_api::router(lfsplanet_zinc_api::ZincApiState {
         database: database.clone(),
     })
     .layer(SetResponseHeaderLayer::if_not_present(
@@ -180,6 +188,7 @@ pub fn application(database: &DatabaseConnection, settings: &Settings) -> anyhow
         .route("/health/live", get(live))
         .route("/health/ready", get(ready))
         .with_state(state)
+        .merge(core_router)
         .merge(hotlaps_router)
         .merge(pubstat_router)
         .merge(zinc_router)

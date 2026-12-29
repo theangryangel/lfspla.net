@@ -2,6 +2,7 @@
 
 pub mod attachment;
 pub mod badge;
+pub mod personal_access_token;
 pub mod player;
 pub mod team;
 pub mod track;

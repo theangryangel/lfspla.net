@@ -30,7 +30,7 @@ pub(crate) struct EventLeague {
     id: i64,
     name: String,
     #[schema(required)]
-    image: Option<super::attachments::Attachment>,
+    image: Option<lfsplanet_axum::attachments::Attachment>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -110,7 +110,7 @@ pub(crate) async fn list_events(
     let filter = query.filter(OffsetDateTime::now_utc())?;
     let transaction = state.read_transaction().await?;
     let (items, total) = Event::list(&transaction, &filter, offset, pagination.per_page).await?;
-    let images = super::attachments::load(
+    let images = lfsplanet_axum::attachments::load(
         &transaction,
         items
             .iter()

@@ -1,9 +1,7 @@
 //! Player persistence keyed by the stable LFS username.
 
-use crate::country::CountryCode;
+use crate::country::{CountryCode, FlagCode};
 use crate::db::escaped_like::EscapedLike;
-
-use lfsplanet_country_ext::FlagCode;
 
 use sea_orm::entity::prelude::*;
 

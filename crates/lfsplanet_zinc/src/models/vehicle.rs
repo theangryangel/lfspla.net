@@ -4,10 +4,15 @@
 use std::collections::HashMap;
 
 use insim::core::vehicle::Vehicle;
-use insim_extra::director::Handicap;
 use lfsplanet_core::vehicle_id::VehicleId;
 use sea_orm::QuerySelect;
 use sea_orm::entity::prelude::*;
+
+/// Maximum added mass handicap in kg supported by LFS (`0..=200`).
+pub const MAX_HANDICAP_MASS: u8 = 200;
+
+/// Maximum intake restriction handicap in percent supported by LFS (`0..=50`).
+pub const MAX_HANDICAP_INTAKE_RESTRICTION: u8 = 50;
 
 #[sea_orm::model]
 #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
@@ -24,22 +29,8 @@ pub struct Model {
 
 impl ActiveModelBehavior for ActiveModel {}
 
-impl Model {
-    /// Performance handicap for this ZINC vehicle variant.
-    pub fn handicap(&self) -> Handicap {
-        Handicap::new(
-            u8::try_from(self.h_mass.clamp(0, i16::from(Handicap::MAX_MASS))).unwrap_or(0),
-            u8::try_from(
-                self.h_tres
-                    .clamp(0, i16::from(Handicap::MAX_INTAKE_RESTRICTION)),
-            )
-            .unwrap_or(0),
-        )
-    }
-}
-
 /// Load names once with the combo rotation, keeping database reads off packet handlers.
-pub(crate) async fn catalogue_names(
+pub async fn catalogue_names(
     database: &DatabaseConnection,
     ids: impl IntoIterator<Item = VehicleId>,
 ) -> Result<HashMap<VehicleId, String>, DbErr> {
@@ -57,7 +48,7 @@ pub(crate) async fn catalogue_names(
 }
 
 /// Player-facing identity, retaining the LFS code even when a name is known.
-pub(crate) fn vehicle_label(vehicle: Vehicle, name: Option<&str>) -> String {
+pub fn vehicle_label(vehicle: Vehicle, name: Option<&str>) -> String {
     let name = name.or_else(|| {
         lfsplanet_core::models::vehicle::STANDARD_VEHICLES
             .iter()

@@ -21,7 +21,6 @@ hex = { workspace = true }
 insim_core = { workspace = true }
 itertools = { workspace = true }
 lfsplanet_core = { workspace = true }
-lfsplanet_country_ext = { workspace = true }
 lfsplanet_game_version_req = { workspace = true }
 lfsplanet_jobs = { workspace = true }
 lfsplanet_lfs_installations = { workspace = true }

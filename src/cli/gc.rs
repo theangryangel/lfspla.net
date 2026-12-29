@@ -124,14 +124,16 @@ async fn access_tokens(
 ) -> anyhow::Result<()> {
     let cutoff = time::OffsetDateTime::now_utc() - time::Duration::days(max_age_days.into());
     if delete {
-        let deleted = crate::personal_access_token::Model::delete_stale(database, cutoff)
-            .await
-            .context("failed to delete stale personal access tokens")?;
+        let deleted =
+            lfsplanet_core::models::personal_access_token::Model::delete_stale(database, cutoff)
+                .await
+                .context("failed to delete stale personal access tokens")?;
         tracing::info!(deleted, "stale personal access tokens deleted");
     } else {
-        let stale = crate::personal_access_token::Model::count_stale(database, cutoff)
-            .await
-            .context("failed to count stale personal access tokens")?;
+        let stale =
+            lfsplanet_core::models::personal_access_token::Model::count_stale(database, cutoff)
+                .await
+                .context("failed to count stale personal access tokens")?;
         println!("access-tokens\twould-delete\t{stale}");
     }
     Ok(())
