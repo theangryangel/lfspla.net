@@ -7,7 +7,6 @@ use std::{
     collections::HashSet,
     path::{Path, PathBuf},
 };
-use validator::Validate;
 
 /// Load tagged era files selected explicitly by the caller.
 pub fn files(paths: &[PathBuf]) -> anyhow::Result<Vec<EraSource>> {

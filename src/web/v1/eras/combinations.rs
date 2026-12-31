@@ -233,7 +233,7 @@ pub(crate) async fn validate(
 
 /// The canonical pair two codes name, or why they name no rankable pair.
 fn rankable_pair(track: &str, vehicle: &str) -> Result<(Track, Vehicle), CombinationRejection> {
-    let track = match track.to_ascii_uppercase().parse::<Track>() {
+    let track = match track.parse::<Track>() {
         Ok(track) if !track.is_open() => track,
         Ok(_) => return Err(CombinationRejection::OpenConfiguration),
         Err(_) => return Err(CombinationRejection::UnknownTrack),

@@ -15,10 +15,12 @@ use axum::{
     response::IntoResponse,
 };
 use insim_core::game_version::GameVersion;
-use lfsplanet_hotlaps::models::{Era, hotlap::InsertError};
+use lfsplanet_hotlaps::{
+    models::{Era, hotlap::InsertError},
+    spr_filename::SprFilename,
+};
 use serde_json::json;
 use utoipa_axum::{router::OpenApiRouter, routes};
-use validator::{Validate, ValidationError};
 // The request limit includes multipart boundaries and headers; the file itself
 // is checked separately against the configured file limit while it is extracted.
 const MULTIPART_OVERHEAD_BYTES: usize = 64 * 1024;
@@ -35,26 +37,9 @@ pub(super) fn router(max_spr_upload_bytes: usize) -> OpenApiRouter<WebState> {
         ))
 }
 
-#[derive(Debug, Validate)]
+#[derive(Debug)]
 struct UploadedSpr {
-    #[validate(
-        length(
-            max = 255,
-            message = "The uploaded filename must be no longer than 255 characters"
-        ),
-        custom(
-            function = "lfsplanet_core::validate::validate_non_blank",
-            message = "The uploaded filename must not be blank"
-        ),
-        non_control_character(
-            message = "The uploaded filename must not contain control characters"
-        ),
-        custom(
-            function = "validate_spr_filename_shape",
-            message = "The uploaded filename must be a safe SPR filename"
-        )
-    )]
-    filename: String,
+    filename: SprFilename,
     bytes: Bytes,
 }
 
@@ -135,7 +120,6 @@ pub(crate) async fn upload(
     }
 
     let upload = spr_field(multipart, state.hotlaps.max_spr_upload_bytes()).await?;
-    upload.validate()?;
     let hotlap = lfsplanet_hotlaps::services::submit_hotlap::submit(
         &state.database,
         state.object_store.as_ref(),
@@ -268,8 +252,9 @@ async fn spr_field(
         }
         let filename = field
             .file_name()
-            .map(str::to_owned)
-            .ok_or_else(|| ApiError::invalid_upload("The SPR field must include a filename"))?;
+            .ok_or_else(|| ApiError::invalid_upload("The SPR field must include a filename"))?
+            .parse::<SprFilename>()
+            .map_err(|error| ApiError::invalid_upload(error.message()))?;
         let bytes = field.bytes().await.map_err(|error| {
             tracing::debug!(?error, "could not read multipart SPR field");
             ApiError::invalid_upload("The SPR upload could not be read")
@@ -286,52 +271,4 @@ async fn spr_field(
 
     spr.filter(|upload| !upload.bytes.is_empty())
         .ok_or_else(|| ApiError::invalid_upload("The SPR upload must not be empty"))
-}
-
-fn validate_spr_filename_shape(filename: &str) -> Result<(), ValidationError> {
-    if filename.contains(['/', '\\']) || !filename.to_ascii_lowercase().ends_with(".spr") {
-        return Err(ValidationError::new("invalid_spr_filename"));
-    }
-    Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn uploaded_spr(filename: impl Into<String>) -> UploadedSpr {
-        UploadedSpr {
-            filename: filename.into(),
-            bytes: Bytes::from_static(b"spr"),
-        }
-    }
-
-    #[test]
-    fn accepts_safe_spr_filenames() {
-        assert!(uploaded_spr("piranhot.spr").validate().is_ok());
-        assert!(
-            uploaded_spr("driver_track_vehicle_time.SPR")
-                .validate()
-                .is_ok()
-        );
-        assert!(uploaded_spr("not-a-replay.txt").validate().is_err());
-        assert!(uploaded_spr("../piranhot.spr").validate().is_err());
-        assert!(uploaded_spr("folder\\piranhot.spr").validate().is_err());
-        assert!(uploaded_spr("piranhot\n.spr").validate().is_err());
-        assert!(
-            uploaded_spr(format!("{}.spr", "a".repeat(252)))
-                .validate()
-                .is_err()
-        );
-        assert!(
-            uploaded_spr(format!("{}.spr", "a".repeat(251)))
-                .validate()
-                .is_ok()
-        );
-        assert!(
-            uploaded_spr(format!("{}.spr", "é".repeat(251)))
-                .validate()
-                .is_ok()
-        );
-    }
 }

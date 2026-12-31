@@ -71,7 +71,7 @@ pub(crate) async fn compare(
     let track = query
         .track
         .filter(|value| !value.trim().is_empty())
-        .map(|value| value.to_ascii_uppercase().parse::<Track>())
+        .map(|value| value.parse::<Track>())
         .transpose()
         .map_err(|_| invalid_comparison_filter())?;
     let vehicle = query

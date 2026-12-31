@@ -74,3 +74,11 @@ impl sea_orm::TryFromU64 for TrackId {
         Err(DbErr::ConvertFromU64("TrackId"))
     }
 }
+
+impl FromStr for TrackId {
+    type Err = insim_core::track::TrackUnknownError;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        Track::from_str(value).map(Self)
+    }
+}

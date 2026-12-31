@@ -43,7 +43,7 @@ pub fn validate(documents: &[SourceDefinition<CatalogueDefinition>]) -> anyhow::
             CatalogueDefinition::Badge(badge) => {
                 badge.validate(source)?;
                 ensure!(
-                    ids.insert(("Badge", badge.id.clone())),
+                    ids.insert(("Badge", badge.id.to_string())),
                     "duplicate badge {} in {}",
                     badge.id,
                     source.display()

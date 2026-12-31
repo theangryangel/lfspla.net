@@ -13,6 +13,17 @@ use sea_orm::{
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct VehicleId(pub Vehicle);
 
+/// Why a candidate vehicle identifier was rejected.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("invalid vehicle identifier: {0}")]
+pub struct VehicleIdError(String);
+
+impl From<VehicleIdError> for DbErr {
+    fn from(error: VehicleIdError) -> Self {
+        Self::Type(error.to_string())
+    }
+}
+
 /// Mod identifiers are six hex characters; standard codes are three.
 const VEHICLE_ID_LEN: u32 = 8;
 
@@ -80,10 +91,10 @@ impl sea_orm::TryFromU64 for VehicleId {
 }
 
 impl std::str::FromStr for VehicleId {
-    type Err = DbErr;
+    type Err = VehicleIdError;
 
     fn from_str(value: &str) -> Result<Self, Self::Err> {
-        parse(value).ok_or_else(|| DbErr::Type(format!("invalid vehicle identifier: {value}")))
+        parse(value).ok_or_else(|| VehicleIdError(value.to_owned()))
     }
 }
 

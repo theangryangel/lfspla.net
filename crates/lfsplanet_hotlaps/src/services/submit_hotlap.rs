@@ -5,6 +5,7 @@ use crate::{
         hotlap::{self, InsertError, NewHotlap},
     },
     settings::HotlapSettings,
+    spr_filename::SprFilename,
 };
 use bytes::Bytes;
 use insim_core::game_version::GameVersion;
@@ -54,14 +55,14 @@ impl From<lfsplanet_spr::Error> for SubmitError {
     }
 }
 
-/// The adapter has checked filename and body size before calling this workflow.
+/// The adapter has checked body size before calling this workflow.
 pub async fn submit(
     database: &DatabaseConnection,
     object_store: &dyn ObjectStore,
     settings: &HotlapSettings,
     era: &Era,
     player: &Player,
-    original_filename: &str,
+    original_filename: &SprFilename,
     bytes: Bytes,
 ) -> Result<Hotlap, SubmitError> {
     let header = lfsplanet_spr::SprHeader::read(Cursor::new(bytes.as_ref())).map_err(|error| {
@@ -152,7 +153,7 @@ pub async fn submit(
         bytes.to_vec(),
         "spr",
         "application/octet-stream",
-        Some(original_filename),
+        Some(original_filename.as_str()),
         Some(&filename),
     )
     .await?;
@@ -265,6 +266,7 @@ mod tests {
         let store = object_store::memory::InMemory::new();
         let settings = HotlapSettings::default();
 
+        let filename: SprFilename = "my hotlap.spr".parse()?;
         for seconds in [30, 31] {
             let result = submit(
                 &database,
@@ -272,7 +274,7 @@ mod tests {
                 &settings,
                 &era,
                 &player,
-                "my hotlap.spr",
+                &filename,
                 replay(seconds, "worker-test"),
             )
             .await;
@@ -298,7 +300,7 @@ mod tests {
                 &settings,
                 &era,
                 &player,
-                "my hotlap.spr",
+                &filename,
                 replay(seconds, "worker-test"),
             )
             .await?;
@@ -321,7 +323,7 @@ mod tests {
             &settings,
             &era,
             &new_player,
-            "my hotlap.spr",
+            &filename,
             replay(40, "new-driver"),
         )
         .await?;
