@@ -49,6 +49,15 @@ pub fn validate(documents: &[SourceDefinition<CatalogueDefinition>]) -> anyhow::
                     source.display()
                 );
             }
+            CatalogueDefinition::CommunityCard(card) => {
+                card.validate(source)?;
+                ensure!(
+                    ids.insert(("CommunityCard", card.id.clone())),
+                    "duplicate community card {} in {}",
+                    card.id,
+                    source.display()
+                );
+            }
             CatalogueDefinition::Location(location) => {
                 location.validate(source)?;
                 ensure!(

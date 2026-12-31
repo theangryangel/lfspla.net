@@ -1,10 +1,10 @@
 //! lfspla.net API, replay validator, ZINC, and CLI shared library.
 
-pub mod api;
 mod catalogue;
 mod cli;
-mod community_card;
 pub mod settings;
+pub mod web;
+mod worker;
 
 use clap::Parser;
 use tracing_subscriber::EnvFilter;

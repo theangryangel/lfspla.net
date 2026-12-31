@@ -17,7 +17,6 @@ mod race_calendar;
 mod seed;
 mod storage;
 mod vehicles;
-mod worker;
 
 /// lfspla.net command-line arguments.
 #[derive(Debug, Parser)]
@@ -103,8 +102,8 @@ pub(crate) async fn run(args: &Args) -> anyhow::Result<()> {
         Command::GenerateConfig(options) => config::run(options),
         Command::Migrate => migrate::run(args).await,
         Command::Openapi => openapi::run(),
-        Command::Worker => worker::run(args).await,
-        Command::Web => crate::api::run(args).await,
+        Command::Worker => crate::worker::run(args).await,
+        Command::Web => crate::web::run(args).await,
         Command::Hotlaps { action } => hotlaps::run(args, action).await,
         Command::RaceCalendar { action } => race_calendar::run(args, action).await,
         Command::Vehicles { action } => vehicles::run(args, action).await,
