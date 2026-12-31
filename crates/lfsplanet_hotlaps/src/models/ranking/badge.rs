@@ -1,30 +1,27 @@
 //! Badge definitions attached to stored rankings.
 
+use lfsplanet_core::badge_slug::BadgeSlug;
 use serde::{Deserialize, Serialize};
 use std::num::NonZeroU64;
-use validator::Validate;
 
 /// Presentation and eligibility rules for a badge owned by one era ranking.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, Validate)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct RankingBadgeDefinition {
     /// Catalogue badge slug.
-    #[validate(custom(function = "lfsplanet_core::validate::validate_badge_slug"))]
-    pub id: String,
+    pub id: BadgeSlug,
     /// Which personal-ranking entries receive the badge.
     pub qualification: RankingBadgeQualification,
     /// An additional award for completing every chart, regardless of position.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[validate(nested)]
     pub completion: Option<RankingCompletionBadgeDefinition>,
 }
 
 /// Optional completion award alongside the ranking's primary badge.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, Validate)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct RankingCompletionBadgeDefinition {
-    #[validate(custom(function = "lfsplanet_core::validate::validate_badge_slug"))]
-    pub id: String,
+    pub id: BadgeSlug,
 }
 
 impl RankingBadgeDefinition {

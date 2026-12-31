@@ -2442,7 +2442,6 @@ dependencies = [
  "tracing",
  "url",
  "utoipa",
- "validator",
 ]
 
 [[package]]

@@ -6,13 +6,19 @@ use sea_orm::{
 };
 use serde::{Deserialize, Serialize};
 use std::{fmt, str::FromStr};
-use validator::ValidationError;
 
 /// A non-empty, single path component containing lowercase ASCII letters,
 /// digits, '.', '_' or '-', excluding '.' and '..'.
 #[derive(Clone, Debug, Eq, PartialEq, Hash, Deserialize, Serialize)]
 #[serde(try_from = "String", into = "String")]
 pub struct InstallationId(String);
+
+/// Why a candidate installation identifier was rejected.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error(
+    "installation must be a path-safe identifier containing lowercase ASCII letters, digits, '.', '_' or '-': {0:?}"
+)]
+pub struct InstallationIdError(String);
 
 impl InstallationId {
     pub fn as_str(&self) -> &str {
@@ -21,7 +27,7 @@ impl InstallationId {
 }
 
 impl TryFrom<String> for InstallationId {
-    type Error = ValidationError;
+    type Error = InstallationIdError;
 
     fn try_from(value: String) -> Result<Self, Self::Error> {
         if value.is_empty()
@@ -30,16 +36,14 @@ impl TryFrom<String> for InstallationId {
                 byte.is_ascii_lowercase() || byte.is_ascii_digit() || b"._-".contains(&byte)
             })
         {
-            let mut error = ValidationError::new("invalid_installation_id");
-            error.message = Some("installation must be a path-safe identifier containing lowercase ASCII letters, digits, '.', '_' or '-'".into());
-            return Err(error);
+            return Err(InstallationIdError(value));
         }
         Ok(Self(value))
     }
 }
 
 impl FromStr for InstallationId {
-    type Err = ValidationError;
+    type Err = InstallationIdError;
 
     fn from_str(value: &str) -> Result<Self, Self::Err> {
         value.to_owned().try_into()

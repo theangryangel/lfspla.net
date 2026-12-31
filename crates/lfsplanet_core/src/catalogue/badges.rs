@@ -1,6 +1,9 @@
 //! Badge presentation only; automatic qualification remains in Rust.
 use super::assets;
-use crate::models::badge::{definition, variant};
+use crate::{
+    badge_slug::BadgeSlug,
+    models::badge::{definition, variant},
+};
 use anyhow::{Context, ensure};
 use sea_orm::{
     ActiveModelTrait, ColumnTrait, DatabaseTransaction, EntityTrait, IntoActiveModel, QueryFilter,
@@ -14,12 +17,12 @@ use std::{
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct BadgeDefinition {
-    pub id: String,
+    pub id: BadgeSlug,
     pub name: String,
     pub description: String,
     #[serde(default)]
     pub sequence: i32,
-    pub variants: BTreeMap<String, BadgeVariant>,
+    pub variants: BTreeMap<BadgeSlug, BadgeVariant>,
 }
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -28,24 +31,16 @@ pub struct BadgeVariant {
     pub image: Option<PathBuf>,
 }
 
-pub fn validate_slug(id: &str) -> anyhow::Result<()> {
-    crate::validate::validate_badge_slug(id).map_err(|_| anyhow::anyhow!(
-        "badge and variant ids must contain 1 to 80 lowercase letters, digits or hyphens, starting with a letter or digit"))?;
-    Ok(())
-}
-
 impl BadgeDefinition {
     pub fn validate(&self, source: &Path) -> anyhow::Result<()> {
         let validate = || -> anyhow::Result<()> {
-            validate_slug(&self.id)?;
             crate::validate::bounded_text(&self.name, "badge name", 120)?;
             crate::validate::bounded_text(&self.description, "badge description", 1000)?;
             ensure!(
                 self.variants.contains_key("standard"),
                 "badge requires a standard variant"
             );
-            for (id, variant) in &self.variants {
-                validate_slug(id)?;
+            for variant in self.variants.values() {
                 if let Some(image) = &variant.image {
                     assets::read(source, image)?;
                 }
@@ -63,11 +58,11 @@ impl BadgeDefinition {
         source: &Path,
     ) -> anyhow::Result<bool> {
         self.validate(source)?;
-        let existing = definition::Entity::find_by_id(&self.id)
+        let existing = definition::Entity::find_by_id(self.id.as_str())
             .one(transaction)
             .await?;
         let desired = definition::Model {
-            id: self.id.clone(),
+            id: self.id.to_string(),
             name: self.name.clone(),
             description: self.description.clone(),
             sequence: self.sequence,
@@ -82,7 +77,7 @@ impl BadgeDefinition {
             }
         }
         for (id, desired) in &self.variants {
-            let existing = variant::Entity::find_by_id((self.id.clone(), id.clone()))
+            let existing = variant::Entity::find_by_id((self.id.to_string(), id.to_string()))
                 .one(transaction)
                 .await?;
             let current = existing.as_ref().and_then(|v| v.image_attachment_id);
@@ -107,8 +102,8 @@ impl BadgeDefinition {
                 };
             }
             let desired = variant::Model {
-                badge_id: self.id.clone(),
-                id: id.clone(),
+                badge_id: self.id.to_string(),
+                id: id.to_string(),
                 image_attachment_id: image_id,
             };
             if existing.as_ref() != Some(&desired) {
@@ -123,8 +118,8 @@ impl BadgeDefinition {
         }
         // Refuse removal of a variant still held by a player (FK RESTRICT).
         let removed = variant::Entity::delete_many()
-            .filter(variant::Column::BadgeId.eq(&self.id))
-            .filter(variant::Column::Id.is_not_in(self.variants.keys().cloned()))
+            .filter(variant::Column::BadgeId.eq(self.id.as_str()))
+            .filter(variant::Column::Id.is_not_in(self.variants.keys().map(BadgeSlug::as_str)))
             .exec(transaction)
             .await
             .context("cannot remove an awarded badge variant")?;

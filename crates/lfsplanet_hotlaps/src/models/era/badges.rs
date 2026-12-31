@@ -92,7 +92,7 @@ impl Era {
                         .entry(row.player_id)
                         .or_default()
                         .push(CalculatedAward::new(
-                            &badge.id,
+                            badge.id.as_str(),
                             position_variant(row.position),
                             format!("ranking:{}:primary", ranking.id),
                             format!("{} - #{}", ranking.title, row.position),
@@ -110,7 +110,7 @@ impl Era {
                         .entry(row.player_id)
                         .or_default()
                         .push(CalculatedAward::new(
-                            &completion.id,
+                            completion.id.as_str(),
                             "standard",
                             format!("ranking:{}:completion", ranking.id),
                             format!("{} 100% complete", ranking.title),

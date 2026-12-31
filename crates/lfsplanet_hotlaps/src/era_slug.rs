@@ -6,12 +6,16 @@ use sea_orm::{
 };
 use serde::{Deserialize, Serialize};
 use std::{fmt, str::FromStr};
-use validator::ValidationError;
 
 /// A non-empty era name that is safe to use as one path component.
 #[derive(Clone, Debug, Eq, PartialEq, Hash, Deserialize, Serialize, utoipa::ToSchema)]
 #[serde(try_from = "String", into = "String")]
 pub struct EraSlug(String);
+
+/// Why a candidate era slug was rejected.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("era slug must be a non-empty, single safe path component: {0:?}")]
+pub struct EraSlugError(String);
 
 impl EraSlug {
     pub fn as_str(&self) -> &str {
@@ -20,7 +24,7 @@ impl EraSlug {
 }
 
 impl TryFrom<String> for EraSlug {
-    type Error = ValidationError;
+    type Error = EraSlugError;
 
     fn try_from(value: String) -> Result<Self, Self::Error> {
         if value.is_empty()
@@ -28,16 +32,14 @@ impl TryFrom<String> for EraSlug {
             || matches!(value.as_str(), "." | "..")
             || value.contains(std::path::MAIN_SEPARATOR)
         {
-            let mut error = ValidationError::new("invalid_era_slug");
-            error.message = Some("era slug must be a non-empty, single safe path component".into());
-            return Err(error);
+            return Err(EraSlugError(value));
         }
         Ok(Self(value))
     }
 }
 
 impl FromStr for EraSlug {
-    type Err = ValidationError;
+    type Err = EraSlugError;
 
     fn from_str(value: &str) -> Result<Self, Self::Err> {
         value.to_owned().try_into()

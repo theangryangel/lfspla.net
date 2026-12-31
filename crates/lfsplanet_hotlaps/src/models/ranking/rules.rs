@@ -1,35 +1,36 @@
 //! Configurable rules for aggregate rankings.
 
-use validator::{Validate, ValidationError};
+use anyhow::ensure;
 
 /// Numeric configuration for the one aggregate ranking system.
 #[derive(
-    Debug,
-    Clone,
-    Copy,
-    PartialEq,
-    Eq,
-    serde::Deserialize,
-    serde::Serialize,
-    utoipa::ToSchema,
-    Validate,
+    Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize, serde::Serialize, utoipa::ToSchema,
 )]
-#[validate(schema(function = "validate_nation_driver_limit"))]
 #[serde(deny_unknown_fields)]
 pub struct RankingRules {
-    #[validate(range(min = 1))]
     pub benchmark_percent: i32,
-    #[validate(range(min = 1))]
     pub nation_max_points: i32,
-    #[validate(range(min = 1))]
     pub nation_driver_limit: i32,
 }
 
-fn validate_nation_driver_limit(rules: &RankingRules) -> Result<(), ValidationError> {
-    if rules.nation_driver_limit > rules.nation_max_points {
-        return Err(ValidationError::new(
-            "nation_driver_limit_exceeds_max_points",
-        ));
+impl RankingRules {
+    pub fn validate(&self) -> anyhow::Result<()> {
+        ensure!(
+            self.benchmark_percent >= 1,
+            "benchmark_percent must be at least 1"
+        );
+        ensure!(
+            self.nation_max_points >= 1,
+            "nation_max_points must be at least 1"
+        );
+        ensure!(
+            self.nation_driver_limit >= 1,
+            "nation_driver_limit must be at least 1"
+        );
+        ensure!(
+            self.nation_driver_limit <= self.nation_max_points,
+            "nation_driver_limit must not exceed nation_max_points"
+        );
+        Ok(())
     }
-    Ok(())
 }

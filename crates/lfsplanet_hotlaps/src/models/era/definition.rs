@@ -16,21 +16,14 @@ use lfsplanet_game_version_req::GameVersionReq;
 use sea_orm::{ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, QueryOrder};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
-use validator::{Validate, ValidationError, ValidationErrors};
 
 /// One complete era catalogue document.
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize, Validate)]
-#[validate(schema(
-    function = "crate::models::era::definition::validate_era_definition",
-    skip_on_field_errors = false
-))]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct EraDefinition {
     pub id: EraSlug,
-    #[validate(custom(function = "lfsplanet_core::validate::validate_non_blank"))]
     pub title: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[validate(custom(function = "lfsplanet_core::validate::validate_non_blank"))]
     pub description: Option<String>,
     #[serde(rename = "installation")]
     pub installation_id: InstallationId,
@@ -47,36 +40,28 @@ pub struct EraDefinition {
     )]
     pub closes_at: Option<time::OffsetDateTime>,
     #[serde(rename = "version")]
-    #[validate(custom(function = "crate::models::era::definition::validate_version_requirement"))]
     pub version_requirement: GameVersionReq,
-    #[validate(length(min = 1), nested)]
     pub rankings: Vec<RankingDefinition>,
     /// Standalone eligible track/vehicle pairs outside any benchmark ranking (e.g. drag strip).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[validate(nested)]
     pub charts: Option<CombinationDefinitions>,
 }
 
 /// One ranking declared by an era definition.
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize, Validate)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct RankingDefinition {
     pub id: RankingSlug,
-    #[validate(custom(function = "lfsplanet_core::validate::validate_non_blank"))]
     pub title: String,
-    #[validate(custom(function = "lfsplanet_core::validate::validate_non_blank"))]
     pub description: String,
-    #[validate(nested)]
     pub rules: RankingRules,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[validate(nested)]
     pub badge: Option<RankingBadgeDefinition>,
-    #[validate(nested)]
     pub combinations: CombinationDefinitions,
 }
 
 /// One chart contribution declared by a ranking definition.
-#[derive(Clone, Debug, Deserialize, Eq, Hash, PartialEq, Serialize, Validate)]
+#[derive(Clone, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct CombinationDefinition {
     pub track: Track,
@@ -91,25 +76,20 @@ pub enum CombinationDefinitions {
 }
 
 /// The axes and optional excluded submatrices of a chart matrix.
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize, Validate)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct MatrixDefinition {
-    #[validate(length(min = 1))]
     pub tracks: Vec<Track>,
-    #[validate(length(min = 1))]
     pub vehicles: Vec<Vehicle>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    #[validate(nested)]
     pub exclude: Vec<MatrixExclusion>,
 }
 
 /// One Cartesian submatrix omitted from a chart matrix.
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize, Validate)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct MatrixExclusion {
-    #[validate(length(min = 1))]
     pub tracks: Vec<Track>,
-    #[validate(length(min = 1))]
     pub vehicles: Vec<Vehicle>,
 }
 
@@ -173,26 +153,6 @@ impl PartialEq for CombinationDefinitions {
 
 impl Eq for CombinationDefinitions {}
 
-impl Validate for CombinationDefinitions {
-    fn validate(&self) -> Result<(), ValidationErrors> {
-        match self {
-            Self::Explicit(combinations) => ValidationErrors::merge_all(
-                Ok(()),
-                "combinations",
-                combinations.iter().map(Validate::validate).collect(),
-            ),
-            Self::Matrix(definition) => {
-                let result = ValidationErrors::merge(Ok(()), "definition", definition.validate());
-                ValidationErrors::merge_all(
-                    result,
-                    "combinations",
-                    self.pairs().map(|pair| pair.validate()).collect(),
-                )
-            }
-        }
-    }
-}
-
 impl<'de> Deserialize<'de> for CombinationDefinitions {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
@@ -224,6 +184,30 @@ impl Serialize for CombinationDefinitions {
 }
 
 impl EraDefinition {
+    pub fn validate(&self) -> anyhow::Result<()> {
+        ensure!(!self.title.trim().is_empty(), "era title must not be blank");
+        if let Some(description) = &self.description {
+            ensure!(
+                !description.trim().is_empty(),
+                "era description must not be blank"
+            );
+        }
+        ensure!(
+            self.version_requirement.is_satisfiable(),
+            "era version requirement is unsatisfiable"
+        );
+        validate_open_window(self)?;
+        ensure!(
+            !self.rankings.is_empty(),
+            "era must define at least one ranking"
+        );
+        validate_rankings(self)?;
+        if let Some(charts) = &self.charts {
+            validate_combination_set("era charts", charts)?;
+        }
+        Ok(())
+    }
+
     pub fn accepts_replay_version(&self, version: &GameVersion) -> bool {
         self.version_requirement.matches(version)
     }
@@ -461,19 +445,6 @@ pub fn combination_keys(era: &EraDefinition) -> HashSet<(String, String)> {
         .collect()
 }
 
-fn validate_era_definition(file: &EraDefinition) -> Result<(), ValidationError> {
-    let result = (|| -> anyhow::Result<()> {
-        validate_open_window(file)?;
-        validate_rankings(file)?;
-        if let Some(charts) = &file.charts {
-            validate_combination_set("era charts", charts)?;
-        }
-        Ok(())
-    })();
-
-    result.map_err(|error| validation_error("invalid_era_definition", error.to_string()))
-}
-
 fn validate_open_window(file: &EraDefinition) -> anyhow::Result<()> {
     match (file.opens_at, file.closes_at) {
         (None, Some(_)) => anyhow::bail!("closes_at requires opens_at"),
@@ -493,6 +464,18 @@ fn validate_rankings(file: &EraDefinition) -> anyhow::Result<()> {
             definition.id
         );
         let label = format!("ranking {}", definition.id);
+        ensure!(
+            !definition.title.trim().is_empty(),
+            "{label} title must not be blank"
+        );
+        ensure!(
+            !definition.description.trim().is_empty(),
+            "{label} description must not be blank"
+        );
+        definition
+            .rules
+            .validate()
+            .with_context(|| format!("{label} has invalid rules"))?;
         validate_combination_set(&label, &definition.combinations)?;
     }
     Ok(())
@@ -529,25 +512,18 @@ fn validate_combination_set(
     Ok(())
 }
 
-fn validate_version_requirement(
-    requirement: &lfsplanet_game_version_req::GameVersionReq,
-) -> Result<(), ValidationError> {
-    if requirement.is_satisfiable() {
-        return Ok(());
-    }
-    Err(ValidationError::new("unsatisfiable_version_requirement"))
-}
-
-fn validation_error(code: &'static str, message: impl Into<String>) -> ValidationError {
-    let mut error = ValidationError::new(code);
-    error.message = Some(message.into().into());
-    error
-}
-
 fn validate_chart_matrix(label: &str, combinations: &CombinationDefinitions) -> anyhow::Result<()> {
     let Some(matrix) = combinations.matrix_definition() else {
         return Ok(());
     };
+    ensure!(
+        !matrix.tracks.is_empty(),
+        "{label} matrix must list at least one track"
+    );
+    ensure!(
+        !matrix.vehicles.is_empty(),
+        "{label} matrix must list at least one vehicle"
+    );
     let mut matrix_tracks = HashSet::new();
     for track in &matrix.tracks {
         ensure!(
@@ -571,6 +547,14 @@ fn validate_chart_matrix(label: &str, combinations: &CombinationDefinitions) -> 
         );
     }
     for exclusion in &matrix.exclude {
+        ensure!(
+            !exclusion.tracks.is_empty(),
+            "{label} matrix exclusion must list at least one track"
+        );
+        ensure!(
+            !exclusion.vehicles.is_empty(),
+            "{label} matrix exclusion must list at least one vehicle"
+        );
         for track in &exclusion.tracks {
             ensure!(
                 matrix_tracks.contains(track),
@@ -598,12 +582,6 @@ pub fn normalise_file(file: &mut EraDefinition) {
     for ranking in &mut file.rankings {
         ranking.title = ranking.title.trim().to_owned();
         ranking.description = ranking.description.trim().to_owned();
-        if let Some(badge) = &mut ranking.badge {
-            badge.id = badge.id.trim().to_owned();
-            if let Some(completion) = &mut badge.completion {
-                completion.id = completion.id.trim().to_owned();
-            }
-        }
     }
 }
 

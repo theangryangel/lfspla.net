@@ -18,16 +18,3 @@ pub fn validate_non_blank(value: &str) -> Result<(), ValidationError> {
     }
     Ok(())
 }
-
-pub fn validate_badge_slug(value: &str) -> Result<(), ValidationError> {
-    if value.is_empty()
-        || value.len() > 80
-        || !value.as_bytes()[0].is_ascii_alphanumeric()
-        || !value
-            .bytes()
-            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
-    {
-        return Err(ValidationError::new("badge_slug"));
-    }
-    Ok(())
-}

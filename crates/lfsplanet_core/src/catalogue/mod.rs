@@ -54,7 +54,7 @@ impl CatalogueDefinition {
                     .apply(transaction, object_store, dry_run, source)
                     .await?
                 {
-                    applied.badges.push(definition.id.clone());
+                    applied.badges.push(definition.id.to_string());
                 }
             }
             Self::CommunityCard(definition) => {

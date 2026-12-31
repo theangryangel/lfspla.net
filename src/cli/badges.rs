@@ -3,6 +3,7 @@ use crate::cli::Args;
 use anyhow::Context;
 use clap::Subcommand;
 use lfsplanet_core::{
+    badge_slug::BadgeSlug,
     db,
     models::{Player, badge},
 };
@@ -12,16 +13,19 @@ use sea_orm::TransactionTrait;
 pub(crate) enum BadgesCommand {
     /// Grant a lifetime badge, or update its variant and public description.
     Grant {
-        badge: String,
+        badge: BadgeSlug,
         lfs_username: String,
         #[arg(long, default_value = "standard")]
-        variant: String,
+        variant: BadgeSlug,
         /// Public award text; defaults to the catalogue description.
         #[arg(long)]
         description: Option<String>,
     },
     /// Revoke a manual lifetime grant; automatic awards are unaffected.
-    Revoke { badge: String, lfs_username: String },
+    Revoke {
+        badge: BadgeSlug,
+        lfs_username: String,
+    },
     /// List a player's manual grants.
     List { lfs_username: String },
 }
@@ -45,16 +49,14 @@ pub(crate) async fn run(args: &Args, action: &BadgesCommand) -> anyhow::Result<(
             description,
             ..
         } => {
-            lfsplanet_core::catalogue::badges::validate_slug(badge)?;
-            lfsplanet_core::catalogue::badges::validate_slug(variant)?;
             if let Some(description) = description {
                 lfsplanet_core::validate::bounded_text(description, "award description", 1000)?;
             }
             badge::grant_manual(
                 &transaction,
                 player.id,
-                badge,
-                variant,
+                badge.as_str(),
+                variant.as_str(),
                 description.as_deref(),
             )
             .await
@@ -66,7 +68,7 @@ pub(crate) async fn run(args: &Args, action: &BadgesCommand) -> anyhow::Result<(
             );
         }
         BadgesCommand::Revoke { badge, .. } => {
-            let removed = badge::revoke_manual(&transaction, player.id, badge).await?;
+            let removed = badge::revoke_manual(&transaction, player.id, badge.as_str()).await?;
             transaction.commit().await?;
             println!(
                 "Removed {removed} manual grant(s) of {badge} from {}.",

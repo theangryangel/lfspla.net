@@ -256,7 +256,7 @@ pub(super) async fn validate_ranking_references(
         for variant_id in ["standard", "gold", "silver", "bronze"] {
             ensure!(
                 lfsplanet_core::models::badge::variant::Entity::find_by_id((
-                    badge.id.clone(),
+                    badge.id.to_string(),
                     variant_id.to_owned()
                 ))
                 .one(transaction)
@@ -271,7 +271,7 @@ pub(super) async fn validate_ranking_references(
         if let Some(completion) = badge.completion {
             ensure!(
                 lfsplanet_core::models::badge::variant::Entity::find_by_id((
-                    completion.id.clone(),
+                    completion.id.to_string(),
                     "standard".to_owned()
                 ))
                 .one(transaction)

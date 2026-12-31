@@ -11,7 +11,7 @@ use sea_orm::{
 };
 
 mod links;
-pub use links::ProfileLinks;
+pub use links::{HttpsUrl, ProfileLinks, ProfileLinksInput, TwitchChannel, YouTubeChannel};
 
 /// A Live for Speed player and their current profile.
 #[sea_orm::model]

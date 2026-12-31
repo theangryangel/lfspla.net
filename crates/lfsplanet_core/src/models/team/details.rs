@@ -4,6 +4,7 @@ use sea_orm::ActiveValue::Set;
 use validator::{Validate, ValidationError, ValidationErrors};
 
 use super::{ActiveModel, Tag, Tags};
+use crate::website_url::{WebsiteUrl, WebsiteUrlError};
 
 /// Transport-independent input for creating or editing a team.
 #[derive(Debug, Validate)]
@@ -51,8 +52,8 @@ impl TeamDetails {
         self.website_url = self
             .website_url
             .as_deref()
-            .and_then(website)
-            .map(|url| url.to_string());
+            .and_then(|value| WebsiteUrl::parse(value).ok())
+            .map(String::from);
         let mut tags = Vec::with_capacity(self.tags.len());
         for tag in self.tags {
             if !tags.contains(&tag) {
@@ -80,25 +81,11 @@ fn non_blank(value: Option<String>) -> Option<String> {
         .filter(|value| !value.is_empty())
 }
 
-/// Accepts bare hosts such as `example.com` by assuming HTTPS.
-fn website(value: &str) -> Option<url::Url> {
-    let url = if value.contains("://") {
-        url::Url::parse(value)
-    } else {
-        url::Url::parse(&format!("https://{value}"))
-    }
-    .ok()?;
-    (matches!(url.scheme(), "http" | "https")
-        && url.host_str().is_some()
-        && url.username().is_empty()
-        && url.password().is_none())
-    .then_some(url)
-}
-
 fn validate_website(value: &str) -> Result<(), ValidationError> {
-    website(value)
-        .map(|_| ())
-        .ok_or_else(|| ValidationError::new("website"))
+    match WebsiteUrl::parse(value) {
+        Ok(_) | Err(WebsiteUrlError::TooLong) => Ok(()),
+        Err(WebsiteUrlError::Invalid) => Err(ValidationError::new("website")),
+    }
 }
 
 #[cfg(test)]

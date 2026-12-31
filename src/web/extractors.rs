@@ -155,19 +155,15 @@ pub async fn resolve_era(
 
 /// Parses a canonical vehicle code, rejecting LFS's infallible `Unknown` sentinel.
 pub fn parse_known_vehicle(code: &str) -> Result<Vehicle, ApiError> {
-    let vehicle = code
-        .to_ascii_uppercase()
-        .parse::<Vehicle>()
-        .expect("insim_core vehicle parsing is infallible");
-    if vehicle == Vehicle::Unknown {
-        Err(ApiError::new(
-            StatusCode::BAD_REQUEST,
-            "invalid_vehicle",
-            "The vehicle code is invalid",
-        ))
-    } else {
-        Ok(vehicle)
-    }
+    code.parse::<lfsplanet_core::vehicle_id::VehicleId>()
+        .map(|vehicle| vehicle.0)
+        .map_err(|_| {
+            ApiError::new(
+                StatusCode::BAD_REQUEST,
+                "invalid_vehicle",
+                "The vehicle code is invalid",
+            )
+        })
 }
 
 #[cfg(test)]

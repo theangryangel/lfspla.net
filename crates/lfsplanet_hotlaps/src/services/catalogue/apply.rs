@@ -15,7 +15,6 @@ use anyhow::{Context, ensure};
 use lfsplanet_core::db;
 use sea_orm::{DatabaseConnection, DatabaseTransaction, EntityTrait, TransactionTrait};
 use std::collections::HashSet;
-use validator::Validate;
 
 /// Eras applied inside a caller's transaction, with badge rebuilds outstanding.
 pub struct PendingEras {

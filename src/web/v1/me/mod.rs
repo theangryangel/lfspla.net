@@ -14,7 +14,7 @@ use axum::{
 use celes::Country;
 use lfsplanet_core::{
     country::{CountryCode, CountryFlagsExt, FlagCode},
-    models::player::ProfileLinks,
+    models::player::{ProfileLinks, ProfileLinksInput},
 };
 
 use serde::{Deserialize, Serialize};
@@ -62,7 +62,8 @@ pub(crate) struct UpdateMeRequest {
     #[schema(value_type = Option<String>)]
     flag_code: Patch<String>,
     /// Public links. Omitted preserves links; an empty object clears them.
-    profile_links: Option<ProfileLinks>,
+    #[schema(value_type = Option<ProfileLinks>)]
+    profile_links: Option<ProfileLinksInput>,
 }
 
 pub(super) fn router() -> OpenApiRouter<WebState> {
@@ -166,13 +167,12 @@ fn non_empty(value: Option<&str>) -> Option<String> {
 
 impl UpdateMeRequest {
     fn resolve_links(&self, current: ProfileLinks) -> Result<ProfileLinks, ApiError> {
-        self.profile_links
-            .clone()
-            .unwrap_or(current)
-            .validate()
-            .map_err(|message| {
+        match self.profile_links.clone() {
+            Some(input) => input.parse().map_err(|message| {
                 ApiError::new(StatusCode::BAD_REQUEST, "invalid_profile_links", message)
-            })
+            }),
+            None => Ok(current),
+        }
     }
 
     fn resolve(
@@ -259,7 +259,7 @@ mod tests {
     #[test]
     fn profile_patch_semantics_and_flag_validation() {
         let current = ProfileLinks {
-            twitch_channel: Some("driver".into()),
+            twitch_channel: Some("driver".parse().unwrap()),
             ..Default::default()
         };
         assert_eq!(

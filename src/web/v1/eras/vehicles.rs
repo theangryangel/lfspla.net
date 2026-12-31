@@ -64,11 +64,7 @@ pub(crate) async fn list_for_era(
         .track
         .as_deref()
         .filter(|track| !track.is_empty())
-        .map(|track| {
-            track
-                .to_ascii_uppercase()
-                .parse::<insim_core::track::Track>()
-        })
+        .map(str::parse::<insim_core::track::Track>)
         .transpose()
         .map_err(|_| {
             ApiError::new(
