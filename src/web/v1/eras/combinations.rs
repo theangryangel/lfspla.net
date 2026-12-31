@@ -1,7 +1,8 @@
 //! The actual pairs offered by an era, including pairs with no uploaded laps.
 use super::response::Chart;
 use crate::web::{
-    ApiError, ErrorResponse, PaginatedResponse, PaginationQuery, WebState, extractors as extract,
+    ApiError, Db, ErrorResponse, JsonResult, PaginatedResponse, PaginationQuery, WebState,
+    extractors as extract,
 };
 use axum::{
     Json,
@@ -82,7 +83,7 @@ pub(crate) async fn list(
     State(state): State<WebState>,
     Query(query): Query<CombinationQuery>,
     Query(pagination): Query<PaginationQuery>,
-) -> Result<Json<PaginatedResponse<Combination>>, ApiError> {
+) -> JsonResult<PaginatedResponse<Combination>> {
     let offset = pagination.offset()?;
     if query.min_participants.is_some_and(|value| value < 0)
         || query.max_participants.is_some_and(|value| value < 0)
@@ -204,11 +205,11 @@ pub(crate) struct CombinationCheck {
 )]
 pub(crate) async fn validate(
     extract::Era(era): extract::Era,
-    State(state): State<WebState>,
+    Db(database): Db,
     Query(query): Query<CombinationCheckQuery>,
-) -> Result<Json<CombinationCheck>, ApiError> {
+) -> JsonResult<CombinationCheck> {
     let pair = lfsplanet_hotlaps::models::Chart::find_combination(
-        &state.database,
+        &database,
         era.id,
         &query.track.to_ascii_uppercase(),
         &query.vehicle.to_ascii_uppercase(),
@@ -222,7 +223,7 @@ pub(crate) async fn validate(
         };
         return Ok(Json(rejected(reason)));
     };
-    let chart = Chart::load_one(&state.database, &era, &pair).await?;
+    let chart = Chart::load_one(&database, &era, &pair).await?;
     Ok(Json(CombinationCheck {
         valid: true,
         chart: Some(chart),
@@ -386,7 +387,6 @@ WHERE hotlap.state = 'pending' AND player.lfs_username = 'second-driver';
             lfsplanet_hotlaps::models::Era::find_by_slug(&database, &"2026-09-23".parse().unwrap())
                 .await?
                 .unwrap();
-        let state = WebState::for_tests(database);
         for (track, vehicle, reason) in [
             ("bl1", "xfg", None),
             ("NOPE", "XFG", Some(CombinationRejection::UnknownTrack)),
@@ -396,7 +396,7 @@ WHERE hotlap.state = 'pending' AND player.lfs_username = 'second-driver';
         ] {
             let Json(check) = validate(
                 extract::Era(era.clone()),
-                State(state.clone()),
+                Db(database.clone()),
                 Query(CombinationCheckQuery {
                     track: track.into(),
                     vehicle: vehicle.into(),

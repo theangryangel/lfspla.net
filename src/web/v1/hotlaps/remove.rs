@@ -1,10 +1,7 @@
 //! Removing an uploaded hotlap, which only its owner may do.
 
-use crate::web::{ApiError, ErrorResponse, WebState, extractors::AuthenticatedPlayer};
-use axum::{
-    extract::{Path, State},
-    http::StatusCode,
-};
+use crate::web::{ApiError, ApiResult, Db, ErrorResponse, extractors::AuthenticatedPlayer};
+use axum::{extract::Path, http::StatusCode};
 
 #[utoipa::path(
     delete,
@@ -27,12 +24,11 @@ use axum::{
 )]
 pub(crate) async fn remove(
     Path(hotlap_id): Path<i64>,
-    State(state): State<WebState>,
+    Db(database): Db,
     AuthenticatedPlayer(player): AuthenticatedPlayer,
-) -> Result<StatusCode, ApiError> {
-    let _ = lfsplanet_hotlaps::models::Hotlap::delete_owned(&state.database, hotlap_id, player.id)
-        .await
-        .map_err(ApiError::database)?
+) -> ApiResult {
+    let _ = lfsplanet_hotlaps::models::Hotlap::delete_owned(&database, hotlap_id, player.id)
+        .await?
         .ok_or_else(|| ApiError::not_found("hotlap_not_found", "Hotlap"))?;
 
     Ok(StatusCode::NO_CONTENT)

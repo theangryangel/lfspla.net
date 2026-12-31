@@ -5,14 +5,10 @@ use lfsplanet_core::{country::CountryCode, milliseconds::Milliseconds};
 use super::response::Chart;
 use crate::web::v1::hotlaps::response::Hotlap;
 use crate::web::{
-    ApiError, ErrorResponse, ListResponse, PlayerSummary, WebState, extractors as extract,
-    extractors::AuthenticatedPlayer,
+    ApiError, Db, ErrorResponse, JsonResult, ListResponse, PlayerSummary, WebState,
+    extractors as extract, extractors::AuthenticatedPlayer,
 };
-use axum::{
-    Json,
-    extract::{Path, State},
-    http::StatusCode,
-};
+use axum::{Json, extract::Path, http::StatusCode};
 use lfsplanet_core::models::badge::PlayerBadge;
 use lfsplanet_hotlaps::models::{
     chart::BestHotlap,
@@ -173,21 +169,19 @@ pub(super) fn router() -> OpenApiRouter<WebState> {
 pub(crate) async fn list(
     extract::Era(era): extract::Era,
     player: Option<AuthenticatedPlayer>,
-    State(state): State<WebState>,
-) -> Result<Json<ListResponse<RankingSummary>>, ApiError> {
+    Db(database): Db,
+) -> JsonResult<ListResponse<RankingSummary>> {
     let player = player.map(|AuthenticatedPlayer(player)| player);
     let rankings = ranking::Entity::find()
         .in_era(era.id)
         .order_by_asc(ranking::Column::Position)
-        .all(&state.database)
-        .await
-        .map_err(ApiError::database)?;
+        .all(&database)
+        .await?;
     let authenticated = player.is_some();
     let progress_by_ranking = match player {
         Some(player) => era
-            .list_ranking_progresses(&state.database, player.id)
-            .await
-            .map_err(ApiError::database)?
+            .list_ranking_progresses(&database, player.id)
+            .await?
             .into_iter()
             .map(|progress| {
                 (
@@ -231,11 +225,11 @@ pub(crate) async fn list(
 pub(crate) async fn detail(
     Path((era_id, ranking_id)): Path<(String, String)>,
     player: Option<AuthenticatedPlayer>,
-    State(state): State<WebState>,
-) -> Result<Json<RankingDetailResponse>, ApiError> {
+    Db(database): Db,
+) -> JsonResult<RankingDetailResponse> {
     let player = player.map(|AuthenticatedPlayer(player)| player);
-    let era = extract::resolve_era(&state.database, &era_id).await?;
-    let ranking = ranking::RankingWithCharts::find(&state.database, era.id, &ranking_id)
+    let era = extract::resolve_era(&database, &era_id).await?;
+    let ranking = ranking::RankingWithCharts::find(&database, era.id, &ranking_id)
         .await?
         .ok_or_else(|| ApiError::not_found("ranking_not_found", "Ranking"))?;
     let rules = ranking.definition.rules();
@@ -243,16 +237,16 @@ pub(crate) async fn detail(
         Some(player) => {
             let personal_bests = ranking
                 .definition
-                .list_personal_chart_bests(&state.database, player)
+                .list_personal_chart_bests(&database, player)
                 .await?;
             let completed_charts = personal_bests.len();
             let badges = era
-                .list_badges_for_players(&state.database, [player.id])
+                .list_badges_for_players(&database, [player.id])
                 .await?
                 .remove(&player.id)
                 .unwrap_or_default();
             let attachments = crate::web::v1::hotlaps::load_for_hotlaps(
-                &state.database,
+                &database,
                 personal_bests.iter().map(|best| &best.hotlap),
             )
             .await?;
@@ -280,7 +274,7 @@ pub(crate) async fn detail(
         None => (std::collections::HashMap::new(), 0),
     };
 
-    let chart_responses = Chart::load(&state.database, &era, &ranking.charts).await?;
+    let chart_responses = Chart::load(&database, &era, &ranking.charts).await?;
 
     Ok(Json(RankingDetailResponse {
         ranking: RankingSummary {
@@ -316,11 +310,11 @@ pub(crate) async fn detail(
 )]
 pub(crate) async fn players(
     Path((era_id, ranking_id)): Path<(String, String)>,
-    State(state): State<WebState>,
-) -> Result<Json<RankingStandings<PersonalRankingEntryResponse>>, ApiError> {
+    Db(database): Db,
+) -> JsonResult<RankingStandings<PersonalRankingEntryResponse>> {
     let (ranking, total_charts) =
-        resolve_configured_ranking(&state.database, &era_id, &ranking_id).await?;
-    let rows = ranking.personal(&state.database).await?;
+        resolve_configured_ranking(&database, &era_id, &ranking_id).await?;
+    let rows = ranking.personal(&database).await?;
 
     Ok(Json(RankingStandings {
         id: ranking.slug.to_string(),
@@ -365,11 +359,11 @@ pub(crate) async fn players(
 )]
 pub(crate) async fn nations(
     Path((era_id, ranking_id)): Path<(String, String)>,
-    State(state): State<WebState>,
-) -> Result<Json<RankingStandings<NationRankingEntryResponse>>, ApiError> {
+    Db(database): Db,
+) -> JsonResult<RankingStandings<NationRankingEntryResponse>> {
     let (ranking, total_charts) =
-        resolve_configured_ranking(&state.database, &era_id, &ranking_id).await?;
-    let rows = ranking.nations(&state.database).await?;
+        resolve_configured_ranking(&database, &era_id, &ranking_id).await?;
+    let rows = ranking.nations(&database).await?;
 
     Ok(Json(RankingStandings {
         id: ranking.slug.to_string(),
@@ -405,15 +399,14 @@ pub(crate) async fn nations(
 )]
 pub(crate) async fn teams(
     Path((era_id, ranking_id)): Path<(String, String)>,
-    State(state): State<WebState>,
-) -> Result<Json<RankingStandings<TeamRankingEntryResponse>>, ApiError> {
+    Db(database): Db,
+) -> JsonResult<RankingStandings<TeamRankingEntryResponse>> {
     let (ranking, total_charts) =
-        resolve_configured_ranking(&state.database, &era_id, &ranking_id).await?;
-    let rows = ranking.teams(&state.database).await?;
+        resolve_configured_ranking(&database, &era_id, &ranking_id).await?;
+    let rows = ranking.teams(&database).await?;
 
     let mut teams =
-        crate::web::TeamSummary::load_by_ids(&state.database, rows.iter().map(|row| row.team_id))
-            .await?;
+        crate::web::TeamSummary::load_by_ids(&database, rows.iter().map(|row| row.team_id)).await?;
 
     Ok(Json(RankingStandings {
         id: ranking.slug.to_string(),
@@ -472,11 +465,11 @@ async fn resolve_configured_ranking(
 )]
 pub(crate) async fn nation_contributions(
     Path((era_id, ranking_id, country)): Path<(String, String, String)>,
-    State(state): State<WebState>,
-) -> Result<Json<ListResponse<NationContributionResponse>>, ApiError> {
-    let (ranking, _) = resolve_configured_ranking(&state.database, &era_id, &ranking_id).await?;
+    Db(database): Db,
+) -> JsonResult<ListResponse<NationContributionResponse>> {
+    let (ranking, _) = resolve_configured_ranking(&database, &era_id, &ranking_id).await?;
     let rows = ranking
-        .list_nation_contributions(&state.database, &country.to_ascii_uppercase())
+        .list_nation_contributions(&database, &country.to_ascii_uppercase())
         .await?;
     Ok(Json(ListResponse::from(
         rows.into_iter()
@@ -488,6 +481,7 @@ pub(crate) async fn nation_contributions(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::web::test_util::TestApp;
 
     #[sqlx::test(migrator = "lfsplanet_core::db::MIGRATOR")]
     #[cfg_attr(not(feature = "test-database"), ignore = "requires PostgreSQL")]
@@ -498,9 +492,9 @@ mod tests {
             .execute(&pool)
             .await?;
         let database = sea_orm::SqlxPostgresConnector::from_sqlx_postgres_pool(pool.clone());
-        let app = crate::web::test_router(WebState::for_tests(database.clone()));
+        let app = TestApp::for_database(database.clone());
         let path = "/api/v1/eras/2026-09-23/rankings/all/teams";
-        let (status, body) = crate::web::get_json(&app, path).await;
+        let (status, body) = app.get_json(path).await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(body["total_charts"], 1);
         assert_eq!(body["entries"], serde_json::json!([]));
@@ -519,7 +513,7 @@ mod tests {
             hotlap.player_id,
         )
         .await?;
-        let (status, body) = crate::web::get_json(&app, path).await;
+        let (status, body) = app.get_json(path).await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(body["entries"][0]["position"], 1);
         assert_eq!(body["entries"][0]["team"]["name"], "Test Team");
@@ -529,13 +523,13 @@ mod tests {
         assert_eq!(body["entries"][0]["contributing_laps"], 1);
         assert_eq!(body["entries"][0]["contributing_charts"], 1);
         assert_eq!(
-            crate::web::get_json(&app, "/api/v1/eras/2026-09-23/rankings/missing/teams")
+            app.get_json("/api/v1/eras/2026-09-23/rankings/missing/teams")
                 .await
                 .0,
             StatusCode::NOT_FOUND
         );
         assert_eq!(
-            crate::web::get_json(&app, "/api/v1/eras/missing/rankings/all/teams")
+            app.get_json("/api/v1/eras/missing/rankings/all/teams")
                 .await
                 .0,
             StatusCode::NOT_FOUND
@@ -543,7 +537,7 @@ mod tests {
         sqlx::query("DELETE FROM ranking_chart_membership")
             .execute(&pool)
             .await?;
-        let (status, body) = crate::web::get_json(&app, path).await;
+        let (status, body) = app.get_json(path).await;
         assert_eq!(status, StatusCode::CONFLICT);
         assert_eq!(body["error"]["code"], "ranking_not_configured");
         Ok(())

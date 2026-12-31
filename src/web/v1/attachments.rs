@@ -1,5 +1,5 @@
 //! Shared file identities and proxied delivery.
-use crate::web::{ApiError, ErrorResponse, WebState};
+use crate::web::{ApiError, ApiResult, ErrorResponse, WebState};
 use axum::{
     body::Body,
     extract::{Path, State},
@@ -22,7 +22,7 @@ pub(crate) fn router() -> OpenApiRouter<WebState> {
 pub(crate) async fn download(
     Path(id): Path<Uuid>,
     State(state): State<WebState>,
-) -> Result<Response, ApiError> {
+) -> ApiResult<Response> {
     let attachment = attachment::Entity::find()
         .filter(attachment::Column::PublicId.eq(id))
         .one(&state.database)
@@ -65,22 +65,9 @@ fn not_found() -> ApiError {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::web::test_util::TestApp;
     use sea_orm::TransactionTrait;
     use std::sync::Arc;
-    use tower::ServiceExt;
-
-    async fn request(id: Uuid, state: WebState) -> Response {
-        // `test_router` includes the API's default no-store middleware to check attachment overrides.
-        crate::web::test_router(state)
-            .oneshot(
-                axum::http::Request::builder()
-                    .uri(format!("/api/v1/attachments/{id}"))
-                    .body(Body::empty())
-                    .unwrap(),
-            )
-            .await
-            .unwrap()
-    }
 
     #[sqlx::test(migrator = "lfsplanet_core::db::MIGRATOR")]
     #[cfg_attr(not(feature = "test-database"), ignore = "requires PostgreSQL")]
@@ -145,10 +132,10 @@ mod tests {
         );
         assert_ne!(first.public_id, second.public_id);
         assert_eq!(first.object_key, second.object_key);
-        let state = WebState {
+        let app = TestApp::new(WebState {
             object_store: store.clone(),
             ..WebState::for_tests(database)
-        };
+        });
         for (file, bytes) in [
             (&first, b"same bytes".as_slice()),
             (&second, b"same bytes".as_slice()),
@@ -157,8 +144,11 @@ mod tests {
             (&unnamed, b"archive".as_slice()),
         ] {
             // No parent reference or credentials are required: UUIDs are public links.
-            let response = request(file.public_id, state.clone()).await;
-            assert_eq!(response.status(), StatusCode::OK);
+            let response = app
+                .get(format!("/api/v1/attachments/{}", file.public_id))
+                .send()
+                .await;
+            response.assert_status(StatusCode::OK);
             assert_eq!(
                 response.headers()[header::CACHE_CONTROL],
                 "public, max-age=604800"
@@ -181,10 +171,7 @@ mod tests {
                 response.headers()[header::CONTENT_DISPOSITION],
                 lfsplanet_core::storage::download_disposition(file)
             );
-            assert_eq!(
-                axum::body::to_bytes(response.into_body(), 100).await?,
-                bytes
-            );
+            assert_eq!(response.bytes(), bytes);
         }
         assert!(
             lfsplanet_core::storage::download_disposition(&unnamed)
@@ -194,8 +181,11 @@ mod tests {
 
         store.delete(&ObjectPath::from(raf.object_key)).await?;
         for missing in [Uuid::from_u128(99), raf.public_id] {
-            let response = request(missing, state.clone()).await;
-            assert_eq!(response.status(), StatusCode::NOT_FOUND);
+            let response = app
+                .get(format!("/api/v1/attachments/{missing}"))
+                .send()
+                .await;
+            response.assert_status(StatusCode::NOT_FOUND);
             assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
         }
         Ok(())

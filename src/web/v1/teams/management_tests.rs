@@ -1,18 +1,13 @@
-use super::*;
-use axum::{
-    Extension,
-    body::{Body, to_bytes},
-    http::{Request, StatusCode},
-};
+use crate::web::test_util::{TestApp, browser_session};
+use axum::http::{Method, StatusCode};
 use lfsplanet_core::models::player;
 use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, sea_query::Expr};
 use serde_json::{Value, json};
-use std::sync::Arc;
-use tower::ServiceExt;
-use tower_sessions::{MemoryStore, Session};
+use tower_sessions::Session;
 
 struct Client {
-    state: WebState,
+    app: TestApp,
+    database: sea_orm::DatabaseConnection,
 }
 
 impl Client {
@@ -25,25 +20,18 @@ impl Client {
         session: Session,
         csrf: Option<&str>,
     ) -> (StatusCode, Value) {
-        let mut request = Request::builder()
-            .method(method)
-            .uri(path)
-            .header("content-type", "application/json");
+        let method = Method::from_bytes(method.as_bytes()).unwrap();
+        let mut req = self.app.request(method, path).session(session).json(&body);
         if let Some(token) = token {
-            request = request.header("authorization", format!("Bearer {token}"));
+            req = req.bearer(token);
         }
         if let Some(csrf) = csrf {
-            request = request.header("X-CSRF-Token", csrf);
+            req = req.csrf(csrf);
         }
-        let response = crate::web::test_router(self.state.clone())
-            .layer(Extension(session))
-            .oneshot(request.body(Body::from(body.to_string())).unwrap())
-            .await
-            .unwrap();
+        let response = req.send().await;
         let status = response.status();
-        let bytes = to_bytes(response.into_body(), 1024 * 1024).await.unwrap();
-        let value = serde_json::from_slice(&bytes)
-            .unwrap_or_else(|_| json!({"text": String::from_utf8_lossy(&bytes)}));
+        let value = serde_json::from_slice(response.bytes())
+            .unwrap_or_else(|_| json!({"text": String::from_utf8_lossy(response.bytes())}));
         (status, value)
     }
 
@@ -54,9 +42,16 @@ impl Client {
         token: Option<&str>,
         body: Value,
     ) -> (StatusCode, Value) {
-        let session = Session::new(None, Arc::new(MemoryStore::default()), None);
-        self.call_session(method, path, token, body, session, None)
-            .await
+        let method = Method::from_bytes(method.as_bytes()).unwrap();
+        let mut req = self.app.request(method, path).json(&body);
+        if let Some(token) = token {
+            req = req.bearer(token);
+        }
+        let response = req.send().await;
+        let status = response.status();
+        let value = serde_json::from_slice(response.bytes())
+            .unwrap_or_else(|_| json!({"text": String::from_utf8_lossy(response.bytes())}));
+        (status, value)
     }
 
     async fn expect(
@@ -107,9 +102,7 @@ fn details() -> Value {
 }
 
 async fn fixture(pool: sqlx::PgPool) -> anyhow::Result<(Client, Vec<(i64, String)>)> {
-    let state = WebState::for_tests(sea_orm::SqlxPostgresConnector::from_sqlx_postgres_pool(
-        pool,
-    ));
+    let database = sea_orm::SqlxPostgresConnector::from_sqlx_postgres_pool(pool);
     let mut players = Vec::new();
     for name in ["manage-owner", "manage-member", "manage-other"] {
         let player = player::ActiveModel {
@@ -117,10 +110,10 @@ async fn fixture(pool: sqlx::PgPool) -> anyhow::Result<(Client, Vec<(i64, String
             display_name: sea_orm::Set(name.to_owned()),
             ..Default::default()
         }
-        .insert(&state.database)
+        .insert(&database)
         .await?;
         let token = lfsplanet_core::models::personal_access_token::Model::create(
-            &state.database,
+            &database,
             player.id,
             "test",
             time::OffsetDateTime::now_utc() + time::Duration::days(1),
@@ -128,7 +121,8 @@ async fn fixture(pool: sqlx::PgPool) -> anyhow::Result<(Client, Vec<(i64, String
         .await?;
         players.push((player.id, token.token));
     }
-    Ok((Client { state }, players))
+    let app = TestApp::for_database(database.clone());
+    Ok((Client { app, database }, players))
 }
 
 #[sqlx::test(migrator = "lfsplanet_core::db::MIGRATOR")]
@@ -408,9 +402,7 @@ async fn limited_invites_are_atomic_and_browser_writes_require_csrf(
 ) -> anyhow::Result<()> {
     let (c, players) = fixture(pool).await?;
     let (owner, token) = &players[0];
-    let session = Session::new(None, Arc::new(MemoryStore::default()), None);
-    crate::web::credentials::login(&session, *owner).await?;
-    let csrf = crate::web::credentials::csrf_token(&session).await?;
+    let (session, csrf) = browser_session(*owner).await?;
 
     assert_eq!(
         c.call_session(
@@ -461,7 +453,7 @@ async fn limited_invites_are_atomic_and_browser_writes_require_csrf(
             Expr::value(time::OffsetDateTime::UNIX_EPOCH),
         )
         .filter(lfsplanet_core::models::team::invite::Column::Id.eq(invite_id))
-        .exec(&c.state.database)
+        .exec(&c.database)
         .await?;
     c.expect(
         "GET",
@@ -593,8 +585,7 @@ async fn mine_filters_owner_and_member_teams_before_pagination(
         (&json!(1), &joined["id"])
     );
 
-    let session = Session::new(None, Arc::new(MemoryStore::default()), None);
-    crate::web::credentials::login(&session, players[0].0).await?;
+    let (session, _) = browser_session(players[0].0).await?;
     let (_, cookie) = c
         .call_session(
             "GET",

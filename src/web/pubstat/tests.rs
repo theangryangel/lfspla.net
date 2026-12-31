@@ -1,28 +1,22 @@
 use super::*;
-use axum::{
-    body::{Body, to_bytes},
-    http::{Request as HttpRequest, StatusCode},
-};
+use crate::web::test_util::{TestApp, TestResponse};
+use axum::http::StatusCode;
 use sea_orm::DatabaseConnection;
-use tower::ServiceExt;
 
-fn state(database: DatabaseConnection) -> WebState {
-    WebState::for_tests(database)
+fn pubstat_app(database: DatabaseConnection) -> TestApp {
+    TestApp::from_router(router().with_state(WebState::for_tests(database)))
 }
 
-async fn fetch(app: &Router, uri: impl AsRef<str>, accept_encoding: Option<&str>) -> Response {
-    let mut request = HttpRequest::builder().uri(uri.as_ref());
+async fn fetch(app: &TestApp, uri: impl AsRef<str>, accept_encoding: Option<&str>) -> TestResponse {
+    let mut req = app.get(uri.as_ref());
     if let Some(encoding) = accept_encoding {
-        request = request.header("accept-encoding", encoding);
+        req = req.header("accept-encoding", encoding);
     }
-    app.clone()
-        .oneshot(request.body(Body::empty()).unwrap())
-        .await
-        .unwrap()
+    req.send().await
 }
 
 /// Requests the current era's pubstat endpoint.
-async fn request(app: &Router, query: impl std::fmt::Display) -> Response {
+async fn request(app: &TestApp, query: impl std::fmt::Display) -> TestResponse {
     fetch(
         app,
         format!("/api/pubstat/2026-09-23/get_stat2.php?{query}"),
@@ -65,7 +59,7 @@ fn spr_finish_split_is_removed_to_match_captured_pubstat_checkpoints() {
 
 #[tokio::test]
 async fn action_queries_validate_before_database_resolution() {
-    let app = router().with_state(state(DatabaseConnection::default()));
+    let app = pubstat_app(DatabaseConnection::default());
     let cases = [
         ("", StatusCode::BAD_REQUEST),
         ("action=hl", StatusCode::BAD_REQUEST),
@@ -112,7 +106,7 @@ async fn action_queries_validate_before_database_resolution() {
 
 #[tokio::test]
 async fn shared_era_extractor_preserves_pubstat_error_format() {
-    let app = router().with_state(state(DatabaseConnection::default()));
+    let app = pubstat_app(DatabaseConnection::default());
     // A decoded slash fails slug validation before any database access.
     for uri in [
         "/api/pubstat/%2F/get_stat2.php?action=wr&s=1",
@@ -126,8 +120,7 @@ async fn shared_era_extractor_preserves_pubstat_error_format() {
                 .unwrap()
                 .starts_with("text/plain")
         );
-        let body = to_bytes(response.into_body(), 4096).await.unwrap();
-        assert_eq!(body.as_ref(), b"era_not_found: Era was not found\n");
+        assert_eq!(response.bytes(), b"era_not_found: Era was not found\n");
     }
 }
 
@@ -158,9 +151,11 @@ async fn action_specific_extractors_accept_legacy_queries() {
         };
         format!("{version} {action}")
     }
-    let app = Router::new()
-        .route("/", get(inspect))
-        .with_state(state(DatabaseConnection::default()));
+    let app = TestApp::from_router(
+        Router::new()
+            .route("/", get(inspect))
+            .with_state(WebState::for_tests(DatabaseConnection::default())),
+    );
     for (query, expected) in [
         (
             "action=hl&racer=a+racer&version=1.0&idk=unused&ps=1",
@@ -184,8 +179,7 @@ async fn action_specific_extractors_accept_legacy_queries() {
     ] {
         let response = fetch(&app, format!("/?{query}"), None).await;
         assert_eq!(response.status(), StatusCode::OK, "{query}");
-        let body = to_bytes(response.into_body(), 4096).await.unwrap();
-        assert_eq!(std::str::from_utf8(&body).unwrap(), expected);
+        assert_eq!(response.text(), expected);
     }
 }
 
@@ -204,10 +198,10 @@ async fn published_bests_are_complete_filtered_and_era_scoped(
         .await?
         .unwrap();
     // Pending laps do not appear, even when the chart exists.
-    let app = router().with_state(state(database.clone()));
+    let app = pubstat_app(database.clone());
     let response = request(&app, "action=ch&track=000&car=XFG").await;
     assert_eq!(response.status(), StatusCode::OK);
-    assert!(to_bytes(response.into_body(), 4096).await?.is_empty());
+    assert_eq!(response.bytes(), b"");
     lfsplanet_hotlaps::models::Hotlap::validate_owned_for_testing(
         &database,
         hotlap.id,
@@ -250,8 +244,7 @@ SELECT id, 'BL1', 'XFG' FROM era WHERE slug = '2020-01-01';
     ] {
         let response = request(&app, query).await;
         assert_eq!(response.status(), StatusCode::OK, "{query}");
-        let body = to_bytes(response.into_body(), 100_000).await?;
-        let rows: Vec<serde_json::Value> = serde_json::from_slice(&body)?;
+        let rows: Vec<serde_json::Value> = serde_json::from_slice(response.bytes())?;
         assert_eq!(rows.len(), count, "{query}");
         if query == "action=wr&s=1" {
             assert_eq!(rows[0]["racername"], "worker-test");
@@ -269,8 +262,7 @@ SELECT id, 'BL1', 'XFG' FROM era WHERE slug = '2020-01-01';
             response.headers()["content-type"],
             "text/xml; charset=utf-8"
         );
-        let body = to_bytes(response.into_body(), 100_000).await?;
-        let xml = std::str::from_utf8(&body)?;
+        let xml = response.text();
         assert!(xml.starts_with("<?xml version=\"1.0\" encoding=\"UTF-8\"?>"));
         assert!(xml.contains(&format!("<{root}>")) || xml.contains(&format!("<{root} />")));
         assert_eq!(xml.matches("<entry>").count(), count);
@@ -284,13 +276,12 @@ SELECT id, 'BL1', 'XFG' FROM era WHERE slug = '2020-01-01';
         "action=wr&s=1",
     ] {
         let response = request(&app, query).await;
-        let baseline = to_bytes(response.into_body(), 100_000).await?;
+        let baseline = response.bytes().to_vec();
         for mode in 1..=3 {
             let response = request(&app, format!("{query}&c={mode}")).await;
             assert_eq!(response.status(), StatusCode::OK);
-            let body = to_bytes(response.into_body(), 100_000).await?;
             assert_eq!(
-                inflate_query_body(mode, &body),
+                inflate_query_body(mode, response.bytes()),
                 baseline,
                 "{query}&c={mode}"
             );
@@ -310,11 +301,7 @@ SELECT id, 'BL1', 'XFG' FROM era WHERE slug = '2020-01-01';
         )
         .await;
         assert_eq!(response.status(), StatusCode::OK);
-        let body = to_bytes(response.into_body(), 4096).await?;
-        assert_eq!(
-            std::str::from_utf8(&body)?.split_whitespace().count(),
-            columns
-        );
+        assert_eq!(response.text().split_whitespace().count(), columns);
     }
     let response = fetch(
         &app,
@@ -322,7 +309,7 @@ SELECT id, 'BL1', 'XFG' FROM era WHERE slug = '2020-01-01';
         None,
     )
     .await;
-    assert_eq!(to_bytes(response.into_body(), 4096).await?.as_ref(), b"[]");
+    assert_eq!(response.bytes(), b"[]");
     Ok(())
 }
 
@@ -352,7 +339,7 @@ SELECT chart_id, player_id, id, 1 FROM hotlap WHERE vehicle = 'ABCDEF';
     .execute(&pool)
     .await?;
     let database = sea_orm::SqlxPostgresConnector::from_sqlx_postgres_pool(pool);
-    let app = router().with_state(state(database));
+    let app = pubstat_app(database);
     for (query, content_type, needle) in [
         ("action=hl&racer=worker-test", "text/plain", "000 ABCDEF"),
         (
@@ -379,13 +366,12 @@ SELECT chart_id, player_id, id, 1 FROM hotlap WHERE vehicle = 'ABCDEF';
                 .to_str()?
                 .starts_with(content_type)
         );
-        let body = to_bytes(response.into_body(), 4096).await?;
-        assert!(std::str::from_utf8(&body)?.contains(needle), "{query}");
+        assert!(response.text().contains(needle), "{query}");
     }
     Ok(())
 }
 
-fn compression_test_app() -> Router {
+fn compression_test_app() -> TestApp {
     async fn sample(
         PubstatQuery {
             version,
@@ -419,19 +405,21 @@ fn compression_test_app() -> Router {
         };
         response::respond(format, compression, &WorldRecords::new(version, rows))
     }
-    Router::new()
-        .route("/", get(sample))
-        .layer(
-            tower_http::compression::CompressionLayer::new().compress_when(
-                tower_http::compression::predicate::Predicate::and(
-                    tower_http::compression::predicate::DefaultPredicate::new(),
-                    tower_http::compression::predicate::NotForContentType::const_new(
-                        "application/octet-stream",
+    TestApp::from_router(
+        Router::new()
+            .route("/", get(sample))
+            .layer(
+                tower_http::compression::CompressionLayer::new().compress_when(
+                    tower_http::compression::predicate::Predicate::and(
+                        tower_http::compression::predicate::DefaultPredicate::new(),
+                        tower_http::compression::predicate::NotForContentType::const_new(
+                            "application/octet-stream",
+                        ),
                     ),
                 ),
-            ),
-        )
-        .with_state(state(DatabaseConnection::default()))
+            )
+            .with_state(WebState::for_tests(DatabaseConnection::default())),
+    )
 }
 
 fn inflate_query_body(mode: u8, body: &[u8]) -> Vec<u8> {
@@ -457,7 +445,7 @@ async fn query_compression_preserves_every_format_and_empty_collections() {
             let baseline = fetch(&app, &uri, None).await;
             assert_eq!(baseline.status(), StatusCode::OK);
             let content_type = baseline.headers()["content-type"].clone();
-            let baseline = to_bytes(baseline.into_body(), 100_000).await.unwrap();
+            let baseline = baseline.bytes().to_vec();
             for mode in 1..=3 {
                 let response = fetch(&app, format!("{uri}&c={mode}"), None).await;
                 assert_eq!(response.status(), StatusCode::OK);
@@ -471,9 +459,8 @@ async fn query_compression_preserves_every_format_and_empty_collections() {
                         "application/octet-stream"
                     );
                 }
-                let body = to_bytes(response.into_body(), 100_000).await.unwrap();
                 assert_eq!(
-                    inflate_query_body(mode, &body),
+                    inflate_query_body(mode, response.bytes()),
                     baseline,
                     "car={car}, s={format}, c={mode}"
                 );
@@ -486,7 +473,7 @@ async fn query_compression_preserves_every_format_and_empty_collections() {
 async fn query_compression_avoids_double_encoding_and_keeps_http_negotiation() {
     let app = compression_test_app();
     let baseline = fetch(&app, "/?action=wr&c=0", None).await;
-    let baseline = to_bytes(baseline.into_body(), 100_000).await.unwrap();
+    let baseline = baseline.bytes().to_vec();
     for mode in 1..=3 {
         let response = fetch(&app, format!("/?action=wr&c={mode}"), Some("gzip, br")).await;
         assert_eq!(response.status(), StatusCode::OK);
@@ -495,11 +482,13 @@ async fn query_compression_avoids_double_encoding_and_keeps_http_negotiation() {
         } else {
             assert!(!response.headers().contains_key("content-encoding"));
         }
-        let body = to_bytes(response.into_body(), 100_000).await.unwrap();
-        assert_eq!(inflate_query_body(mode, &body), baseline, "c={mode}");
+        assert_eq!(
+            inflate_query_body(mode, response.bytes()),
+            baseline,
+            "c={mode}"
+        );
     }
     let response = fetch(&app, "/?action=wr&c=0", Some("gzip")).await;
     assert_eq!(response.headers()["content-encoding"], "gzip");
-    let body = to_bytes(response.into_body(), 100_000).await.unwrap();
-    assert_eq!(inflate_query_body(1, &body), baseline);
+    assert_eq!(inflate_query_body(1, response.bytes()), baseline);
 }

@@ -1,18 +1,14 @@
 //! ZINC standings endpoints: drivers, nations, and active teams.
 
-use axum::{
-    Json,
-    extract::{Query, State},
-};
+use axum::{Json, extract::Query};
 use lfsplanet_zinc::{models::stats, safety::hundredths_to_f64};
 use serde::Serialize;
 use utoipa::ToSchema;
 use utoipa_axum::{router::OpenApiRouter, routes};
 
-use crate::web::WebState;
 use crate::web::{
-    ApiError, CodeNameSummary, ErrorResponse, PaginatedResponse, PaginationQuery, PlayerSummary,
-    TeamSummary,
+    CodeNameSummary, Db, ErrorResponse, JsonResult, PaginatedResponse, PaginationQuery,
+    PlayerSummary, TeamSummary, WebState,
 };
 
 pub(super) fn router() -> OpenApiRouter<WebState> {
@@ -79,12 +75,12 @@ pub(crate) struct ZincTeamStanding {
 )]
 pub(crate) async fn list_standings(
     Query(pagination): Query<PaginationQuery>,
-    State(state): State<WebState>,
-) -> Result<Json<PaginatedResponse<ZincStanding>>, ApiError> {
+    Db(database): Db,
+) -> JsonResult<PaginatedResponse<ZincStanding>> {
     let offset = pagination.offset()?;
-    let (rows, total) = stats::standings(&state.database, pagination.per_page, offset).await?;
+    let (rows, total) = stats::standings(&database, pagination.per_page, offset).await?;
     let mut players =
-        PlayerSummary::load_by_ids(&state.database, rows.iter().map(|row| row.player_id)).await?;
+        PlayerSummary::load_by_ids(&database, rows.iter().map(|row| row.player_id)).await?;
     let items = rows
         .into_iter()
         .filter_map(|row| {
@@ -113,11 +109,10 @@ pub(crate) async fn list_standings(
 )]
 pub(crate) async fn list_nation_standings(
     Query(pagination): Query<PaginationQuery>,
-    State(state): State<WebState>,
-) -> Result<Json<PaginatedResponse<ZincNationStanding>>, ApiError> {
+    Db(database): Db,
+) -> JsonResult<PaginatedResponse<ZincNationStanding>> {
     let offset = pagination.offset()?;
-    let (rows, total) =
-        stats::nation_standings(&state.database, pagination.per_page, offset).await?;
+    let (rows, total) = stats::nation_standings(&database, pagination.per_page, offset).await?;
     let items = rows
         .into_iter()
         .map(|row| ZincNationStanding {
@@ -144,12 +139,11 @@ pub(crate) async fn list_nation_standings(
 )]
 pub(crate) async fn list_team_standings(
     Query(pagination): Query<PaginationQuery>,
-    State(state): State<WebState>,
-) -> Result<Json<PaginatedResponse<ZincTeamStanding>>, ApiError> {
+    Db(database): Db,
+) -> JsonResult<PaginatedResponse<ZincTeamStanding>> {
     let offset = pagination.offset()?;
-    let (rows, total) = stats::team_standings(&state.database, pagination.per_page, offset).await?;
-    let mut teams =
-        TeamSummary::load_by_ids(&state.database, rows.iter().map(|row| row.team_id)).await?;
+    let (rows, total) = stats::team_standings(&database, pagination.per_page, offset).await?;
+    let mut teams = TeamSummary::load_by_ids(&database, rows.iter().map(|row| row.team_id)).await?;
     let items = rows
         .into_iter()
         .filter_map(|row| {

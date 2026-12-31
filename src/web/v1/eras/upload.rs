@@ -4,8 +4,8 @@
 //! so a replay can match at most one era.
 
 use crate::web::{
-    ApiError, ErrorResponse, WebState, extractors as extract, extractors::AuthenticatedPlayer,
-    v1::hotlaps::response::Hotlap,
+    ApiError, ApiResult, ErrorResponse, WebState, extractors as extract,
+    extractors::AuthenticatedPlayer, v1::hotlaps::response::Hotlap,
 };
 use axum::{
     Json,
@@ -107,7 +107,7 @@ pub(crate) async fn upload(
     State(state): State<WebState>,
     AuthenticatedPlayer(player): AuthenticatedPlayer,
     multipart: Multipart,
-) -> Result<impl IntoResponse, ApiError> {
+) -> ApiResult<impl IntoResponse> {
     if !state.hotlaps.allow_uploads {
         return Err(ApiError::new(
             axum::http::StatusCode::SERVICE_UNAVAILABLE,

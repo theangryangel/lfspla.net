@@ -1,6 +1,6 @@
 //! ZINC driver profile endpoint.
 
-use axum::{Json, extract::State};
+use axum::Json;
 use lfsplanet_zinc::{
     models::{EntryStatus, PlayerZincStats, stats::IncidentCounts},
     safety::hundredths_to_f64,
@@ -11,7 +11,7 @@ use utoipa::ToSchema;
 use utoipa_axum::{router::OpenApiRouter, routes};
 
 use super::{WebState, ZincTrack, ZincVehicle};
-use crate::web::{ApiError, ErrorResponse, PlayerSummary, extractors as extract};
+use crate::web::{Db, ErrorResponse, JsonResult, PlayerSummary, extractors as extract};
 
 /// How many recent races a driver's summary carries.
 const RECENT_RACES: u64 = 10;
@@ -79,13 +79,12 @@ pub(crate) struct ZincDriverResponse {
 )]
 pub(crate) async fn get_driver(
     extract::Player(player): extract::Player,
-    State(state): State<WebState>,
-) -> Result<Json<ZincDriverResponse>, ApiError> {
-    let database = &state.database;
+    Db(database): Db,
+) -> JsonResult<ZincDriverResponse> {
     let (standing, incidents, recent) = tokio::try_join!(
-        player.zinc_standing(database),
-        player.zinc_incident_counts(database),
-        player.zinc_recent_races(database, RECENT_RACES),
+        player.zinc_standing(&database),
+        player.zinc_incident_counts(&database),
+        player.zinc_recent_races(&database, RECENT_RACES),
     )?;
     let totals = standing.map(|row| ZincTotals {
         position: row.position,

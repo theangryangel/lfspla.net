@@ -2,12 +2,10 @@
 
 pub(crate) use crate::web::VehicleSummary;
 use crate::web::{
-    ApiError, ErrorResponse, ListResponse, PER_PAGE, WebState, extractors as extract,
+    ApiError, Db, ErrorResponse, JsonResult, ListResponse, PER_PAGE, ValidQuery, WebState,
+    extractors as extract,
 };
-use axum::{
-    Json,
-    extract::{Query, State},
-};
+use axum::Json;
 use lfsplanet_core::models::vehicle::{VehicleFilter, VehicleOrder};
 use sea_orm::QuerySelect;
 use serde::Deserialize;
@@ -57,11 +55,10 @@ pub(super) fn router() -> OpenApiRouter<WebState> {
 )]
 pub(crate) async fn list_for_era(
     extract::Era(era): extract::Era,
-    State(state): State<WebState>,
-    Query(query): Query<VehicleSearchQuery>,
-) -> Result<Json<ListResponse<VehicleSummary>>, ApiError> {
+    Db(database): Db,
+    ValidQuery(query): ValidQuery<VehicleSearchQuery>,
+) -> JsonResult<ListResponse<VehicleSummary>> {
     let search = query.q.as_deref().unwrap_or("");
-    query.validate()?;
     let limit = query.limit.unwrap_or(PER_PAGE);
     let track = query
         .track
@@ -85,10 +82,10 @@ pub(crate) async fn list_for_era(
         .name_or_id_contains(search)
         .in_catalogue_search_order(search)
         .limit(u64::from(limit))
-        .all(&state.database)
+        .all(&database)
         .await?;
     let attachments = crate::web::attachments::load(
-        &state.database,
+        &database,
         vehicles.iter().filter_map(|v| v.image_attachment_id),
     )
     .await?;

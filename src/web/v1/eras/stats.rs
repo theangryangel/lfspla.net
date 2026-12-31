@@ -1,6 +1,6 @@
 //! Cached, public statistics for one era.
-use crate::web::{ApiError, ErrorResponse, ListResponse, WebState, extractors as extract};
-use axum::{Json, extract::State};
+use crate::web::{Db, ErrorResponse, JsonResult, ListResponse, WebState, extractors as extract};
+use axum::Json;
 use axum_response_cache::CacheLayer;
 use serde::Serialize;
 use std::time::Duration;
@@ -36,9 +36,9 @@ pub(crate) struct MonthlyLapCountResponse {
 )]
 pub(crate) async fn get_era_activity(
     extract::Era(era): extract::Era,
-    State(state): State<WebState>,
-) -> Result<Json<ListResponse<MonthlyLapCountResponse>>, ApiError> {
-    let rows = era.monthly_lap_counts(&state.database).await?;
+    Db(database): Db,
+) -> JsonResult<ListResponse<MonthlyLapCountResponse>> {
+    let rows = era.monthly_lap_counts(&database).await?;
     Ok(Json(ListResponse::from(
         rows.into_iter()
             .map(|row| MonthlyLapCountResponse {
@@ -74,15 +74,11 @@ pub(super) fn router() -> OpenApiRouter<WebState> {
         (status = 500, description = "Statistics could not be loaded", body = ErrorResponse)
     )
 )]
-#[allow(clippy::similar_names)] // `state` is the axum extractor convention.
 pub(crate) async fn get_era_stats(
     extract::Era(era): extract::Era,
-    State(state): State<WebState>,
-) -> Result<Json<EraStatsResponse>, ApiError> {
-    let stats = era
-        .stats(&state.database)
-        .await
-        .map_err(ApiError::database)?;
+    Db(database): Db,
+) -> JsonResult<EraStatsResponse> {
+    let stats = era.stats(&database).await?;
     Ok(Json(EraStatsResponse {
         validated_hotlaps: stats.validated_hotlaps,
         rankings: stats.rankings,
@@ -93,6 +89,7 @@ pub(crate) async fn get_era_stats(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::web::test_util::TestApp;
 
     #[sqlx::test(migrator = "lfsplanet_core::db::MIGRATOR")]
     #[cfg_attr(not(feature = "test-database"), ignore = "requires PostgreSQL")]
@@ -105,11 +102,11 @@ mod tests {
         let state = WebState::for_tests(sea_orm::SqlxPostgresConnector::from_sqlx_postgres_pool(
             pool.clone(),
         ));
-        let app = || crate::web::test_router(state.clone());
+        let app = || TestApp::new(state.clone());
         let path = "/api/v1/eras/2026-09-23/activity";
         let cached = app();
         assert_eq!(
-            crate::web::get_json(&cached, path).await.1,
+            cached.get_json(path).await.1,
             serde_json::json!({"items": []})
         );
         sqlx::raw_sql(
@@ -138,20 +135,19 @@ mod tests {
         .await?;
         // Activity shares stats' one-hour cache and ignores query strings.
         assert_eq!(
-            crate::web::get_json(&cached, &format!("{path}?irrelevant=1"))
-                .await
-                .1,
+            cached.get_json(format!("{path}?irrelevant=1")).await.1,
             serde_json::json!({"items": []})
         );
         // Another era has its own cache entry.
         assert_eq!(
-            crate::web::get_json(&cached, "/api/v1/eras/other-activity-era/activity")
+            cached
+                .get_json("/api/v1/eras/other-activity-era/activity")
                 .await
                 .1["items"][0]["validated_laps"],
             1
         );
         // A fresh router bypasses the empty response cached above.
-        let (status, result) = crate::web::get_json(&app(), path).await;
+        let (status, result) = app().get_json(path).await;
         assert_eq!(status, axum::http::StatusCode::OK);
         assert_eq!(
             result,
@@ -162,9 +158,7 @@ mod tests {
             ]})
         );
         assert_eq!(
-            crate::web::get_json(&app(), "/api/v1/eras/missing/activity")
-                .await
-                .0,
+            app().get_json("/api/v1/eras/missing/activity").await.0,
             axum::http::StatusCode::NOT_FOUND
         );
         Ok(())
@@ -191,37 +185,31 @@ mod tests {
         let state = WebState::for_tests(sea_orm::SqlxPostgresConnector::from_sqlx_postgres_pool(
             pool.clone(),
         ));
-        let app = crate::web::test_router(state.clone());
-        let (status, totals) = crate::web::get_json(&app, "/api/v1/eras/2026-09-23/stats").await;
+        let app = TestApp::new(state.clone());
+        let (status, totals) = app.get_json("/api/v1/eras/2026-09-23/stats").await;
         assert_eq!(status, axum::http::StatusCode::OK);
         assert_eq!(
             totals,
             serde_json::json!({"validated_hotlaps": 1, "rankings": 2, "charts": 1})
         );
         assert_eq!(
-            crate::web::get_json(&app, "/api/v1/eras/empty-era/stats")
-                .await
-                .1,
+            app.get_json("/api/v1/eras/empty-era/stats").await.1,
             serde_json::json!({"validated_hotlaps": 0, "rankings": 0, "charts": 0})
         );
         sqlx::query("DELETE FROM hotlap").execute(&pool).await?;
         assert_eq!(
-            crate::web::get_json(&app, "/api/v1/eras/2026-09-23/stats?irrelevant=1")
+            app.get_json("/api/v1/eras/2026-09-23/stats?irrelevant=1")
                 .await
                 .1,
             totals
         );
-        let fresh = crate::web::test_router(state);
+        let fresh = TestApp::new(state);
         assert_eq!(
-            crate::web::get_json(&fresh, "/api/v1/eras/2026-09-23/stats")
-                .await
-                .1["validated_hotlaps"],
+            fresh.get_json("/api/v1/eras/2026-09-23/stats").await.1["validated_hotlaps"],
             0
         );
         assert_eq!(
-            crate::web::get_json(&app, "/api/v1/eras/missing/stats")
-                .await
-                .0,
+            app.get_json("/api/v1/eras/missing/stats").await.0,
             axum::http::StatusCode::NOT_FOUND
         );
         Ok(())

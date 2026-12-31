@@ -1,7 +1,7 @@
 //! Public background job queue depth and recent throughput.
 
-use crate::web::{ApiError, ErrorResponse, WebState};
-use axum::{Json, extract::State};
+use crate::web::{ApiError, Db, ErrorResponse, JsonResult, WebState};
+use axum::Json;
 use axum_response_cache::CacheLayer;
 use lfsplanet_hotlaps::services::{
     rebuild_badges::RebuildEraBadges, validate_hotlap::ValidateHotlap,
@@ -105,11 +105,9 @@ pub(super) fn router() -> OpenApiRouter<WebState> {
         (status = 500, description = "Queue status could not be loaded", body = ErrorResponse)
     )
 )]
-pub(crate) async fn get_queue(
-    State(state): State<WebState>,
-) -> Result<Json<QueueStatusResponse>, ApiError> {
+pub(crate) async fn get_queue(Db(database): Db) -> JsonResult<QueueStatusResponse> {
     let kinds: Vec<&str> = PUBLIC_QUEUES.iter().map(|queue| queue.kind).collect();
-    let rows = lfsplanet_jobs::queue_stats(&state.database, &kinds, RECENT_WINDOW)
+    let rows = lfsplanet_jobs::queue_stats(&database, &kinds, RECENT_WINDOW)
         .await
         .map_err(|error| ApiError::internal(&error, "queue status"))?;
     let observed_at = OffsetDateTime::now_utc();

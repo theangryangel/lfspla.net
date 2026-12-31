@@ -1,9 +1,6 @@
 use std::time::Duration;
 
-use axum::{
-    body::{Body, to_bytes},
-    http::{Request, StatusCode},
-};
+use axum::http::StatusCode;
 use insim_core::vehicle::Vehicle;
 use lfsplanet_zinc::{
     models::EntryStatus,
@@ -12,27 +9,21 @@ use lfsplanet_zinc::{
 };
 use serde_json::{Value, json};
 use time::OffsetDateTime;
-use tower::ServiceExt;
 
 use super::*;
+use crate::web::test_util::TestApp;
 
-async fn request(state: &WebState, path: &str) -> (StatusCode, Value) {
-    let response = crate::web::test_router(state.clone())
-        .oneshot(Request::builder().uri(path).body(Body::empty()).unwrap())
-        .await
-        .unwrap();
-    let status = response.status();
-    let bytes = to_bytes(response.into_body(), 1024 * 1024).await.unwrap();
-    (
-        status,
-        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
-    )
+async fn request(app: &TestApp, path: &str) -> (StatusCode, Value) {
+    let response = app.get(path).send().await;
+    (response.status(), response.json_or_null())
 }
 
-async fn ok(state: &WebState, path: &str) -> Value {
-    let (status, body) = request(state, path).await;
-    assert_eq!(status, StatusCode::OK, "{path}: {body}");
-    body
+async fn ok(app: &TestApp, path: &str) -> Value {
+    app.get(path)
+        .send()
+        .await
+        .assert_status(StatusCode::OK)
+        .json()
 }
 
 fn entry(uname: &str, position: Option<u8>, best_lap_ms: u64) -> EntryRecord {
@@ -123,8 +114,9 @@ async fn seeded(pool: sqlx::PgPool) -> anyhow::Result<WebState> {
 #[cfg_attr(not(feature = "test-database"), ignore = "requires PostgreSQL")]
 async fn drivers_standings_and_races(pool: sqlx::PgPool) -> anyhow::Result<()> {
     let state = seeded(pool).await?;
+    let app = TestApp::new(state.clone());
 
-    let bob = ok(&state, "/api/v1/players/bob/zinc").await;
+    let bob = ok(&app, "/api/v1/players/bob/zinc").await;
     assert_eq!(bob["totals"]["position"], 1);
     assert_eq!(bob["totals"]["races"], 2);
     assert_eq!(bob["incidents"]["yellow_flags"], 0);
@@ -133,20 +125,20 @@ async fn drivers_standings_and_races(pool: sqlx::PgPool) -> anyhow::Result<()> {
     assert_eq!(recent[0]["track"]["code"], "AS1");
     assert_eq!(recent[0]["finish_position"], 2);
 
-    let new = ok(&state, "/api/v1/players/new/zinc").await;
+    let new = ok(&app, "/api/v1/players/new/zinc").await;
     assert_eq!(new["totals"], Value::Null);
     assert_eq!(new["recent_races"], json!([]));
     assert_eq!(
-        request(&state, "/api/v1/players/nobody/zinc").await.0,
+        request(&app, "/api/v1/players/nobody/zinc").await.0,
         StatusCode::NOT_FOUND
     );
 
-    let standings = ok(&state, "/api/v1/zinc/standings").await;
+    let standings = ok(&app, "/api/v1/zinc/standings").await;
     assert_eq!(standings["pagination"]["total_items"], 2);
     assert_eq!(standings["items"][0]["player"]["lfs_username"], "bob");
 
     // Track filter is case-insensitive and validated even when player is unknown.
-    let bl1_races = ok(&state, "/api/v1/zinc/races?track=bl1").await;
+    let bl1_races = ok(&app, "/api/v1/zinc/races?track=bl1").await;
     assert_eq!(bl1_races["pagination"]["total_items"], 1);
     let race_id = bl1_races["items"][0]["id"].as_i64().unwrap();
     assert_eq!(bl1_races["items"][0]["upvotes"], 0);
@@ -155,7 +147,7 @@ async fn drivers_standings_and_races(pool: sqlx::PgPool) -> anyhow::Result<()> {
         .bind(race_id)
         .execute(state.database.get_postgres_connection_pool())
         .await?;
-    let detail = ok(&state, &format!("/api/v1/zinc/races/{race_id}")).await;
+    let detail = ok(&app, &format!("/api/v1/zinc/races/{race_id}")).await;
     assert_eq!(detail["race"]["id"], race_id);
     assert_eq!(detail["race"]["upvotes"], 3);
     assert_eq!(detail["race"]["downvotes"], 1);
@@ -167,7 +159,7 @@ async fn drivers_standings_and_races(pool: sqlx::PgPool) -> anyhow::Result<()> {
     );
 
     assert_eq!(
-        request(&state, "/api/v1/zinc/races?player=nobody&track=INVALID")
+        request(&app, "/api/v1/zinc/races?player=nobody&track=INVALID")
             .await
             .0,
         StatusCode::BAD_REQUEST
@@ -252,10 +244,10 @@ async fn combo_detail_vehicles_and_fastest_laps_track_variants(
     )
     .await?;
 
-    let state = WebState::for_tests(database);
+    let app = TestApp::for_database(database);
 
     // /api/v1/zinc/vehicles groups ladder entries by class in sort_order.
-    let vehicles = ok(&state, "/api/v1/zinc/vehicles").await;
+    let vehicles = ok(&app, "/api/v1/zinc/vehicles").await;
     let classes = vehicles["items"].as_array().unwrap();
     assert_eq!(classes.len(), 2);
     assert_eq!(classes[0]["name"], "TB3");
@@ -264,7 +256,7 @@ async fn combo_detail_vehicles_and_fastest_laps_track_variants(
 
     // /api/v1/zinc/combos returns paginated combos with filters and fastest lap.
     let combos = ok(
-        &state,
+        &app,
         &format!("/api/v1/zinc/combos?q=Blackwood&location=BL&class=TB3&vehicle={fxo3_id}"),
     )
     .await;
@@ -272,12 +264,12 @@ async fn combo_detail_vehicles_and_fastest_laps_track_variants(
     assert_eq!(combos["items"][0]["id"], "bl1-fxo");
     assert_eq!(combos["items"][0]["fastest_lap"]["zinc_vehicle_id"], fxo_id);
     assert_eq!(combos["items"][0]["fastest_lap"]["best_lap_ms"], 82_000);
-    let empty = ok(&state, "/api/v1/zinc/combos?location=KY").await;
+    let empty = ok(&app, "/api/v1/zinc/combos?location=KY").await;
     assert_eq!(empty["pagination"]["total_items"], 0);
     assert_eq!(empty["items"], json!([]));
 
     // /api/v1/zinc/combos/{id} returns per-vehicle fastest laps.
-    let detail = ok(&state, "/api/v1/zinc/combos/bl1-fxo").await;
+    let detail = ok(&app, "/api/v1/zinc/combos/bl1-fxo").await;
     assert_eq!(detail["combo"]["id"], "bl1-fxo");
     let combo_laps = detail["fastest_laps"].as_array().unwrap();
     assert_eq!(combo_laps.len(), 2);
@@ -290,13 +282,13 @@ async fn combo_detail_vehicles_and_fastest_laps_track_variants(
         (&json!(fxo3_id), &json!("FXO"))
     );
     assert_eq!(
-        request(&state, "/api/v1/zinc/combos/missing").await.0,
+        request(&app, "/api/v1/zinc/combos/missing").await.0,
         StatusCode::NOT_FOUND
     );
 
     // /api/v1/zinc/races/{id} embeds each entry's ZINC vehicle variant and restrictions.
     let round_id = combo_laps[0]["race_id"].as_i64().unwrap();
-    let race_detail = ok(&state, &format!("/api/v1/zinc/races/{round_id}")).await;
+    let race_detail = ok(&app, &format!("/api/v1/zinc/races/{round_id}")).await;
     let race_results = race_detail["results"].as_array().unwrap();
     assert_eq!(race_results.len(), 2);
     assert_eq!(race_results[0]["zinc_vehicle"]["id"], fxo3_id);

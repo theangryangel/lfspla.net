@@ -25,7 +25,8 @@ use super::{
     catalogue::{self, ZincCatalogueVehicle},
 };
 use crate::web::{
-    ApiError, ErrorResponse, PaginatedResponse, PaginationQuery, PlayerSummary, TrackSummary,
+    ApiError, ErrorResponse, JsonResult, PaginatedResponse, PaginationQuery, PlayerSummary,
+    TrackSummary,
     attachments::{self, Attachment},
 };
 
@@ -140,7 +141,7 @@ pub(crate) async fn list_races(
     Query(query): Query<RaceQuery>,
     Query(pagination): Query<PaginationQuery>,
     State(state): State<WebState>,
-) -> Result<Json<PaginatedResponse<ZincRaceSummary>>, ApiError> {
+) -> JsonResult<PaginatedResponse<ZincRaceSummary>> {
     let offset = pagination.offset()?;
     let track = super::parse_optional_track(query.track.as_deref())?;
     let player_id = match query.player.as_deref() {
@@ -167,7 +168,7 @@ pub(crate) async fn list_races(
 pub(crate) async fn get_race(
     Path(id): Path<i64>,
     State(state): State<WebState>,
-) -> Result<Json<ZincRaceResponse>, ApiError> {
+) -> JsonResult<ZincRaceResponse> {
     let race = stats::race(&state.database, id)
         .await?
         .ok_or_else(|| ApiError::not_found("race_not_found", "Race"))?;

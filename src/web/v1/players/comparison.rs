@@ -1,12 +1,10 @@
 //! Comparison of two players' current personal bests.
 
 use super::response;
-use crate::web::{ApiError, ErrorResponse, PlayerSummary, WebState, extractors as extract};
-use axum::{
-    Json,
-    extract::{Query, State},
-    http::StatusCode,
+use crate::web::{
+    ApiError, Db, ErrorResponse, JsonResult, PlayerSummary, ValidQuery, extractors as extract,
 };
+use axum::{Json, http::StatusCode};
 use insim_core::track::Track;
 use lfsplanet_core::models::player::{Entity as PlayerEntity, PlayerFilter};
 use lfsplanet_hotlaps::models::player::PlayerComparison;
@@ -67,11 +65,9 @@ pub(crate) struct PlayerComparisonResponse {
     )
 )]
 pub(crate) async fn compare(
-    Query(query): Query<PlayerComparisonQuery>,
-    State(state): State<WebState>,
-) -> Result<Json<PlayerComparisonResponse>, ApiError> {
-    query.validate()?;
-
+    ValidQuery(query): ValidQuery<PlayerComparisonQuery>,
+    Db(database): Db,
+) -> JsonResult<PlayerComparisonResponse> {
     let track = query
         .track
         .filter(|value| !value.trim().is_empty())
@@ -85,7 +81,7 @@ pub(crate) async fn compare(
         .transpose()
         .map_err(|_| invalid_comparison_filter())?;
     let era_id = query.era.trim();
-    let era = extract::resolve_era(&state.database, era_id).await?;
+    let era = extract::resolve_era(&database, era_id).await?;
     let track = track.map(|track| track.to_string());
     let vehicle = vehicle.map(|vehicle| vehicle.to_string());
     if track.is_some() || vehicle.is_some() {
@@ -101,24 +97,24 @@ pub(crate) async fn compare(
                 .inner_join(vehicle_model::Entity)
                 .filter(vehicle_model::Column::Available.eq(true));
         }
-        if charts.one(&state.database).await?.is_none() {
+        if charts.one(&database).await?.is_none() {
             return Err(invalid_comparison_filter());
         }
     }
     let (left, right) = tokio::try_join!(
         PlayerEntity::find()
             .with_username(&query.left)
-            .one(&state.database),
+            .one(&database),
         PlayerEntity::find()
             .with_username(&query.right)
-            .one(&state.database),
+            .one(&database),
     )?;
     let left = left.ok_or_else(|| ApiError::not_found("player_not_found", "Player"))?;
     let right = right.ok_or_else(|| ApiError::not_found("player_not_found", "Player"))?;
 
     let comparison = left
         .compare_with(
-            &state.database,
+            &database,
             right,
             era.id,
             track.as_deref(),
@@ -194,7 +190,6 @@ mod tests {
             SELECT ranking.era_id, ranking.id, 1, chart.id FROM ranking JOIN chart ON chart.era_id = ranking.era_id
             WHERE chart.track_id = 'BL2';
             UPDATE vehicle SET available = false WHERE id = 'XFG';").execute(&pool).await?;
-        let state = WebState::for_tests(database);
         for (track, vehicle, valid) in [
             (None, None, true),
             (Some("bl1"), None, true),
@@ -209,14 +204,14 @@ mod tests {
             (Some(" "), Some(" "), true),
         ] {
             let result = compare(
-                Query(PlayerComparisonQuery {
+                ValidQuery(PlayerComparisonQuery {
                     left: "worker-test".into(),
                     right: "other".into(),
                     era: "2026-09-23".into(),
                     track: track.map(str::to_owned),
                     vehicle: vehicle.map(str::to_owned),
                 }),
-                State(state.clone()),
+                Db(database.clone()),
             )
             .await;
             if valid {

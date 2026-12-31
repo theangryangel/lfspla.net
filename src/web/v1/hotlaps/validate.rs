@@ -1,7 +1,7 @@
 //! Immediate hotlap validation for test environments.
 
 use super::response::Hotlap;
-use crate::web::{ApiError, ErrorResponse, WebState, extractors::AuthenticatedPlayer};
+use crate::web::{ApiError, ErrorResponse, JsonResult, WebState, extractors::AuthenticatedPlayer};
 use axum::{
     Json,
     extract::{Path, State},
@@ -32,7 +32,7 @@ pub(crate) async fn validate_for_testing(
     Path(hotlap_id): Path<i64>,
     State(state): State<WebState>,
     AuthenticatedPlayer(player): AuthenticatedPlayer,
-) -> Result<Json<Hotlap>, ApiError> {
+) -> JsonResult<Hotlap> {
     if !state.hotlaps.allow_test_validation {
         return Err(ApiError::new(
             StatusCode::FORBIDDEN,

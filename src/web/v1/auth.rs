@@ -1,7 +1,7 @@
 //! Browser authentication and session lifecycle routes.
 
 use crate::web::{
-    ApiError, ErrorResponse, WebState,
+    ApiError, ApiResult, Db, ErrorResponse, WebState,
     credentials::{browser_player, login, reset_csrf_token, secrets_match, verify_csrf},
 };
 use axum::{
@@ -62,7 +62,7 @@ async fn start(
     State(state): State<WebState>,
     session: Session,
     Query(query): Query<StartQuery>,
-) -> Result<Response, ApiError> {
+) -> ApiResult<Response> {
     let return_to = safe_return_to(query.return_to);
     if browser_player(&session, &state.database).await?.is_some() {
         return Ok(Redirect::to(&return_to).into_response());
@@ -71,15 +71,8 @@ async fn start(
     let provider = oauth_provider(&state)?;
     let (authorization_url, csrf_state) = provider.authorize_url();
 
-    session
-        .insert(RETURN_TO_KEY, return_to)
-        .await
-        .map_err(ApiError::session)?;
-
-    session
-        .insert(OAUTH_STATE_KEY, csrf_state.secret())
-        .await
-        .map_err(ApiError::session)?;
+    session.insert(RETURN_TO_KEY, return_to).await?;
+    session.insert(OAUTH_STATE_KEY, csrf_state.secret()).await?;
 
     Ok(Redirect::to(authorization_url.as_str()).into_response())
 }
@@ -89,11 +82,8 @@ async fn callback(
     State(state): State<WebState>,
     session: Session,
     Query(query): Query<CallbackQuery>,
-) -> Result<Redirect, ApiError> {
-    let expected_state = session
-        .remove::<String>(OAUTH_STATE_KEY)
-        .await
-        .map_err(ApiError::session)?;
+) -> ApiResult<Redirect> {
+    let expected_state = session.remove::<String>(OAUTH_STATE_KEY).await?;
     if !secrets_match(expected_state.as_deref(), Some(query.state.as_str())) {
         return Err(ApiError::new(
             StatusCode::BAD_REQUEST,
@@ -125,10 +115,7 @@ async fn callback(
         "LFS session authenticated"
     );
 
-    let return_to = session
-        .remove::<String>(RETURN_TO_KEY)
-        .await
-        .map_err(ApiError::session)?;
+    let return_to = session.remove::<String>(RETURN_TO_KEY).await?;
     Ok(Redirect::to(&safe_return_to(return_to)))
 }
 
@@ -167,14 +154,10 @@ mod tests {
         (status = 500, description = "Session or database failure", body = ErrorResponse)
     )
 )]
-async fn logout(
-    State(state): State<WebState>,
-    headers: HeaderMap,
-    session: Session,
-) -> Result<StatusCode, ApiError> {
+async fn logout(Db(database): Db, headers: HeaderMap, session: Session) -> ApiResult {
     verify_csrf(&headers, &session).await?;
-    let player = browser_player(&session, &state.database).await?;
-    session.flush().await.map_err(ApiError::session)?;
+    let player = browser_player(&session, &database).await?;
+    session.flush().await?;
     if let Some(player) = player {
         tracing::info!(
             player_id = player.id,

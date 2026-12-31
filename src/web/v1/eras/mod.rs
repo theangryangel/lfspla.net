@@ -12,8 +12,8 @@ mod upload;
 pub(crate) mod vehicles;
 mod world_records;
 
-use crate::web::{ApiError, ErrorResponse, ListResponse, WebState, extractors as extract};
-use axum::{Json, extract::State};
+use crate::web::{Db, ErrorResponse, JsonResult, ListResponse, WebState, extractors as extract};
+use axum::Json;
 use lfsplanet_hotlaps::models::{era, ranking as ranking_store, ranking::RankingFilter};
 use rankings::RankingSummary;
 use sea_orm::{EntityTrait, QueryOrder};
@@ -63,9 +63,7 @@ pub(super) fn router(max_spr_upload_bytes: usize) -> OpenApiRouter<WebState> {
     tag = "eras",
     responses((status = 200, description = "Eras and the rankings they offer", body = ListResponse<EraSummary>))
 )]
-pub(crate) async fn list(
-    State(state): State<WebState>,
-) -> Result<Json<ListResponse<EraSummary>>, ApiError> {
+pub(crate) async fn list(Db(database): Db) -> JsonResult<ListResponse<EraSummary>> {
     // One statement: each era arrives already paired with the rankings it
     // offers. sea-orm prepends the era key ordering so it can group the rows,
     // which is the same chronological order the era list has always used, and
@@ -74,10 +72,9 @@ pub(crate) async fn list(
         era::Entity::find()
             .find_with_related(ranking_store::Entity)
             .order_by_asc(ranking_store::Column::Position)
-            .all(&state.database),
-        lfsplanet_hotlaps::models::Era::drag_era_ids(&state.database),
-    )
-    .map_err(ApiError::database)?;
+            .all(&database),
+        lfsplanet_hotlaps::models::Era::drag_era_ids(&database),
+    )?;
 
     let now = time::OffsetDateTime::now_utc();
     Ok(Json(ListResponse::from(
@@ -103,16 +100,15 @@ pub(crate) async fn list(
 )]
 pub(crate) async fn detail(
     extract::Era(era): extract::Era,
-    State(state): State<WebState>,
-) -> Result<Json<EraSummary>, ApiError> {
+    Db(database): Db,
+) -> JsonResult<EraSummary> {
     let (rankings, drag_eras) = tokio::try_join!(
         ranking_store::Entity::find()
             .in_era(era.id)
             .order_by_asc(ranking_store::Column::Position)
-            .all(&state.database),
-        lfsplanet_hotlaps::models::Era::drag_era_ids(&state.database),
-    )
-    .map_err(ApiError::database)?;
+            .all(&database),
+        lfsplanet_hotlaps::models::Era::drag_era_ids(&database),
+    )?;
     let has_drag = drag_eras.contains(&era.id);
 
     Ok(Json(era_summary(

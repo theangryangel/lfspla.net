@@ -160,8 +160,7 @@ async fn resolve(
     };
     let player =
         lfsplanet_core::models::personal_access_token::Model::authenticate(database, token)
-            .await
-            .map_err(ApiError::database)?
+            .await?
             .ok_or_else(invalid_access_token)?;
     Ok(Authenticated {
         player,
@@ -197,26 +196,19 @@ pub async fn browser_player(
     session: &Session,
     database: &DatabaseConnection,
 ) -> Result<Option<Player>, ApiError> {
-    let Some(player_id) = session
-        .get::<i64>(PLAYER_ID_KEY)
-        .await
-        .map_err(ApiError::session)?
-    else {
+    let Some(player_id) = session.get::<i64>(PLAYER_ID_KEY).await? else {
         return Ok(None);
     };
-    PlayerEntity::find_by_id(player_id)
+    Ok(PlayerEntity::find_by_id(player_id)
         .filter(PlayerColumn::DenyAuth.eq(false))
         .one(database)
-        .await
-        .map_err(ApiError::database)
+        .await?)
 }
 
 pub async fn login(session: &Session, player_id: i64) -> Result<(), ApiError> {
-    session.cycle_id().await.map_err(ApiError::session)?;
-    session
-        .insert(PLAYER_ID_KEY, player_id)
-        .await
-        .map_err(ApiError::session)
+    session.cycle_id().await?;
+    session.insert(PLAYER_ID_KEY, player_id).await?;
+    Ok(())
 }
 
 fn authentication_required() -> ApiError {
@@ -254,19 +246,12 @@ fn invalid_access_token() -> ApiError {
 
 /// Returns the session's CSRF token, minting one if it has none.
 pub async fn csrf_token(session: &Session) -> Result<String, ApiError> {
-    if let Some(token) = session
-        .get::<String>(CSRF_TOKEN_KEY)
-        .await
-        .map_err(ApiError::session)?
-    {
+    if let Some(token) = session.get::<String>(CSRF_TOKEN_KEY).await? {
         return Ok(token);
     }
 
     let token = CsrfToken::new_random().secret().clone();
-    session
-        .insert(CSRF_TOKEN_KEY, &token)
-        .await
-        .map_err(ApiError::session)?;
+    session.insert(CSRF_TOKEN_KEY, &token).await?;
     Ok(token)
 }
 
@@ -275,16 +260,13 @@ pub async fn csrf_token(session: &Session) -> Result<String, ApiError> {
 pub async fn reset_csrf_token(session: &Session) -> Result<(), ApiError> {
     session
         .insert(CSRF_TOKEN_KEY, CsrfToken::new_random().secret())
-        .await
-        .map_err(ApiError::session)
+        .await?;
+    Ok(())
 }
 
 /// Requires the request to echo the session's CSRF token.
 pub async fn verify_csrf(headers: &HeaderMap, session: &Session) -> Result<(), ApiError> {
-    let expected = session
-        .get::<String>(CSRF_TOKEN_KEY)
-        .await
-        .map_err(ApiError::session)?;
+    let expected = session.get::<String>(CSRF_TOKEN_KEY).await?;
     let provided = headers
         .get("x-csrf-token")
         .and_then(|header| header.to_str().ok());

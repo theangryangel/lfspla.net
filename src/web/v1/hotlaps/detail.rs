@@ -2,11 +2,8 @@
 
 use super::response::Hotlap;
 
-use crate::web::{ApiError, ErrorResponse, WebState, extractors::AuthenticatedPlayer};
-use axum::{
-    Json,
-    extract::{Path, State},
-};
+use crate::web::{ApiError, Db, ErrorResponse, JsonResult, extractors::AuthenticatedPlayer};
+use axum::{Json, extract::Path};
 use lfsplanet_core::models::player;
 use lfsplanet_hotlaps::models::{
     Era, Hotlap as HotlapModel,
@@ -34,9 +31,9 @@ use sea_orm::EntityTrait;
 )]
 pub(crate) async fn detail(
     Path(hotlap_id): Path<i64>,
-    State(state): State<WebState>,
+    Db(database): Db,
     viewer: Option<AuthenticatedPlayer>,
-) -> Result<Json<Hotlap>, ApiError> {
+) -> JsonResult<Hotlap> {
     let viewer = viewer.map(|AuthenticatedPlayer(viewer)| viewer);
     let viewer_id = viewer.map(|viewer| viewer.id);
 
@@ -52,7 +49,7 @@ pub(crate) async fn detail(
                 .owned_by(player_id)
                 .find_also_related(player::Entity)
                 .find_also_related(EraEntity)
-                .one(&state.database)
+                .one(&database)
                 .await?
         }
         None => None,
@@ -64,7 +61,7 @@ pub(crate) async fn detail(
             .valid()
             .find_also_related(player::Entity)
             .find_also_related(EraEntity)
-            .one(&state.database)
+            .one(&database)
             .await?
             .ok_or_else(|| ApiError::not_found("hotlap_not_found", "Hotlap"))?,
     };
@@ -82,7 +79,7 @@ pub(crate) async fn detail(
         )))
     })?;
 
-    let attachments = crate::web::v1::hotlaps::load_for_hotlaps(&state.database, [&hotlap]).await?;
+    let attachments = crate::web::v1::hotlaps::load_for_hotlaps(&database, [&hotlap]).await?;
     Ok(Json(response(&hotlap, player, &era, owner, &attachments)))
 }
 

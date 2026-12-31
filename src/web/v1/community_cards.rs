@@ -1,8 +1,8 @@
 //! Public, enabled community cards in catalogue display order.
 
 use crate::web::attachments::{self, Attachment};
-use crate::web::{ApiError, ErrorResponse, ListResponse, WebState};
-use axum::{Json, extract::State};
+use crate::web::{ApiError, Db, ErrorResponse, JsonResult, ListResponse, WebState};
+use axum::Json;
 use lfsplanet_core::models::community_card::{self, CommunityCardContent, CommunityCardTheme};
 use serde::Serialize;
 use utoipa::ToSchema;
@@ -27,13 +27,13 @@ pub(crate) fn router() -> OpenApiRouter<WebState> {
 #[utoipa::path(get, path = "/api/v1/community-cards", operation_id = "list_community_cards", tag = "community-cards",
     responses((status = 200, description = "Enabled community cards in display order", body = ListResponse<CommunityCard>), (status = 500, description = "Community cards could not be loaded", body = ErrorResponse)))]
 pub(crate) async fn list_community_cards(
-    State(state): State<WebState>,
-) -> Result<Json<ListResponse<CommunityCard>>, ApiError> {
+    Db(database): Db,
+) -> JsonResult<ListResponse<CommunityCard>> {
     let records = community_card::Entity::visible_at(time::OffsetDateTime::now_utc())
-        .all(&state.database)
+        .all(&database)
         .await?;
     let images = attachments::load(
-        &state.database,
+        &database,
         records.iter().filter_map(|card| card.image_attachment_id),
     )
     .await?;

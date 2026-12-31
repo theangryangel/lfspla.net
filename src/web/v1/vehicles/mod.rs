@@ -1,13 +1,10 @@
 //! Public vehicle catalogue, independent of era chart selections.
 
 use crate::web::{
-    ApiError, ErrorResponse, PaginatedResponse, PaginationQuery, WebState,
+    Db, ErrorResponse, JsonResult, PaginatedResponse, PaginationQuery, WebState,
     attachments as attachment_summary,
 };
-use axum::{
-    Json,
-    extract::{Query, State},
-};
+use axum::{Json, extract::Query};
 use lfsplanet_core::models::vehicle::{Column, Entity, VehicleFilter};
 use sea_orm::{ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter, QuerySelect};
 use utoipa_axum::{router::OpenApiRouter, routes};
@@ -35,8 +32,8 @@ pub(crate) fn router() -> OpenApiRouter<WebState> {
 pub(crate) async fn list_vehicles(
     Query(query): Query<VehicleQuery>,
     Query(pagination): Query<PaginationQuery>,
-    State(state): State<WebState>,
-) -> Result<Json<PaginatedResponse<ExplorerVehicle>>, ApiError> {
+    Db(database): Db,
+) -> JsonResult<PaginatedResponse<ExplorerVehicle>> {
     query.validate()?;
     let offset = pagination.offset()?;
     let search = query.q.as_deref().unwrap_or("");
@@ -45,11 +42,7 @@ pub(crate) async fn list_vehicles(
             .filter(Column::Available.eq(true))
             .name_or_id_contains(search),
     );
-    let total_items = vehicles
-        .clone()
-        .count(&state.database)
-        .await
-        .map_err(ApiError::database)?;
+    let total_items = vehicles.clone().count(&database).await?;
     if pagination.per_page == 0 {
         return Ok(Json(pagination.response(Vec::new(), total_items)));
     }
@@ -57,11 +50,10 @@ pub(crate) async fn list_vehicles(
         .order(vehicles)
         .offset(offset)
         .limit(pagination.per_page)
-        .all(&state.database)
-        .await
-        .map_err(ApiError::database)?;
+        .all(&database)
+        .await?;
     let attachments = attachment_summary::load(
-        &state.database,
+        &database,
         vehicles.iter().filter_map(|v| v.image_attachment_id),
     )
     .await?;
@@ -77,26 +69,11 @@ pub(crate) async fn list_vehicles(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::web::test_util::{TestApp, TestResponse};
     use sea_orm::{ActiveModelTrait, ActiveValue::Set};
-    use tower::ServiceExt;
 
-    async fn request(state: WebState, query: &str) -> axum::response::Response {
-        crate::web::test_router(state)
-            .oneshot(
-                axum::http::Request::builder()
-                    .uri(format!("/api/v1/vehicles{query}"))
-                    .body(axum::body::Body::empty())
-                    .unwrap(),
-            )
-            .await
-            .unwrap()
-    }
-
-    async fn body(response: axum::response::Response) -> serde_json::Value {
-        let bytes = axum::body::to_bytes(response.into_body(), 1024 * 1024)
-            .await
-            .unwrap();
-        serde_json::from_slice(&bytes).unwrap()
+    async fn request(app: &TestApp, query: &str) -> TestResponse {
+        app.get(format!("/api/v1/vehicles{query}")).send().await
     }
 
     #[sqlx::test(migrator = "lfsplanet_core::db::MIGRATOR")]
@@ -147,8 +124,8 @@ mod tests {
                 vehicle.insert(&database).await?;
             }
         }
-        let state = WebState::for_tests(database);
-        let ranked = body(request(state.clone(), "?kind=mod&sort=rating").await).await;
+        let app = TestApp::for_database(database);
+        let ranked = request(&app, "?kind=mod&sort=rating").await.json();
         let codes: Vec<_> = ranked["items"]
             .as_array()
             .unwrap()
@@ -163,10 +140,12 @@ mod tests {
         assert_eq!(ranked["items"][0]["rating"], 4.8);
         assert_eq!(ranked["items"][0]["num_ratings"], 200);
         // Searching must not recalculate the prior from just these two results.
-        let filtered = body(request(state.clone(), "?q=Candidate&sort=rating").await).await;
+        let filtered = request(&app, "?q=Candidate&sort=rating").await.json();
         assert_eq!(filtered["items"][0]["code"], "AAAA01");
         assert_eq!(filtered["pagination"]["total_items"], 2);
-        let second = body(request(state, "?kind=mod&sort=rating&per_page=1&page=2").await).await;
+        let second = request(&app, "?kind=mod&sort=rating&per_page=1&page=2")
+            .await
+            .json();
         assert_eq!(second["items"][0]["code"], "AAAA02");
         assert_eq!(second["pagination"]["total_items"], 6);
         Ok(())
@@ -213,11 +192,11 @@ mod tests {
                 .into();
         unavailable.available = Set(false);
         unavailable.update(&database).await?;
-        let state = WebState::for_tests(database);
+        let app = TestApp::for_database(database.clone());
 
-        let response = request(state.clone(), "?per_page=3&page=2").await;
-        assert_eq!(response.status(), axum::http::StatusCode::OK);
-        let page = body(response).await;
+        let response = request(&app, "?per_page=3&page=2").await;
+        response.assert_status(axum::http::StatusCode::OK);
+        let page = response.json();
         assert_eq!(page["items"].as_array().unwrap().len(), 3);
         assert_eq!(page["items"][0]["code"], "RB4");
         assert_eq!(
@@ -227,7 +206,7 @@ mod tests {
             })
         );
 
-        let found = body(request(state.clone(), "?q=%20abcdef%20").await).await;
+        let found = request(&app, "?q=%20abcdef%20").await.json();
         assert_eq!(found["items"][0]["code"], "ABCDEF");
         assert_eq!(found["pagination"]["total_items"], 1);
         assert_eq!(found["items"][0]["specifications"]["power_kw"], 160.0);
@@ -243,19 +222,19 @@ mod tests {
             "h_pattern"
         );
         assert!(found["items"][0].get("metadata").is_none());
-        let found = body(request(state.clone(), "?q=TEST").await).await;
+        let found = request(&app, "?q=TEST").await.json();
         assert_eq!(found["pagination"]["total_items"], 1);
         for query in ["?q=XFG", "?q=%25", "?page=100"] {
-            let found = body(request(state.clone(), query).await).await;
+            let found = request(&app, query).await.json();
             assert_eq!(
                 found["items"].as_array().unwrap().as_slice(),
                 &[] as &[serde_json::Value]
             );
         }
 
-        let filtered = body(request(state.clone(),
+        let filtered = request(&app,
             "?class=saloon_car&author=rubie&approved=true&electric=false&drive=rear_wheel_drive&transmission=h_pattern&min_power_kw=150&max_mass_kg=1500&sort=power"
-        ).await).await;
+        ).await.json();
         assert_eq!(filtered["pagination"]["total_items"], 1);
         for query in [
             "?kind=mod&drive=front_wheel_drive",
@@ -265,7 +244,7 @@ mod tests {
             "?approved=false",
         ] {
             assert_eq!(
-                body(request(state.clone(), query).await).await["pagination"]["total_items"],
+                request(&app, query).await.json()["pagination"]["total_items"],
                 0
             );
         }
@@ -276,18 +255,18 @@ mod tests {
                 Column::AuthorUsername,
                 sea_orm::sea_query::Expr::value("outdated-name"),
             )
-            .exec(&state.database)
+            .exec(&database)
             .await?;
         assert_eq!(
-            body(request(state.clone(), "?author=%20RUBIE%20").await).await["pagination"]["total_items"],
+            request(&app, "?author=%20RUBIE%20").await.json()["pagination"]["total_items"],
             1
         );
         assert_eq!(
-            body(request(state.clone(), "?author=outdated-name").await).await["pagination"]["total_items"],
+            request(&app, "?author=outdated-name").await.json()["pagination"]["total_items"],
             0
         );
         assert_eq!(
-            body(request(state.clone(), "?author=missing").await).await["pagination"]["total_items"],
+            request(&app, "?author=missing").await.json()["pagination"]["total_items"],
             0
         );
         // Unknown specs do not match ranges; malformed JSON numbers also stay unknown.
@@ -299,14 +278,14 @@ mod tests {
                     serde_json::json!({"vehicle": {"power": "unknown"}}),
                 ),
             )
-            .exec(&state.database)
+            .exec(&database)
             .await?;
         assert_eq!(
-            body(request(state.clone(), "?min_power_kw=0").await).await["pagination"]["total_items"],
+            request(&app, "?min_power_kw=0").await.json()["pagination"]["total_items"],
             0
         );
         assert_eq!(
-            body(request(state.clone(), "?sort=power&per_page=100").await).await["items"]
+            request(&app, "?sort=power&per_page=100").await.json()["items"]
                 .as_array()
                 .unwrap()
                 .len(),
@@ -319,10 +298,9 @@ mod tests {
             "?min_mass_kg=2&max_mass_kg=1",
             "?sort=bogus",
         ] {
-            assert_eq!(
-                request(state.clone(), query).await.status(),
-                axum::http::StatusCode::BAD_REQUEST
-            );
+            request(&app, query)
+                .await
+                .assert_status(axum::http::StatusCode::BAD_REQUEST);
         }
         Ok(())
     }

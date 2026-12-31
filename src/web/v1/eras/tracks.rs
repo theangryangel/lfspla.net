@@ -1,12 +1,9 @@
 //! Track metadata endpoints scoped to an era.
 
 pub(crate) use crate::web::TrackSummary;
-use crate::web::{ApiError, ErrorResponse, ListResponse, WebState, extractors as extract};
+use crate::web::{Db, ErrorResponse, JsonResult, ListResponse, WebState, extractors as extract};
 use crate::web::{TrackLocationSummary, parse_known_vehicle};
-use axum::{
-    Json,
-    extract::{Query, State},
-};
+use axum::{Json, extract::Query};
 use lfsplanet_core::models::track::TrackOrder;
 use serde::Deserialize;
 use utoipa::IntoParams;
@@ -44,9 +41,9 @@ pub(super) fn router() -> OpenApiRouter<WebState> {
 )]
 pub(crate) async fn list_for_era(
     extract::Era(era): extract::Era,
-    State(state): State<WebState>,
+    Db(database): Db,
     Query(query): Query<TrackSearchQuery>,
-) -> Result<Json<ListResponse<TrackSummary>>, ApiError> {
+) -> JsonResult<ListResponse<TrackSummary>> {
     let vehicle = query
         .vehicle
         .as_deref()
@@ -56,17 +53,17 @@ pub(crate) async fn list_for_era(
     let tracks = era
         .tracks_for_vehicle(vehicle.as_ref(), query.is_drag)
         .in_catalogue_order()
-        .all(&state.database)
+        .all(&database)
         .await?;
     let attachments = crate::web::attachments::load(
-        &state.database,
+        &database,
         tracks
             .iter()
             .flat_map(|track| [track.image_attachment_id, track.outline_attachment_id])
             .flatten(),
     )
     .await?;
-    let locations = TrackLocationSummary::load(&state.database).await?;
+    let locations = TrackLocationSummary::load(&database).await?;
     Ok(Json(ListResponse::from(
         tracks
             .into_iter()

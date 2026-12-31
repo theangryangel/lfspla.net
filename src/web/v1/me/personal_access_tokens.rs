@@ -1,13 +1,10 @@
 //! Browser-managed personal access tokens for API clients.
 
 use crate::web::{
-    ApiError, ErrorResponse, ListResponse, WebState, extractors::BrowserAuthenticatedPlayer,
+    ApiError, ApiResult, Db, ErrorResponse, JsonResult, ListResponse,
+    extractors::BrowserAuthenticatedPlayer,
 };
-use axum::{
-    Json,
-    extract::{Path, State},
-    http::StatusCode,
-};
+use axum::{Json, extract::Path, http::StatusCode};
 use lfsplanet_core::models::personal_access_token::{
     self, Column as PersonalAccessTokenColumn, CreatePersonalAccessToken,
     Entity as PersonalAccessTokenEntity, Model as PersonalAccessToken,
@@ -61,15 +58,14 @@ pub(crate) struct CreatedPersonalAccessTokenResponse {
     )
 )]
 pub(crate) async fn list(
-    State(state): State<WebState>,
+    Db(database): Db,
     BrowserAuthenticatedPlayer(player): BrowserAuthenticatedPlayer,
-) -> Result<Json<ListResponse<PersonalAccessTokenResponse>>, ApiError> {
+) -> JsonResult<ListResponse<PersonalAccessTokenResponse>> {
     let tokens = player
         .find_related(PersonalAccessTokenEntity)
         .order_by_desc(PersonalAccessTokenColumn::CreatedAt)
-        .all(&state.database)
-        .await
-        .map_err(ApiError::database)?;
+        .all(&database)
+        .await?;
     Ok(Json(ListResponse::from(
         tokens.into_iter().map(Into::into).collect::<Vec<_>>(),
     )))
@@ -90,12 +86,12 @@ pub(crate) async fn list(
     )
 )]
 pub(crate) async fn create(
-    State(state): State<WebState>,
+    Db(database): Db,
     BrowserAuthenticatedPlayer(player): BrowserAuthenticatedPlayer,
     Json(request): Json<CreatePersonalAccessTokenRequest>,
-) -> Result<(StatusCode, Json<CreatedPersonalAccessTokenResponse>), ApiError> {
+) -> ApiResult<(StatusCode, Json<CreatedPersonalAccessTokenResponse>)> {
     let created = PersonalAccessToken::issue(
-        &state.database,
+        &database,
         player.id,
         CreatePersonalAccessToken {
             name: request.name,
@@ -140,12 +136,10 @@ pub(crate) async fn create(
 )]
 pub(crate) async fn revoke(
     Path(token_id): Path<i64>,
-    State(state): State<WebState>,
+    Db(database): Db,
     BrowserAuthenticatedPlayer(player): BrowserAuthenticatedPlayer,
-) -> Result<StatusCode, ApiError> {
-    let revoked = PersonalAccessToken::revoke(&state.database, player.id, token_id)
-        .await
-        .map_err(ApiError::database)?;
+) -> ApiResult {
+    let revoked = PersonalAccessToken::revoke(&database, player.id, token_id).await?;
     if !revoked {
         return Err(ApiError::not_found(
             "personal_access_token_not_found",

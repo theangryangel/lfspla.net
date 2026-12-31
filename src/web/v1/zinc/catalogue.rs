@@ -24,8 +24,8 @@ use utoipa_axum::{router::OpenApiRouter, routes};
 
 use super::{WebState, ZincCircuit, ZincFastestLap, ZincRaceLength};
 use crate::web::{
-    ApiError, ErrorResponse, ListResponse, PaginatedResponse, PaginationQuery, PlayerSummary,
-    TrackSummary, VehicleSummary,
+    ApiError, ErrorResponse, JsonResult, ListResponse, PaginatedResponse, PaginationQuery,
+    PlayerSummary, TrackSummary, VehicleSummary,
 };
 
 pub(super) fn router() -> OpenApiRouter<WebState> {
@@ -169,7 +169,7 @@ pub(crate) struct ZincComboResponse {
 )]
 pub(crate) async fn list_vehicles(
     State(state): State<WebState>,
-) -> Result<Json<ListResponse<ZincVehicleClass>>, ApiError> {
+) -> JsonResult<ListResponse<ZincVehicleClass>> {
     let class_rows = zinc_vehicle_class::Entity::find()
         .order_by_asc(zinc_vehicle_class::Column::SortOrder)
         .order_by_asc(zinc_vehicle_class::Column::Name)
@@ -245,7 +245,7 @@ pub(crate) async fn list_combos(
     Query(query): Query<ComboQuery>,
     Query(pagination): Query<PaginationQuery>,
     State(state): State<WebState>,
-) -> Result<Json<PaginatedResponse<ZincCombo>>, ApiError> {
+) -> JsonResult<PaginatedResponse<ZincCombo>> {
     let offset = pagination.offset()?;
     let combos_query = combo::Entity::find()
         .enabled()
@@ -328,7 +328,7 @@ pub(crate) async fn list_combos(
 pub(crate) async fn get_combo(
     Path(id): Path<String>,
     State(state): State<WebState>,
-) -> Result<Json<ZincComboResponse>, ApiError> {
+) -> JsonResult<ZincComboResponse> {
     let row = combo::Entity::find_by_id(id)
         .one(&state.database)
         .await?

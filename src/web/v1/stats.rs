@@ -1,8 +1,8 @@
 //! Public homepage totals and activity spotlights.
 use crate::web::v1::eras::response::Chart;
-use crate::web::{ApiError, ErrorResponse, PlayerSummary, WebState};
+use crate::web::{ApiError, Db, ErrorResponse, JsonResult, PlayerSummary, WebState};
 use crate::web::{TrackLocationSummary, TrackSummary, VehicleSummary, attachments::Attachment};
-use axum::{Json, extract::State};
+use axum::Json;
 use axum_response_cache::CacheLayer;
 use lfsplanet_core::models::team;
 use lfsplanet_hotlaps::models::site_stats::SiteStats;
@@ -71,16 +71,14 @@ pub(super) fn router() -> OpenApiRouter<WebState> {
 
 #[utoipa::path(get, path = "/api/v1/stats", operation_id = "get_stats", tag = "stats",
     responses((status = 200, description = "Site statistics", body = StatsResponse), (status = 500, description = "Statistics could not be loaded", body = ErrorResponse)))]
-pub(crate) async fn get_stats(
-    State(state): State<WebState>,
-) -> Result<Json<StatsResponse>, ApiError> {
-    let totals = SiteStats::load(&state.database).await?;
+pub(crate) async fn get_stats(Db(database): Db) -> JsonResult<StatsResponse> {
+    let totals = SiteStats::load(&database).await?;
     let (teams, zinc_rounds, zinc_entry_totals) = tokio::try_join!(
         team::Entity::find()
             .filter(team::Column::Status.eq(team::Status::Active))
-            .count(&state.database),
-        round::Entity::find().count(&state.database),
-        state.database.query_one_raw(Statement::from_string(
+            .count(&database),
+        round::Entity::find().count(&database),
+        database.query_one_raw(Statement::from_string(
             DbBackend::Postgres,
             "SELECT COUNT(DISTINCT player_id)::BIGINT AS racers, \
                     COALESCE(SUM(points), 0)::BIGINT AS points \
@@ -94,7 +92,7 @@ pub(crate) async fn get_stats(
         ),
         None => (0, 0),
     };
-    let locations = TrackLocationSummary::load(&state.database).await?;
+    let locations = TrackLocationSummary::load(&database).await?;
     let attachment = |id: Option<sea_orm::prelude::Uuid>, filename: Option<String>| {
         id.map(|id| Attachment::new(id, filename))
     };
