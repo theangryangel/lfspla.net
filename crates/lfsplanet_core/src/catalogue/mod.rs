@@ -1,15 +1,16 @@
 //! Tagged YAML catalogue documents.
 //!
-//! Every catalogue file names its `kind`. This module owns the kinds shared by
-//! every domain (`Badge`, `Location` and `Vehicle`) and the pieces each domain
-//! crate builds its own kinds from: [`SourceDefinition`], [`load::document`]
-//! and [`assets`]. Domain crates own their kinds (hotlaps owns `Era`), and the
-//! application composes every kind into one tagged document enum, applying
-//! these shared kinds first in one transaction under
+//! Every catalogue file names its `kind`. This module owns the shared kinds
+//! (`Badge`, `CommunityCard`, `Location` and `Vehicle`) and the pieces each
+//! domain crate builds its own kinds from: [`SourceDefinition`],
+//! [`load::document`] and [`assets`]. Domain crates own their kinds (hotlaps
+//! owns `Era`), and the application composes every kind into one tagged
+//! document enum, applying these shared kinds first in one transaction under
 //! [`crate::db::lock_catalogue_write`].
 
 pub mod assets;
 pub mod badges;
+pub mod community_cards;
 #[cfg(any(test, feature = "test-support"))]
 pub mod fixtures;
 pub mod load;
@@ -33,6 +34,7 @@ pub struct SourceDefinition<T> {
 #[serde(tag = "kind")]
 pub enum CatalogueDefinition {
     Badge(badges::BadgeDefinition),
+    CommunityCard(community_cards::CommunityCardDefinition),
     Location(locations::LocationDefinition),
     Vehicle(vehicles::VehicleDefinition),
 }
@@ -53,6 +55,14 @@ impl CatalogueDefinition {
                     .await?
                 {
                     applied.badges.push(definition.id.clone());
+                }
+            }
+            Self::CommunityCard(definition) => {
+                if definition
+                    .apply(transaction, object_store, dry_run, source)
+                    .await?
+                {
+                    applied.community_cards.push(definition.id.clone());
                 }
             }
             Self::Vehicle(definition) => {
@@ -77,6 +87,7 @@ impl CatalogueDefinition {
 #[derive(Debug, Default)]
 pub struct Applied {
     pub badges: Vec<String>,
+    pub community_cards: Vec<String>,
     pub locations: Vec<String>,
     pub tracks: Vec<String>,
     pub vehicles: Vec<String>,
@@ -85,6 +96,7 @@ pub struct Applied {
 impl Applied {
     pub fn is_empty(&self) -> bool {
         self.badges.is_empty()
+            && self.community_cards.is_empty()
             && self.locations.is_empty()
             && self.tracks.is_empty()
             && self.vehicles.is_empty()
@@ -92,6 +104,7 @@ impl Applied {
 
     fn extend(&mut self, other: Self) {
         self.badges.extend(other.badges);
+        self.community_cards.extend(other.community_cards);
         self.locations.extend(other.locations);
         self.tracks.extend(other.tracks);
         self.vehicles.extend(other.vehicles);

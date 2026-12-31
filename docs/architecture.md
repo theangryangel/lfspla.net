@@ -23,9 +23,13 @@ flowchart LR
 
 ## Workspace layout
 
-The binary (`src/`) owns HTTP routes, CLI commands, config loading, personal access tokens, and community cards. Domain models and workflows live in workspace crates:
+The workspace splits into three tiers plus two deployed binaries:
 
-Feature crates (`hotlaps`, `zinc`, `race_calendar`) depend on `lfsplanet_core` and never on each other. Shared migrations live in `migrations/` and are embedded by `lfsplanet_core::db::MIGRATOR`.
+- **Leaf libraries (`crates/`)**: self-contained parsers, clients, and infrastructure with zero internal `lfsplanet_*` dependencies (`lfsplanet_game_version_req`, `lfsplanet_jobs`, `lfsplanet_lfs_installations`, `lfsplanet_lfs_net_api`, `lfsplanet_lfs_net_leagues`, `lfsplanet_pubstat`, `lfsplanet_spr`, plus the standalone `lfsplanet_track_gen` SVG tool).
+- **Domain crates (`crates/`)**: `lfsplanet_core` owns shared SeaORM entities, catalogue primitives, storage, and database setup (`MIGRATOR` embeds `migrations/`). Vertical feature crates (`lfsplanet_hotlaps`, `lfsplanet_zinc`, `lfsplanet_race_calendar`) depend on `lfsplanet_core` and leaf crates, never on each other, and keep no Axum/HTTP dependencies. Each follows a consistent `models/`, `services/`, and `settings/` layout.
+- **Deployed binaries**:
+  - `lfsplanet` (`src/`): single web, background worker, and CLI binary. `src/web/` owns the Axum router, middleware, OpenAPI document, `/api/v1` endpoints, and `/api/pubstat` compatibility routes; `src/worker.rs` registers domain job processors with `lfsplanet_jobs`; `src/cli/` owns operator and maintenance commands; `src/catalogue.rs` composes catalogue YAML kinds across crates.
+  - `lfsplanet-zinc` (`crates/lfsplanet_zinc_insim`): standalone InSim server binary deployed independently so web updates never interrupt live races.
 
 ## Key workflows
 

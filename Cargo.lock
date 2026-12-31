@@ -2325,22 +2325,20 @@ dependencies = [
  "celes",
  "clap",
  "fake",
+ "flate2",
  "futures",
  "hex",
  "http-body-util",
  "insim_core",
- "lfsplanet_axum",
  "lfsplanet_core",
- "lfsplanet_core_api",
  "lfsplanet_hotlaps",
- "lfsplanet_hotlaps_api",
  "lfsplanet_jobs",
  "lfsplanet_lfs_installations",
  "lfsplanet_lfs_net_api",
- "lfsplanet_pubstat_api",
+ "lfsplanet_pubstat",
  "lfsplanet_race_calendar",
+ "lfsplanet_spr",
  "lfsplanet_zinc",
- "lfsplanet_zinc_api",
  "oauth2",
  "object_store",
  "rand 0.10.5",
@@ -2372,30 +2370,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "lfsplanet_axum"
-version = "0.1.0"
-dependencies = [
- "axum",
- "insim_core",
- "lfsplanet_core",
- "lfsplanet_lfs_net_api",
- "oauth2",
- "object_store",
- "sea-orm",
- "serde",
- "serde_json",
- "serde_urlencoded",
- "subtle",
- "thiserror 2.0.24",
- "time",
- "tokio",
- "tower-sessions",
- "tracing",
- "utoipa",
- "validator",
-]
-
-[[package]]
 name = "lfsplanet_core"
 version = "0.1.0"
 dependencies = [
@@ -2420,35 +2394,6 @@ dependencies = [
  "tracing",
  "url",
  "utoipa",
- "validator",
-]
-
-[[package]]
-name = "lfsplanet_core_api"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "axum",
- "celes",
- "http-body-util",
- "insim_core",
- "lfsplanet_axum",
- "lfsplanet_core",
- "lfsplanet_lfs_net_api",
- "object_store",
- "sea-orm",
- "serde",
- "serde_json",
- "sqlx",
- "strum",
- "time",
- "tokio",
- "tower",
- "tower-http 0.7.1",
- "tower-sessions",
- "tracing",
- "utoipa",
- "utoipa-axum",
  "validator",
 ]
 
@@ -2497,37 +2442,6 @@ dependencies = [
  "tracing",
  "url",
  "utoipa",
- "validator",
-]
-
-[[package]]
-name = "lfsplanet_hotlaps_api"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "axum",
- "axum-response-cache",
- "celes",
- "http-body-util",
- "insim_core",
- "lfsplanet_axum",
- "lfsplanet_core",
- "lfsplanet_hotlaps",
- "lfsplanet_lfs_net_api",
- "lfsplanet_spr",
- "object_store",
- "sea-orm",
- "serde",
- "serde_json",
- "serde_urlencoded",
- "sqlx",
- "time",
- "tokio",
- "tower",
- "tower-sessions",
- "tracing",
- "utoipa",
- "utoipa-axum",
  "validator",
 ]
 
@@ -2603,28 +2517,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "lfsplanet_pubstat_api"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "axum",
- "flate2",
- "insim_core",
- "lfsplanet_axum",
- "lfsplanet_core",
- "lfsplanet_hotlaps",
- "lfsplanet_pubstat",
- "sea-orm",
- "serde",
- "serde_json",
- "sqlx",
- "time",
- "tokio",
- "tower",
- "tower-http 0.7.1",
-]
-
-[[package]]
 name = "lfsplanet_race_calendar"
 version = "0.1.0"
 dependencies = [
@@ -2684,27 +2576,6 @@ dependencies = [
  "tokio",
  "tracing",
  "utoipa",
-]
-
-[[package]]
-name = "lfsplanet_zinc_api"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "axum",
- "insim_core",
- "lfsplanet_axum",
- "lfsplanet_core",
- "lfsplanet_zinc",
- "sea-orm",
- "serde",
- "serde_json",
- "sqlx",
- "time",
- "tokio",
- "tower",
- "utoipa",
- "utoipa-axum",
 ]
 
 [[package]]

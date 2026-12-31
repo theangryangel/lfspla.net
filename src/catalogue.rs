@@ -2,15 +2,15 @@
 //!
 //! [`Document`] lists every `kind` a catalogue file may have, so each file is
 //! parsed once and serde rejects unknown kinds. Shared kinds belong to
-//! [`lfsplanet_core::catalogue`], `Era` to hotlaps and `CommunityCard` to the
-//! web application, and each crate validates its own. The batch applies in one
-//! transaction, shared kinds first, as the others reference them.
+//! [`lfsplanet_core::catalogue`], `Era` to hotlaps, and ZINC kinds to zinc;
+//! each crate validates its own. The batch applies in one transaction, shared
+//! kinds first, as the others reference them.
 
-use crate::community_card::catalogue::{self as cards, CommunityCardDefinition, SourceCard};
 use anyhow::ensure;
 use lfsplanet_core::catalogue::{
     self as core, CatalogueDefinition, SourceDefinition, badges::BadgeDefinition,
-    locations::LocationDefinition, vehicles::VehicleDefinition,
+    community_cards::CommunityCardDefinition, locations::LocationDefinition,
+    vehicles::VehicleDefinition,
 };
 use lfsplanet_hotlaps::{
     era_slug::EraSlug,
@@ -44,7 +44,6 @@ enum Document {
 pub(crate) struct Batch {
     core: Vec<SourceDefinition<CatalogueDefinition>>,
     eras: Vec<EraSource>,
-    cards: Vec<SourceCard>,
     zinc_classes: Vec<SourceClasses>,
     zinc_tracks: Vec<SourceTrack>,
     zinc_events: Vec<SourceEvent>,
@@ -74,7 +73,10 @@ pub(crate) fn load(paths: &[PathBuf]) -> anyhow::Result<Batch> {
             }),
             Document::Era(definition) => batch.eras.push(SourceDefinition { source, definition }),
             Document::CommunityCard(definition) => {
-                batch.cards.push(SourceDefinition { source, definition });
+                batch.core.push(SourceDefinition {
+                    source,
+                    definition: CatalogueDefinition::CommunityCard(definition),
+                });
             }
             Document::ZincClasses(definition) => {
                 batch
@@ -95,7 +97,6 @@ pub(crate) fn load(paths: &[PathBuf]) -> anyhow::Result<Batch> {
     }
     core::load::validate(&batch.core)?;
     eras::load::prepare(&mut batch.eras)?;
-    cards::validate(&batch.cards)?;
     zinc::validate(&batch.zinc_classes, &batch.zinc_tracks)?;
     zinc::validate_events(&batch.zinc_events)?;
     Ok(batch)
@@ -105,7 +106,6 @@ pub(crate) fn load(paths: &[PathBuf]) -> anyhow::Result<Batch> {
 pub(crate) struct Applied {
     pub(crate) core: core::Applied,
     pub(crate) eras: Vec<EraSlug>,
-    pub(crate) cards: Vec<String>,
     pub(crate) zinc: zinc::Applied,
 }
 
@@ -113,7 +113,6 @@ pub(crate) struct Applied {
 pub(crate) struct Pending {
     core: core::Applied,
     eras: PendingEras,
-    cards: Vec<String>,
     zinc: zinc::Applied,
 }
 
@@ -123,7 +122,6 @@ impl Pending {
         Applied {
             core: self.core,
             eras: self.eras.applied,
-            cards: self.cards,
             zinc: self.zinc,
         }
     }
@@ -133,7 +131,6 @@ impl Pending {
         Ok(Applied {
             core: self.core,
             eras: self.eras.finish(database).await?,
-            cards: self.cards,
             zinc: self.zinc,
         })
     }
@@ -150,17 +147,11 @@ pub(crate) async fn apply_in(
     review: impl FnOnce(&[EraChange]) -> anyhow::Result<()>,
 ) -> anyhow::Result<Pending> {
     let core = core::seed_in(transaction, &batch.core, object_store, dry_run).await?;
-    let cards = cards::apply(transaction, &batch.cards, object_store, dry_run).await?;
     // Always runs: it also checks ranking badge references the shared kinds may break.
     let eras = eras::seed_in(transaction, &batch.eras, dry_run, review).await?;
     let mut zinc = zinc::apply(transaction, &batch.zinc_classes, &batch.zinc_tracks).await?;
     zinc.events = zinc::apply_events(transaction, &batch.zinc_events).await?;
-    Ok(Pending {
-        core,
-        eras,
-        cards,
-        zinc,
-    })
+    Ok(Pending { core, eras, zinc })
 }
 
 #[cfg(test)]
@@ -196,9 +187,8 @@ mod tests {
             ),
         ];
         let batch = load(&paths).unwrap();
-        assert_eq!(batch.core.len(), 2);
+        assert_eq!(batch.core.len(), 3);
         assert_eq!(batch.eras.len(), 1);
-        assert_eq!(batch.cards.len(), 1);
     }
 
     #[test]

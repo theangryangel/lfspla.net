@@ -12,7 +12,7 @@ pub(crate) fn run() -> anyhow::Result<()> {
 }
 
 fn document() -> anyhow::Result<String> {
-    let json = crate::api::openapi()
+    let json = crate::web::openapi()
         .to_pretty_json()
         .context("failed to serialize the OpenAPI document as JSON")?;
     Ok(format!("{json}\n"))
