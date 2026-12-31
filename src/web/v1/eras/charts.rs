@@ -3,7 +3,8 @@
 use super::response::Chart;
 
 use crate::web::{
-    ApiError, ErrorResponse, PaginatedResponse, PaginationQuery, WebState, extractors as extract,
+    ApiError, Db, ErrorResponse, JsonResult, PaginatedResponse, PaginationQuery, WebState,
+    extractors as extract,
     v1::hotlaps::{
         query::{controller_filter, country_filter},
         response::{Hotlap, RankingContribution, list_response},
@@ -11,7 +12,7 @@ use crate::web::{
 };
 use axum::{
     Json,
-    extract::{Path, Query, State},
+    extract::{Path, Query},
 };
 use lfsplanet_core::ordering::Ordering;
 use lfsplanet_hotlaps::models::{
@@ -104,18 +105,18 @@ pub(crate) async fn best(
     Path(path): Path<HotlapChartPath>,
     Query(query): Query<ChartHotlapQuery>,
     Query(pagination): Query<PaginationQuery>,
-    State(state): State<WebState>,
-) -> Result<Json<HotlapChartResponse>, ApiError> {
-    let era = extract::resolve_era(&state.database, &path.era).await?;
+    Db(database): Db,
+) -> JsonResult<HotlapChartResponse> {
+    let era = extract::resolve_era(&database, &path.era).await?;
     let chart = lfsplanet_hotlaps::models::Chart::find_combination(
-        &state.database,
+        &database,
         era.id,
         &path.track.to_ascii_uppercase(),
         &path.vehicle.to_ascii_uppercase(),
     )
     .await?
     .ok_or_else(|| ApiError::not_found("chart_not_found", "Chart"))?;
-    let chart_response = Chart::load_one(&state.database, &era, &chart).await?;
+    let chart_response = Chart::load_one(&database, &era, &chart).await?;
     let mut filters = HotlapListFilters::for_chart(&chart);
     filters.country = country_filter(query.country.as_deref())?;
     filters.controller = controller_filter(query.controller.as_deref())?;
@@ -126,7 +127,7 @@ pub(crate) async fn best(
     filters.brake_help = query.brake_help;
     filters.abs_enabled = query.abs_enabled;
     let page = HotlapModel::list(
-        &state.database,
+        &database,
         filters,
         HotlapListPage {
             column: query.column,
@@ -138,7 +139,7 @@ pub(crate) async fn best(
     .await
     .map_err(crate::web::v1::hotlaps::response::hotlap_list_error)?;
     let record_page = HotlapModel::list(
-        &state.database,
+        &database,
         HotlapListFilters {
             rank: Some(1),
             ..HotlapListFilters::for_chart(&chart)
@@ -157,7 +158,7 @@ pub(crate) async fn best(
         .as_ref()
         .map_or_default(|contributions| contributions.iter().cloned().map(Into::into).collect());
     let attachments = crate::web::v1::hotlaps::load_for_hotlaps(
-        &state.database,
+        &database,
         page.entries
             .iter()
             .chain(&record_page.entries)
@@ -201,7 +202,6 @@ mod tests {
             .one(&database)
             .await?
             .unwrap();
-        let state = WebState::for_tests(database);
         // Pending uploads do not provide a world record.
         let load = |search: &str| {
             best(
@@ -212,11 +212,11 @@ mod tests {
                 }),
                 Query(serde_urlencoded::from_str::<ChartHotlapQuery>(search).unwrap()),
                 Query(serde_urlencoded::from_str::<PaginationQuery>(search).unwrap()),
-                State(state.clone()),
+                Db(database.clone()),
             )
         };
         assert!(load("").await?.0.world_record.is_none());
-        HotlapModel::validate_owned_for_testing(&state.database, original.id, original.player_id)
+        HotlapModel::validate_owned_for_testing(&database, original.id, original.player_id)
             .await?
             .unwrap();
         for search in [
@@ -246,7 +246,7 @@ mod tests {
             assert_eq!(json["player"]["lfs_username"], "worker-test");
             assert!(json["player"]["badges"].is_array());
         }
-        HotlapModel::delete_owned(&state.database, original.id, original.player_id)
+        HotlapModel::delete_owned(&database, original.id, original.player_id)
             .await?
             .unwrap();
         assert!(load("").await?.0.world_record.is_none());

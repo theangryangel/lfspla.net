@@ -5,7 +5,7 @@ mod manage;
 
 use axum::{
     Json,
-    extract::{Path, Query, State},
+    extract::{Path, Query},
     http::StatusCode,
 };
 use sea_orm::{EntityTrait, PaginatorTrait, QuerySelect};
@@ -14,8 +14,8 @@ use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::{router::OpenApiRouter, routes};
 
 use crate::web::{
-    ApiError, ErrorResponse, PaginatedResponse, PaginationQuery, PlayerSummary, TeamSummary,
-    WebState, extractors::AuthenticatedPlayer,
+    ApiError, Db, ErrorResponse, JsonResult, PaginatedResponse, PaginationQuery, PlayerSummary,
+    TeamSummary, WebState, extractors::AuthenticatedPlayer,
 };
 use lfsplanet_core::models::team::{self, TeamError, TeamFilter, TeamOrder, member};
 
@@ -74,9 +74,9 @@ pub(crate) struct TeamResponse {
 pub(crate) async fn list_teams(
     Query(query): Query<TeamQuery>,
     Query(pagination): Query<PaginationQuery>,
-    State(state): State<WebState>,
+    Db(database): Db,
     viewer: Option<AuthenticatedPlayer>,
-) -> Result<Json<PaginatedResponse<TeamSummary>>, ApiError> {
+) -> JsonResult<PaginatedResponse<TeamSummary>> {
     let offset = pagination.offset()?;
     let mut teams = team::Entity::find();
     if query.mine {
@@ -100,11 +100,7 @@ pub(crate) async fn list_teams(
     if let Some(accepts) = query.accepts_applications {
         teams = teams.accepting_applications(accepts);
     }
-    let total_items = teams
-        .clone()
-        .count(&state.database)
-        .await
-        .map_err(ApiError::database)?;
+    let total_items = teams.clone().count(&database).await?;
     if pagination.per_page == 0 {
         return Ok(Json(pagination.response(Vec::new(), total_items)));
     }
@@ -112,12 +108,9 @@ pub(crate) async fn list_teams(
         .in_name_order()
         .offset(offset)
         .limit(pagination.per_page)
-        .all(&state.database)
-        .await
-        .map_err(ApiError::database)?;
-    let counts = team::Model::member_counts(&state.database, teams.iter().map(|team| team.id))
-        .await
-        .map_err(ApiError::database)?;
+        .all(&database)
+        .await?;
+    let counts = team::Model::member_counts(&database, teams.iter().map(|team| team.id)).await?;
     Ok(Json(PaginatedResponse {
         items: teams
             .into_iter()
@@ -138,18 +131,13 @@ pub(crate) async fn list_teams(
         (status = 404, description = "Team not found", body = ErrorResponse)
     )
 )]
-pub(crate) async fn get_team(
-    Path(id): Path<i64>,
-    State(state): State<WebState>,
-) -> Result<Json<TeamResponse>, ApiError> {
+pub(crate) async fn get_team(Path(id): Path<i64>, Db(database): Db) -> JsonResult<TeamResponse> {
     let team = team::Entity::find_by_id(id)
-        .one(&state.database)
-        .await
-        .map_err(ApiError::database)?
+        .one(&database)
+        .await?
         .ok_or(TeamError::NotFound)?;
-    let members: Vec<_> = member::Model::roster(&state.database, id)
-        .await
-        .map_err(ApiError::database)?
+    let members: Vec<_> = member::Model::roster(&database, id)
+        .await?
         .into_iter()
         .map(|(role, player)| TeamMemberResponse {
             player: player.into(),

@@ -1,12 +1,9 @@
 //! Public player search.
 
 use crate::web::{
-    ApiError, ErrorResponse, PaginatedResponse, PaginationQuery, PlayerSummary, WebState,
+    Db, ErrorResponse, JsonResult, PaginatedResponse, PaginationQuery, PlayerSummary,
 };
-use axum::{
-    Json,
-    extract::{Query, State},
-};
+use axum::{Json, extract::Query};
 use lfsplanet_core::models::player::{
     Column as PlayerColumn, Entity as PlayerEntity, PlayerFilter,
 };
@@ -43,8 +40,8 @@ pub(crate) struct PlayerSearchQuery {
 pub(crate) async fn search(
     Query(query): Query<PlayerSearchQuery>,
     Query(pagination): Query<PaginationQuery>,
-    State(state): State<WebState>,
-) -> Result<Json<PaginatedResponse<PlayerSummary>>, ApiError> {
+    Db(database): Db,
+) -> JsonResult<PaginatedResponse<PlayerSummary>> {
     let offset = pagination.offset()?;
     let mut players = PlayerEntity::find();
     if let Some(query) = query.q.as_deref().map(str::trim).filter(|q| !q.is_empty()) {
@@ -68,11 +65,7 @@ pub(crate) async fn search(
             PlayerColumn::Id.not_in_subquery(authors)
         });
     }
-    let total_items = players
-        .clone()
-        .count(&state.database)
-        .await
-        .map_err(ApiError::database)?;
+    let total_items = players.clone().count(&database).await?;
     if pagination.per_page == 0 {
         return Ok(Json(pagination.response(Vec::new(), total_items)));
     }
@@ -81,9 +74,8 @@ pub(crate) async fn search(
         .order_by_asc(PlayerColumn::Id)
         .offset(offset)
         .limit(pagination.per_page)
-        .all(&state.database)
-        .await
-        .map_err(ApiError::database)?;
+        .all(&database)
+        .await?;
 
     Ok(Json(PaginatedResponse {
         items: matches.into_iter().map(PlayerSummary::from).collect(),

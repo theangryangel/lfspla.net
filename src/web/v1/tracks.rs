@@ -1,13 +1,10 @@
 //! Public track catalogue, independent of era chart selections.
 
 use crate::web::{
-    ApiError, ErrorResponse, PaginatedResponse, PaginationQuery, TrackLocationSummary,
+    Db, ErrorResponse, JsonResult, PaginatedResponse, PaginationQuery, TrackLocationSummary,
     TrackSummary, WebState, attachments as attachment_summary,
 };
-use axum::{
-    Json,
-    extract::{Query, State},
-};
+use axum::{Json, extract::Query};
 use lfsplanet_core::models::track::{Entity, TrackFilter, TrackOrder};
 use sea_orm::{ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter, QuerySelect};
 use serde::Deserialize;
@@ -41,8 +38,8 @@ pub(crate) fn router() -> OpenApiRouter<WebState> {
 pub(crate) async fn list_tracks(
     Query(query): Query<TrackQuery>,
     Query(pagination): Query<PaginationQuery>,
-    State(state): State<WebState>,
-) -> Result<Json<PaginatedResponse<TrackSummary>>, ApiError> {
+    Db(database): Db,
+) -> JsonResult<PaginatedResponse<TrackSummary>> {
     let offset = pagination.offset()?;
     let mut tracks = Entity::find().name_or_id_contains(query.q.as_deref().unwrap_or(""));
     if let Some(location) = query.location {
@@ -51,7 +48,7 @@ pub(crate) async fn list_tracks(
                 .eq(location.trim().to_ascii_uppercase()),
         );
     }
-    let total_items = tracks.clone().count(&state.database).await?;
+    let total_items = tracks.clone().count(&database).await?;
     if pagination.per_page == 0 {
         return Ok(Json(pagination.response(Vec::new(), total_items)));
     }
@@ -59,17 +56,17 @@ pub(crate) async fn list_tracks(
         .in_catalogue_order()
         .offset(offset)
         .limit(pagination.per_page)
-        .all(&state.database)
+        .all(&database)
         .await?;
     let attachments = attachment_summary::load(
-        &state.database,
+        &database,
         tracks
             .iter()
             .flat_map(|track| [track.image_attachment_id, track.outline_attachment_id])
             .flatten(),
     )
     .await?;
-    let locations = TrackLocationSummary::load(&state.database).await?;
+    let locations = TrackLocationSummary::load(&database).await?;
     let items = tracks
         .into_iter()
         .map(|track| TrackSummary::from_record(track, &attachments, &locations))

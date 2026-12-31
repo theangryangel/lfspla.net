@@ -1,18 +1,83 @@
-//! Request extractors for resolved API resources and caller credentials.
+//! Request extractors for database access, validated input, resolved resources, and caller credentials.
 
 pub(crate) use crate::web::credentials::{
     AuthenticatedPlayer, BrowserAuthenticatedPlayer, csrf_token,
 };
 
-use crate::web::ApiError;
+use std::convert::Infallible;
+
 use axum::{
-    extract::{FromRef, FromRequestParts, Path},
+    Json,
+    extract::{FromRef, FromRequest, FromRequestParts, Path, Query, Request},
     http::{StatusCode, request::Parts},
     response::{IntoResponse, Response},
 };
 use insim_core::vehicle::Vehicle;
 use sea_orm::DatabaseConnection;
-use serde::Deserialize;
+use serde::{Deserialize, de::DeserializeOwned};
+use validator::Validate;
+
+use crate::web::ApiError;
+
+/// Shared database connection extracted from router state via [`FromRef`].
+pub struct Db(pub DatabaseConnection);
+
+impl<S> FromRequestParts<S> for Db
+where
+    S: Send + Sync,
+    DatabaseConnection: FromRef<S>,
+{
+    type Rejection = Infallible;
+
+    fn from_request_parts(
+        _parts: &mut Parts,
+        state: &S,
+    ) -> impl std::future::Future<Output = Result<Self, Self::Rejection>> + Send {
+        std::future::ready(Ok(Self(DatabaseConnection::from_ref(state))))
+    }
+}
+
+/// Deserializes a query string and validates it with [`Validate`].
+pub struct ValidQuery<T>(pub T);
+
+impl<S, T> FromRequestParts<S> for ValidQuery<T>
+where
+    S: Send + Sync,
+    T: DeserializeOwned + Validate,
+{
+    type Rejection = Response;
+
+    async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
+        let Query(value) = Query::<T>::from_request_parts(parts, state)
+            .await
+            .map_err(IntoResponse::into_response)?;
+        value
+            .validate()
+            .map_err(|errors| ApiError::from(errors).into_response())?;
+        Ok(Self(value))
+    }
+}
+
+/// Deserializes a JSON request body and validates it with [`Validate`].
+pub struct ValidJson<T>(pub T);
+
+impl<S, T> FromRequest<S> for ValidJson<T>
+where
+    S: Send + Sync,
+    T: DeserializeOwned + Validate,
+{
+    type Rejection = Response;
+
+    async fn from_request(request: Request, state: &S) -> Result<Self, Self::Rejection> {
+        let Json(value) = Json::<T>::from_request(request, state)
+            .await
+            .map_err(IntoResponse::into_response)?;
+        value
+            .validate()
+            .map_err(|errors| ApiError::from(errors).into_response())?;
+        Ok(Self(value))
+    }
+}
 
 /// A player resolved from the route's `{lfs_username}` path parameter.
 pub struct Player(pub lfsplanet_core::models::Player);
@@ -84,8 +149,7 @@ pub async fn resolve_era(
         .parse::<lfsplanet_hotlaps::era_slug::EraSlug>()
         .map_err(|_| ApiError::not_found("era_not_found", "Era"))?;
     lfsplanet_hotlaps::models::Era::find_by_slug(database, &slug)
-        .await
-        .map_err(ApiError::database)?
+        .await?
         .ok_or_else(|| ApiError::not_found("era_not_found", "Era"))
 }
 
@@ -103,5 +167,55 @@ pub fn parse_known_vehicle(code: &str) -> Result<Vehicle, ApiError> {
         ))
     } else {
         Ok(vehicle)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::web::test_util::TestApp;
+    use axum::{
+        Router,
+        routing::{get, post},
+    };
+    use serde_json::json;
+
+    #[derive(Debug, Deserialize, Validate)]
+    struct SampleInput {
+        #[validate(range(min = 1, max = 10))]
+        limit: u32,
+    }
+
+    async fn query_handler(ValidQuery(input): ValidQuery<SampleInput>) -> String {
+        input.limit.to_string()
+    }
+
+    async fn json_handler(ValidJson(input): ValidJson<SampleInput>) -> String {
+        input.limit.to_string()
+    }
+
+    #[tokio::test]
+    async fn valid_extractors_accept_valid_and_reject_invalid_inputs() {
+        let app = TestApp::from_router(
+            Router::new()
+                .route("/q", get(query_handler))
+                .route("/j", post(json_handler)),
+        );
+
+        let ok_q = app.get("/q?limit=5").send().await;
+        ok_q.assert_status(StatusCode::OK);
+        assert_eq!(ok_q.text(), "5");
+
+        let bad_q = app.get("/q?limit=99").send().await;
+        bad_q.assert_status(StatusCode::BAD_REQUEST);
+        assert_eq!(bad_q.json()["error"]["code"], "validation_error");
+
+        let ok_j = app.post("/j").json(&json!({ "limit": 3 })).send().await;
+        ok_j.assert_status(StatusCode::OK);
+        assert_eq!(ok_j.text(), "3");
+
+        let bad_j = app.post("/j").json(&json!({ "limit": 0 })).send().await;
+        bad_j.assert_status(StatusCode::BAD_REQUEST);
+        assert_eq!(bad_j.json()["error"]["code"], "validation_error");
     }
 }

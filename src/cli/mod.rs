@@ -87,9 +87,8 @@ pub(crate) enum Command {
 pub(super) async fn connect(
     args: &Args,
 ) -> anyhow::Result<(crate::settings::Settings, sea_orm::DatabaseConnection)> {
-    let settings = crate::settings::Settings::load(&args.config)?;
-    let database = lfsplanet_core::db::connect(&settings.database, 2).await?;
-    Ok((settings, database))
+    let planet = crate::Planet::connect(&args.config, 2).await?;
+    Ok((planet.settings, planet.database))
 }
 
 /// Dispatches one parsed command.

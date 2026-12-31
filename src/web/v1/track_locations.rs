@@ -1,13 +1,10 @@
 //! Public locations and their authored catalogue metadata.
 
 use crate::web::{
-    ApiError, ErrorResponse, ListResponse, TrackLocationSummary, WebState,
+    ApiError, Db, ErrorResponse, JsonResult, ListResponse, TrackLocationSummary, WebState,
     attachments as attachment_summary,
 };
-use axum::{
-    Json,
-    extract::{Path, State},
-};
+use axum::{Json, extract::Path};
 use utoipa_axum::{router::OpenApiRouter, routes};
 pub(crate) fn router() -> OpenApiRouter<WebState> {
     OpenApiRouter::new()
@@ -26,9 +23,9 @@ pub(crate) fn router() -> OpenApiRouter<WebState> {
     )
 )]
 pub(crate) async fn list_track_locations(
-    State(state): State<WebState>,
-) -> Result<Json<ListResponse<TrackLocationSummary>>, ApiError> {
-    let mut locations = TrackLocationSummary::load(&state.database)
+    Db(database): Db,
+) -> JsonResult<ListResponse<TrackLocationSummary>> {
+    let mut locations = TrackLocationSummary::load(&database)
         .await?
         .into_values()
         .collect::<Vec<_>>();
@@ -54,16 +51,15 @@ pub(crate) async fn list_track_locations(
 )]
 pub(crate) async fn get_track_location(
     Path(code): Path<String>,
-    State(state): State<WebState>,
-) -> Result<Json<TrackLocationSummary>, ApiError> {
+    Db(database): Db,
+) -> JsonResult<TrackLocationSummary> {
     use sea_orm::EntityTrait;
     let location =
         lfsplanet_core::models::track::location::Entity::find_by_id(code.to_ascii_uppercase())
-            .one(&state.database)
+            .one(&database)
             .await?
             .ok_or_else(|| ApiError::not_found("track_location_not_found", "Track location"))?;
-    let attachments =
-        attachment_summary::load(&state.database, location.image_attachment_id).await?;
+    let attachments = attachment_summary::load(&database, location.image_attachment_id).await?;
     Ok(Json(TrackLocationSummary::from_record(
         location,
         &attachments,

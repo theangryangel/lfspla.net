@@ -3,7 +3,7 @@
 mod personal_access_tokens;
 
 use crate::web::{
-    ApiError, ErrorResponse, Patch, PlayerSummary, WebState,
+    ApiError, Db, ErrorResponse, JsonResult, Patch, PlayerSummary, WebState,
     extractors::{AuthenticatedPlayer, BrowserAuthenticatedPlayer, csrf_token},
 };
 use axum::{
@@ -86,7 +86,7 @@ pub(crate) async fn get(
     headers: HeaderMap,
     player: Option<AuthenticatedPlayer>,
     session: Session,
-) -> Result<Json<MeResponse>, ApiError> {
+) -> JsonResult<MeResponse> {
     let player = player.map(|AuthenticatedPlayer(player)| player);
     let issue_csrf_token = !headers.contains_key(header::AUTHORIZATION);
     let allow_uploads =
@@ -132,16 +132,16 @@ pub(crate) async fn get(
     )
 )]
 pub(crate) async fn update(
-    State(state): State<WebState>,
+    Db(database): Db,
     BrowserAuthenticatedPlayer(player): BrowserAuthenticatedPlayer,
     Json(request): Json<UpdateMeRequest>,
-) -> Result<Json<PlayerSummary>, ApiError> {
+) -> JsonResult<PlayerSummary> {
     let profile_links = request.resolve_links(player.profile_links.clone())?;
     let (country_code, flag_code) =
         request.resolve(player.country_code.map(|code| code.0), player.flag_code)?;
     let updated = player
         .update_preferences(
-            &state.database,
+            &database,
             country_code.map(CountryCode),
             flag_code,
             profile_links,

@@ -1,8 +1,8 @@
 //! Era-wide holders of current individual-chart world records.
 
 use crate::web::{
-    ApiError, ErrorResponse, PaginatedResponse, PaginationQuery, PlayerSummary, WebState,
-    extractors as extract,
+    ApiError, Db, ErrorResponse, JsonResult, PaginatedResponse, PaginationQuery, PlayerSummary,
+    WebState, extractors as extract,
 };
 use axum::{
     Json,
@@ -58,12 +58,10 @@ fn paginate_vec<T>(items: Vec<T>, offset: u64, per_page: u64) -> (Vec<T>, u64) {
 pub(crate) async fn nations(
     extract::Era(era): extract::Era,
     Query(pagination): Query<PaginationQuery>,
-    State(state): State<WebState>,
-) -> Result<Json<PaginatedResponse<NationWorldRecordHolderResponse>>, ApiError> {
+    Db(database): Db,
+) -> JsonResult<PaginatedResponse<NationWorldRecordHolderResponse>> {
     let offset = pagination.offset()?;
-    let holders = era
-        .list_nation_world_record_holders(&state.database)
-        .await?;
+    let holders = era.list_nation_world_record_holders(&database).await?;
     let (page, total) = paginate_vec(holders, offset, pagination.per_page);
     let items = page
         .into_iter()
@@ -90,7 +88,7 @@ pub(crate) async fn teams(
     extract::Era(era): extract::Era,
     Query(pagination): Query<PaginationQuery>,
     State(state): State<WebState>,
-) -> Result<Json<PaginatedResponse<TeamWorldRecordHolderResponse>>, ApiError> {
+) -> JsonResult<PaginatedResponse<TeamWorldRecordHolderResponse>> {
     let offset = pagination.offset()?;
     let transaction = state.read_transaction().await?;
     let holders = era.list_team_world_record_holders(&transaction).await?;
@@ -136,7 +134,7 @@ pub(crate) async fn list(
     extract::Era(era): extract::Era,
     Query(pagination): Query<PaginationQuery>,
     State(state): State<WebState>,
-) -> Result<Json<PaginatedResponse<WorldRecordHolderResponse>>, ApiError> {
+) -> JsonResult<PaginatedResponse<WorldRecordHolderResponse>> {
     let offset = pagination.offset()?;
     let transaction = state.read_transaction().await?;
     // Reuse the chart podium rules and the shared ranker so this table, the
@@ -173,16 +171,13 @@ pub(crate) async fn list(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use crate::web::test_util::TestApp;
     use axum::http::StatusCode;
     use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
 
-    async fn get(app: &axum::Router, suffix: &str) -> (StatusCode, serde_json::Value) {
-        crate::web::get_json(
-            app,
-            &format!("/api/v1/eras/2026-09-23/world-records{suffix}"),
-        )
-        .await
+    async fn get(app: &TestApp, suffix: &str) -> (StatusCode, serde_json::Value) {
+        app.get_json(format!("/api/v1/eras/2026-09-23/world-records{suffix}"))
+            .await
     }
 
     #[sqlx::test(migrator = "lfsplanet_core::db::MIGRATOR")]
@@ -194,7 +189,7 @@ mod tests {
             .execute(&pool)
             .await?;
         let database = sea_orm::SqlxPostgresConnector::from_sqlx_postgres_pool(pool.clone());
-        let app = crate::web::test_router(WebState::for_tests(database.clone()));
+        let app = TestApp::for_database(database.clone());
         assert_eq!(get(&app, "/teams").await.1["items"], serde_json::json!([]));
         assert_eq!(
             get(&app, "/nations").await.1["items"],

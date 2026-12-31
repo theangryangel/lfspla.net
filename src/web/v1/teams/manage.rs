@@ -1,15 +1,11 @@
 //! Owner and member actions on a team. The workflows live in `models::team`.
 
-use axum::{
-    Json,
-    extract::{Path, State},
-    http::StatusCode,
-};
+use axum::{Json, extract::Path, http::StatusCode};
 use serde::Deserialize;
 use utoipa::ToSchema;
 
 use super::TeamSummary;
-use crate::web::{ApiError, ErrorResponse, WebState, extractors::AuthenticatedPlayer};
+use crate::web::{ApiResult, Db, ErrorResponse, extractors::AuthenticatedPlayer};
 use lfsplanet_core::models::team::{self, TeamDetails, member};
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -45,11 +41,11 @@ impl From<TeamDetailsRequest> for TeamDetails {
         (status = 401, body = ErrorResponse, description = "Sign in required"),
         (status = 403, body = ErrorResponse, description = "Invalid CSRF token")))]
 pub(crate) async fn create_team(
-    State(state): State<WebState>,
+    Db(database): Db,
     AuthenticatedPlayer(player): AuthenticatedPlayer,
     Json(request): Json<TeamDetailsRequest>,
-) -> Result<(StatusCode, Json<TeamSummary>), ApiError> {
-    let team = team::Model::create(&state.database, player.id, request.into()).await?;
+) -> ApiResult<(StatusCode, Json<TeamSummary>)> {
+    let team = team::Model::create(&database, player.id, request.into()).await?;
     tracing::info!(player_id = player.id, team_id = team.id, "team created");
     Ok((StatusCode::CREATED, Json(TeamSummary::new(team, 1))))
 }
@@ -63,11 +59,11 @@ pub(crate) async fn create_team(
         (status = 404, body = ErrorResponse, description = "Team not found"), (status = 409, body = ErrorResponse, description = "Disbanded team cannot accept applications")))]
 pub(crate) async fn update_team(
     Path(id): Path<i64>,
-    State(state): State<WebState>,
+    Db(database): Db,
     AuthenticatedPlayer(player): AuthenticatedPlayer,
     Json(request): Json<TeamDetailsRequest>,
-) -> Result<StatusCode, ApiError> {
-    team::Model::update(&state.database, id, player.id, request.into()).await?;
+) -> ApiResult {
+    team::Model::update(&database, id, player.id, request.into()).await?;
     tracing::info!(player_id = player.id, team_id = id, "team updated");
     Ok(StatusCode::NO_CONTENT)
 }
@@ -86,11 +82,11 @@ pub(crate) struct TeamStatusRequest {
         (status = 403, body = ErrorResponse, description = "Owner required"), (status = 404, body = ErrorResponse, description = "Team not found")))]
 pub(crate) async fn set_team_status(
     Path(id): Path<i64>,
-    State(state): State<WebState>,
+    Db(database): Db,
     AuthenticatedPlayer(player): AuthenticatedPlayer,
     Json(request): Json<TeamStatusRequest>,
-) -> Result<StatusCode, ApiError> {
-    team::Model::set_status(&state.database, id, player.id, request.status).await?;
+) -> ApiResult {
+    team::Model::set_status(&database, id, player.id, request.status).await?;
     tracing::info!(player_id = player.id, team_id = id, status = ?request.status, "team status changed");
     Ok(StatusCode::NO_CONTENT)
 }
@@ -103,10 +99,10 @@ pub(crate) async fn set_team_status(
         (status = 404, body = ErrorResponse, description = "Membership not found"), (status = 409, body = ErrorResponse, description = "Last owner cannot leave")))]
 pub(crate) async fn remove_team_member(
     Path((id, target)): Path<(i64, i64)>,
-    State(state): State<WebState>,
+    Db(database): Db,
     AuthenticatedPlayer(player): AuthenticatedPlayer,
-) -> Result<StatusCode, ApiError> {
-    member::Model::remove(&state.database, id, player.id, target).await?;
+) -> ApiResult {
+    member::Model::remove(&database, id, player.id, target).await?;
     tracing::info!(
         player_id = player.id,
         team_id = id,
@@ -133,11 +129,11 @@ pub(crate) struct TeamMemberRoleRequest {
         (status = 409, body = ErrorResponse, description = "Last owner cannot be demoted")))]
 pub(crate) async fn set_team_member_role(
     Path((id, target)): Path<(i64, i64)>,
-    State(state): State<WebState>,
+    Db(database): Db,
     AuthenticatedPlayer(player): AuthenticatedPlayer,
     Json(request): Json<TeamMemberRoleRequest>,
-) -> Result<StatusCode, ApiError> {
-    member::Model::set_role(&state.database, id, player.id, target, request.role).await?;
+) -> ApiResult {
+    member::Model::set_role(&database, id, player.id, target, request.role).await?;
     tracing::info!(player_id = player.id, team_id = id, member_id = target, role = ?request.role, "team member role changed");
     Ok(StatusCode::NO_CONTENT)
 }
@@ -157,11 +153,11 @@ pub(crate) struct TransferTeamOwnershipRequest {
         (status = 403, body = ErrorResponse, description = "Owner required"), (status = 404, body = ErrorResponse, description = "Member not found")))]
 pub(crate) async fn transfer_team_ownership(
     Path(id): Path<i64>,
-    State(state): State<WebState>,
+    Db(database): Db,
     AuthenticatedPlayer(player): AuthenticatedPlayer,
     Json(request): Json<TransferTeamOwnershipRequest>,
-) -> Result<StatusCode, ApiError> {
-    team::Model::transfer_ownership(&state.database, id, player.id, request.player_id).await?;
+) -> ApiResult {
+    team::Model::transfer_ownership(&database, id, player.id, request.player_id).await?;
     tracing::info!(
         player_id = player.id,
         team_id = id,

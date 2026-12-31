@@ -2,10 +2,9 @@ mod generate;
 mod persist;
 mod zinc;
 
-use crate::{cli::Args, settings::Settings};
+use crate::{Planet, cli::Args};
 use anyhow::ensure;
 use clap::Args as ClapArgs;
-use lfsplanet_core::db;
 #[derive(Clone, Debug, Eq, PartialEq, ClapArgs)]
 pub(crate) struct DemoArgs {
     /// Confirm database writes.
@@ -30,9 +29,9 @@ pub(crate) struct DemoArgs {
 
 pub(crate) async fn run(args: &Args, options: &DemoArgs) -> anyhow::Result<()> {
     ensure!(options.yes, "generating demo data requires --yes");
-    let settings = Settings::load(&args.config)?;
     eprintln!("Connecting to the database for demo generation...");
-    let database = db::connect(&settings.database, 2).await?;
+    let planet = Planet::connect(&args.config, 2).await?;
+    let database = planet.database;
     if !options.zinc_only {
         let count = persist::populate(&database, options).await?;
         println!(

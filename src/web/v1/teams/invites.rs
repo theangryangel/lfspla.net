@@ -1,16 +1,12 @@
 //! Invitation secrets are returned once. The workflows live in `models::team::invite`.
 
-use axum::{
-    Json,
-    extract::{Path, State},
-    http::StatusCode,
-};
+use axum::{Json, extract::Path, http::StatusCode};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
 use super::TeamSummary;
 use crate::web::{
-    ApiError, ErrorResponse, ListResponse, WebState, extractors::AuthenticatedPlayer,
+    ApiResult, Db, ErrorResponse, JsonResult, ListResponse, extractors::AuthenticatedPlayer,
 };
 use lfsplanet_core::models::team::invite::{self, CreateTeamInvite};
 
@@ -71,10 +67,10 @@ pub(crate) struct TeamInvitePreview {
         (status = 401, body = ErrorResponse, description = "Sign in required"), (status = 403, body = ErrorResponse, description = "Owner required")))]
 pub(crate) async fn list_team_invites(
     Path(id): Path<i64>,
-    State(state): State<WebState>,
+    Db(database): Db,
     AuthenticatedPlayer(player): AuthenticatedPlayer,
-) -> Result<Json<ListResponse<TeamInviteResponse>>, ApiError> {
-    let records = invite::Model::list(&state.database, id, player.id).await?;
+) -> JsonResult<ListResponse<TeamInviteResponse>> {
+    let records = invite::Model::list(&database, id, player.id).await?;
     Ok(Json(ListResponse::from(
         records.into_iter().map(Into::into).collect::<Vec<_>>(),
     )))
@@ -90,12 +86,12 @@ pub(crate) async fn list_team_invites(
         (status = 409, body = ErrorResponse, description = "Team is disbanded")))]
 pub(crate) async fn create_team_invite(
     Path(id): Path<i64>,
-    State(state): State<WebState>,
+    Db(database): Db,
     AuthenticatedPlayer(player): AuthenticatedPlayer,
     Json(request): Json<CreateTeamInviteRequest>,
-) -> Result<(StatusCode, Json<CreatedTeamInviteResponse>), ApiError> {
+) -> ApiResult<(StatusCode, Json<CreatedTeamInviteResponse>)> {
     let issued = invite::Model::issue(
-        &state.database,
+        &database,
         id,
         player.id,
         CreateTeamInvite {
@@ -126,10 +122,10 @@ pub(crate) async fn create_team_invite(
         (status = 403, body = ErrorResponse, description = "Owner required"), (status = 404, body = ErrorResponse, description = "Invitation not found")))]
 pub(crate) async fn revoke_team_invite(
     Path((id, invite_id)): Path<(i64, i64)>,
-    State(state): State<WebState>,
+    Db(database): Db,
     AuthenticatedPlayer(player): AuthenticatedPlayer,
-) -> Result<StatusCode, ApiError> {
-    invite::Model::revoke(&state.database, id, player.id, invite_id).await?;
+) -> ApiResult {
+    invite::Model::revoke(&database, id, player.id, invite_id).await?;
     tracing::info!(
         player_id = player.id,
         team_id = id,
@@ -144,10 +140,10 @@ pub(crate) async fn revoke_team_invite(
         (status = 404, body = ErrorResponse, description = "Invitation expired, revoked, exhausted or disbanded")))]
 pub(crate) async fn preview_team_invite(
     Path(token): Path<String>,
-    State(state): State<WebState>,
-) -> Result<Json<TeamInvitePreview>, ApiError> {
-    let team = invite::Model::preview(&state.database, &token).await?;
-    let count = team.member_count(&state.database).await?;
+    Db(database): Db,
+) -> JsonResult<TeamInvitePreview> {
+    let team = invite::Model::preview(&database, &token).await?;
+    let count = team.member_count(&database).await?;
     Ok(Json(TeamInvitePreview {
         team: TeamSummary::new(team, count),
     }))
@@ -161,15 +157,15 @@ pub(crate) async fn preview_team_invite(
         (status = 404, body = ErrorResponse, description = "Invitation unavailable")))]
 pub(crate) async fn accept_team_invite(
     Path(token): Path<String>,
-    State(state): State<WebState>,
+    Db(database): Db,
     AuthenticatedPlayer(player): AuthenticatedPlayer,
-) -> Result<Json<TeamSummary>, ApiError> {
-    let team = invite::Model::accept(&state.database, &token, player.id).await?;
+) -> JsonResult<TeamSummary> {
+    let team = invite::Model::accept(&database, &token, player.id).await?;
     tracing::info!(
         player_id = player.id,
         team_id = team.id,
         "team invitation accepted"
     );
-    let count = team.member_count(&state.database).await?;
+    let count = team.member_count(&database).await?;
     Ok(Json(TeamSummary::new(team, count)))
 }

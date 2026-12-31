@@ -5,8 +5,8 @@ use lfsplanet_hotlaps::models::player::PlayerHotlapProfile;
 
 use super::response::chart_result_responses;
 use crate::web::v1::hotlaps::response::Hotlap;
-use crate::web::{ApiError, ErrorResponse, PlayerSummary, WebState, extractors as extract};
-use axum::{Json, extract::State};
+use crate::web::{Db, ErrorResponse, JsonResult, PlayerSummary, extractors as extract};
+use axum::Json;
 use lfsplanet_core::models::{
     badge::PlayerBadge,
     team::{self, TeamFilter, TeamOrder},
@@ -87,12 +87,9 @@ pub(crate) struct PlayerTeamResponse {
 )]
 pub(crate) async fn detail(
     extract::Player(player): extract::Player,
-    State(state): State<WebState>,
-) -> Result<Json<PlayerResponse>, ApiError> {
-    let profile = player
-        .profile(&state.database)
-        .await
-        .map_err(ApiError::database)?;
+    Db(database): Db,
+) -> JsonResult<PlayerResponse> {
+    let profile = player.profile(&database).await?;
     let teams = team::Entity::find()
         .select_only()
         .columns([
@@ -104,9 +101,8 @@ pub(crate) async fn detail(
         .with_member(profile.player.id)
         .in_name_order()
         .into_model::<PlayerTeamResponse>()
-        .all(&state.database)
-        .await
-        .map_err(ApiError::database)?;
+        .all(&database)
+        .await?;
     Ok(Json(PlayerResponse::new(profile, teams)))
 }
 

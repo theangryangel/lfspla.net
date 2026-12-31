@@ -10,6 +10,12 @@ use serde_json::Value;
 use utoipa::ToSchema;
 use validator::ValidationErrors;
 
+/// Result alias for HTTP handlers, defaulting to a bare [`StatusCode`] response.
+pub type ApiResult<T = StatusCode> = Result<T, ApiError>;
+
+/// Result alias for JSON-returning HTTP handlers.
+pub type JsonResult<T> = Result<Json<T>, ApiError>;
+
 /// Machine-readable error envelope.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct ErrorResponse {
@@ -147,6 +153,12 @@ impl ApiError {
 impl From<sea_orm::DbErr> for ApiError {
     fn from(error: sea_orm::DbErr) -> Self {
         Self::database(error)
+    }
+}
+
+impl From<tower_sessions::session::Error> for ApiError {
+    fn from(error: tower_sessions::session::Error) -> Self {
+        Self::session(error)
     }
 }
 

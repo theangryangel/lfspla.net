@@ -1,6 +1,8 @@
 //! Public event advertisements, ordered by meeting start time.
 
-use crate::web::{ApiError, ErrorResponse, PaginatedResponse, PaginationQuery, WebState};
+use crate::web::{
+    ApiError, ErrorResponse, JsonResult, PaginatedResponse, PaginationQuery, WebState,
+};
 use axum::{
     Json,
     extract::{Query, State},
@@ -105,7 +107,7 @@ pub(crate) async fn list_events(
     Query(query): Query<EventQuery>,
     Query(pagination): Query<PaginationQuery>,
     State(state): State<WebState>,
-) -> Result<Json<PaginatedResponse<EventSummary>>, ApiError> {
+) -> JsonResult<PaginatedResponse<EventSummary>> {
     let offset = pagination.offset()?;
     let filter = query.filter(OffsetDateTime::now_utc())?;
     let transaction = state.read_transaction().await?;

@@ -5,14 +5,10 @@ use super::{
     response::{Hotlap, list_response},
 };
 use crate::web::{
-    ApiError, ErrorResponse, PaginatedResponse, PaginationQuery, WebState,
+    ApiError, Db, ErrorResponse, JsonResult, PaginatedResponse, PaginationQuery,
     extractors::AuthenticatedPlayer,
 };
-use axum::{
-    Json,
-    extract::{Query, State},
-    http::StatusCode,
-};
+use axum::{Json, extract::Query, http::StatusCode};
 use insim_core::{track::Track, vehicle::Vehicle};
 use lfsplanet_core::ordering::Ordering;
 use lfsplanet_hotlaps::models::{
@@ -250,22 +246,22 @@ impl HotlapQuery {
 pub(crate) async fn list(
     Query(query): Query<HotlapQuery>,
     Query(pagination): Query<PaginationQuery>,
-    State(state): State<WebState>,
+    Db(database): Db,
     viewer: Option<AuthenticatedPlayer>,
-) -> Result<Json<PaginatedResponse<Hotlap>>, ApiError> {
+) -> JsonResult<PaginatedResponse<Hotlap>> {
     let viewer = viewer.map(|AuthenticatedPlayer(viewer)| viewer);
     let offset = pagination.offset()?;
     let viewer_id = viewer.as_ref().map(|player| player.id);
     let mut filters = query.filters(viewer_id)?;
     if let Some(era_slug) = &query.era_id {
         filters.era_id = Some(
-            crate::web::extractors::resolve_era(&state.database, era_slug)
+            crate::web::extractors::resolve_era(&database, era_slug)
                 .await?
                 .id,
         );
     }
     let page = HotlapModel::list(
-        &state.database,
+        &database,
         filters,
         HotlapListPage {
             column: query.column,
@@ -277,7 +273,7 @@ pub(crate) async fn list(
     .await
     .map_err(super::response::hotlap_list_error)?;
     let attachments = crate::web::v1::hotlaps::load_for_hotlaps(
-        &state.database,
+        &database,
         page.entries.iter().map(|entry| &entry.hotlap),
     )
     .await?;
@@ -338,16 +334,13 @@ mod tests {
                 steering, abs_enabled, player_flags, game_version, 'valid', dates.submitted::timestamptz
             FROM hotlap CROSS JOIN (VALUES (2, '2024-02-02T12:00:00Z'), (3, '2024-02-03T00:00:00Z')) dates(id, submitted);
         ").execute(&pool).await?;
-        let state = WebState::for_tests(sea_orm::SqlxPostgresConnector::from_sqlx_postgres_pool(
-            pool,
-        ));
-        let app = crate::web::test_router(state);
+        let app = crate::web::test_util::TestApp::for_database(
+            sea_orm::SqlxPostgresConnector::from_sqlx_postgres_pool(pool),
+        );
         for (page, expected) in [(1, "2024-02-02T12:00:00Z"), (2, "2024-02-01T00:00:00Z")] {
-            let (status, result) = crate::web::get_json(
-                &app,
-                &format!("/api/v1/hotlaps?era_id=2026-09-23&submitted_from=2024-02-01T00:00:00Z&submitted_before=2024-02-03T00:00:00Z&per_page=1&page={page}"),
-            )
-            .await;
+            let (status, result) = app
+                .get_json(format!("/api/v1/hotlaps?era_id=2026-09-23&submitted_from=2024-02-01T00:00:00Z&submitted_before=2024-02-03T00:00:00Z&per_page=1&page={page}"))
+                .await;
             assert_eq!(status, StatusCode::OK);
             assert_eq!(result["pagination"]["total_items"], 2);
             assert_eq!(result["items"].as_array().unwrap().len(), 1);

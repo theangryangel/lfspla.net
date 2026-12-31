@@ -1,6 +1,6 @@
 //! ISO country catalogue endpoint.
 
-use crate::web::{ApiError, CodeNameSummary, ErrorResponse, ListResponse, WebState};
+use crate::web::{ApiError, CodeNameSummary, ErrorResponse, JsonResult, ListResponse, WebState};
 use axum::{Json, extract::Query};
 use celes::Country;
 use lfsplanet_core::country::CountryFlagsExt;
@@ -35,7 +35,7 @@ pub(super) fn router() -> OpenApiRouter<WebState> {
 )]
 pub(crate) async fn list(
     Query(query): Query<CountrySearchQuery>,
-) -> Result<Json<ListResponse<CodeNameSummary>>, ApiError> {
+) -> JsonResult<ListResponse<CodeNameSummary>> {
     let search = query.q.as_deref().unwrap_or_default().trim().to_lowercase();
     let mut countries: Vec<CodeNameSummary> = Country::get_countries()
         .into_iter()
@@ -60,7 +60,7 @@ pub(crate) async fn list(
 )]
 pub(crate) async fn flags(
     axum::extract::Path(code): axum::extract::Path<String>,
-) -> Result<Json<ListResponse<CodeNameSummary>>, ApiError> {
+) -> JsonResult<ListResponse<CodeNameSummary>> {
     let country = Country::from_alpha2(code.to_ascii_uppercase()).map_err(|_| {
         ApiError::new(
             axum::http::StatusCode::BAD_REQUEST,

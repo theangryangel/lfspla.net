@@ -1,22 +1,20 @@
 //! Operator removal of a hotlap using the shared ranking repair lifecycle.
-use crate::{cli::Args, settings::Settings};
+use crate::{Planet, cli::Args};
 use anyhow::Context;
-use lfsplanet_core::db;
 use lfsplanet_hotlaps::models::{Era, Hotlap};
 
 pub(super) async fn run(args: &Args, id: i64) -> anyhow::Result<()> {
-    let settings = Settings::load(&args.config)?;
-    let database = db::connect(&settings.database, 2).await?;
-    let (era_id, published) = Hotlap::delete_by_id(&database, id)
+    let planet = Planet::connect(&args.config, 2).await?;
+    let (era_id, published) = Hotlap::delete_by_id(&planet.database, id)
         .await?
         .with_context(|| format!("hotlap {id} was not found"))?;
     if published {
         use sea_orm::EntityTrait;
         let era = lfsplanet_hotlaps::models::era::Entity::find_by_id(era_id)
-            .one(&database)
+            .one(&planet.database)
             .await?
             .context("hotlap era missing")?;
-        Era::rebuild_badges(&era, &database)
+        Era::rebuild_badges(&era, &planet.database)
             .await
             .context("hotlap deleted, but badge rebuilding failed")?;
     }

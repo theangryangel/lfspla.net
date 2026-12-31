@@ -3,7 +3,7 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::web::{
-    ApiError, ErrorResponse, ListResponse, PlayerSummary, TrackSummary, VehicleSummary,
+    ApiError, ErrorResponse, JsonResult, ListResponse, PlayerSummary, TrackSummary, VehicleSummary,
 };
 use axum::{
     Json,
@@ -209,7 +209,7 @@ pub(crate) struct ZincEventResponse {
 )]
 pub(crate) async fn list_events(
     State(state): State<WebState>,
-) -> Result<Json<ListResponse<ZincEventSummary>>, ApiError> {
+) -> JsonResult<ListResponse<ZincEventSummary>> {
     let mut rows = zinc_event::Model::list_all(&state.database).await?;
     rows.sort_by(|a, b| {
         let sa = ZincEventStatus::from_model(a);
@@ -270,7 +270,7 @@ pub(crate) async fn list_events(
 pub(crate) async fn get_event(
     Path(id): Path<String>,
     State(state): State<WebState>,
-) -> Result<Json<ZincEventResponse>, ApiError> {
+) -> JsonResult<ZincEventResponse> {
     let event = zinc_event::Model::find_by_slug(&state.database, &id)
         .await?
         .ok_or_else(|| ApiError::not_found("event_not_found", "Event"))?;
