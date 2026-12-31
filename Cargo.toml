@@ -23,6 +23,7 @@ aws = ["object_store/aws"]
 azure = ["object_store/azure"]
 gcp = ["object_store/gcp"]
 http = ["object_store/http"]
+demo = ["lfsplanet_core/demo", "lfsplanet_hotlaps/demo", "lfsplanet_zinc/demo"]
 test-database = ["lfsplanet_core/test-database", "lfsplanet_hotlaps/test-database", "lfsplanet_jobs/test-database", "lfsplanet_race_calendar/test-database", "lfsplanet_zinc/test-database"]
 
 [workspace]
@@ -106,7 +107,6 @@ axum = { workspace = true }
 axum-response-cache = { workspace = true }
 celes = { workspace = true }
 clap = { workspace = true, features = ["derive"] }
-fake = { workspace = true }
 flate2 = { workspace = true }
 futures = { workspace = true }
 hex = { workspace = true }

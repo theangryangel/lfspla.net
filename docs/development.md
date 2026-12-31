@@ -12,7 +12,7 @@ just demo
 just dev
 ```
 
-Open <http://localhost:5173/hotlaps/demo>. `just demo` inserts built-in tracks/vehicles and creates a closed **Demo** era with synthetic players, hotlaps, and ZINC races (debug builds only). Pass `--seed <n>` via `cargo run -- demo --yes --seed 123` to repeat a run.
+Open <http://localhost:5173/hotlaps/demo>. `just demo` inserts built-in tracks/vehicles and creates a closed **Demo** era with synthetic players, hotlaps, and ZINC races (behind the opt-in `demo` Cargo feature, excluded from release builds). Pass `--seed <n>` via `cargo run --features demo -- demo --yes --seed 123` to repeat a run.
 
 ## Full setup (with LFS sign-in & mod sync)
 

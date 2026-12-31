@@ -4,6 +4,8 @@ pub mod badge_slug;
 pub mod catalogue;
 pub mod country;
 pub mod db;
+#[cfg(feature = "demo")]
+pub mod demo;
 pub mod milliseconds;
 pub mod models;
 pub mod ordering;

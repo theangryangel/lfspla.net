@@ -10,6 +10,7 @@ bench = false
 doctest = false
 
 [features]
+demo = ["dep:rand"]
 test-database = ["lfsplanet_core/test-database"]
 
 [dependencies]
@@ -19,6 +20,7 @@ insim = { workspace = true }
 lfsplanet_core = { workspace = true }
 lfsplanet_jobs = { workspace = true }
 object_store = { workspace = true }
+rand = { workspace = true, optional = true }
 reqwest = { workspace = true }
 sea-orm = { workspace = true }
 serde = { workspace = true }

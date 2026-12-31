@@ -221,7 +221,7 @@ seed:
 
 # Generate demo data and import community-card template previews.
 demo:
-    cargo run --locked -- -c planet.yaml demo --yes
+    cargo run --locked --features demo -- -c planet.yaml demo --yes
     cargo run --locked -- -c planet.yaml seed assets/community/preview/*.yaml
 
 # Deploy the site and catalogue, then build and deploy the standalone ZINC server.
