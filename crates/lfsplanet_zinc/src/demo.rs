@@ -1,5 +1,5 @@
-//! Synthetic ZINC races between the demo players already in the database,
-//! written through ZINC's own writer so they land exactly as a real race would.
+//! Synthetic ZINC races between demo drivers, written through ZINC's own writer
+//! so they land exactly as a real race would.
 //!
 //! When seeded `zinc_combo` rows exist in the database, demo races draw from
 //! those real combos (recording `combo_id`, `zinc_vehicle_id`, `class`,
@@ -12,21 +12,20 @@ use std::{
 };
 
 use anyhow::ensure;
-use insim_core::{track::Track, vehicle::Vehicle};
-use lfsplanet_zinc::{
+use insim::core::{track::Track, vehicle::Vehicle};
+use rand::{RngExt, seq::SliceRandom};
+use sea_orm::{ColumnTrait, DatabaseConnection, EntityTrait, QueryFilter};
+use time::OffsetDateTime;
+
+use crate::{
     models::{
         combo, combo_class, combo_vehicle, entry::EntryStatus, incident::IncidentKind,
         track as zinc_track, vehicle as zinc_vehicle, vehicle_class_vehicle,
     },
     race_length::RaceLength,
+    safety::{SafetyMode, ScoringEntry, ScoringIncident, compute_race_delta},
     services::record::{DriverName, EntryRecord, IncidentRecord, RaceRecord, Writer},
 };
-use rand::{RngExt, seq::SliceRandom};
-use sea_orm::{
-    ColumnTrait, ConnectionTrait, DatabaseConnection, DbBackend, EntityTrait, QueryFilter,
-    Statement,
-};
-use time::OffsetDateTime;
 
 /// Fallback layouts when no seeded `zinc_combo` rows are present.
 const LAYOUTS: [&str; 3] = ["ZINC chicanes", "ZINC short", "ZINC reverse loop"];
@@ -44,12 +43,18 @@ const FALLBACK_COMBOS: [(Track, Vehicle, u64); 6] = [
 const MIN_CLASS_STARTERS: usize = 2;
 const CLASS_BONUS_POINTS: [u32; 3] = [3, 2, 1];
 
-/// A demo player as ZINC sees them.
-pub(super) struct Driver {
+/// A demo player supplied by the caller for synthetic ZINC races.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct DemoDriver {
     pub username: String,
-    pub name: String,
+    pub display_name: String,
+}
+
+struct Driver {
+    username: String,
+    name: String,
     /// Lap pace multiplier (thousandths).
-    pub pace: u64,
+    pace: u64,
 }
 
 #[derive(Clone)]
@@ -71,37 +76,26 @@ struct DemoCombo {
     vehicles: Vec<DemoComboVehicle>,
 }
 
-/// Writes `count` races between demo players, those with demo hotlaps.
-pub(super) async fn populate(
+/// Writes `count` synthetic races between `drivers`.
+pub async fn populate(
     database: &DatabaseConnection,
     rng: &mut impl RngExt,
+    drivers: &[DemoDriver],
     count: u32,
     now: OffsetDateTime,
 ) -> anyhow::Result<()> {
-    let rows = database
-        .query_all_raw(Statement::from_string(
-            DbBackend::Postgres,
-            "SELECT lfs_username, display_name FROM player
-             WHERE EXISTS (SELECT 1 FROM hotlap
-                 WHERE hotlap.player_id = player.id AND hotlap.source = 'demo')
-             ORDER BY id"
-                .to_owned(),
-        ))
-        .await?;
     ensure!(
-        !rows.is_empty(),
+        !drivers.is_empty(),
         "there are no demo players to race: run demo without --zinc-only first"
     );
-    let drivers = rows
-        .into_iter()
-        .map(|row| {
-            Ok(Driver {
-                username: row.try_get("", "lfs_username")?,
-                name: row.try_get("", "display_name")?,
-                pace: rng.random_range(1000..1500),
-            })
+    let drivers: Vec<Driver> = drivers
+        .iter()
+        .map(|driver| Driver {
+            username: driver.username.clone(),
+            name: driver.display_name.clone(),
+            pace: rng.random_range(1000..1500),
         })
-        .collect::<Result<Vec<_>, sea_orm::DbErr>>()?;
+        .collect();
     let combos = load_seeded_combos(database).await?;
     let mut writer = Writer::new(database.clone());
     let generated = generate_races(rng, drivers, &combos, count, now);
@@ -411,13 +405,13 @@ fn race(
             }
         })
         .collect();
-    let safety_mode = lfsplanet_zinc::safety::SafetyMode::Standard;
+    let safety_mode = SafetyMode::Standard;
     let human_starters = entries.len();
     for entry in &mut entries {
         let driver_incidents = incidents
             .iter()
             .filter(|inc| inc.driver.uname.eq_ignore_ascii_case(&entry.driver.uname))
-            .map(|inc| lfsplanet_zinc::safety::ScoringIncident {
+            .map(|inc| ScoringIncident {
                 kind: inc.kind,
                 lap: inc.lap,
                 closing_speed: inc.closing_speed,
@@ -425,10 +419,10 @@ fn race(
                 occurred_at: Some(inc.at),
             })
             .collect();
-        entry.safety_delta = lfsplanet_zinc::safety::compute_race_delta(
+        entry.safety_delta = compute_race_delta(
             safety_mode,
             human_starters,
-            &lfsplanet_zinc::safety::ScoringEntry {
+            &ScoringEntry {
                 status: entry.status,
                 confirm: entry.confirm,
                 laps_done: entry.laps_done,
@@ -451,5 +445,77 @@ fn race(
         ended_at,
         entries,
         incidents,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rand::{SeedableRng, rngs::StdRng};
+
+    fn sample_drivers(count: usize) -> Vec<Driver> {
+        (0..count)
+            .map(|i| Driver {
+                username: format!("driver{i}"),
+                name: format!("Driver {i}"),
+                pace: 1000 + u64::try_from(i).unwrap_or(0) * 20,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn generate_races_sorts_by_start_and_has_finisher() {
+        let mut rng = StdRng::seed_from_u64(123);
+        let now = OffsetDateTime::UNIX_EPOCH + time::Duration::days(60);
+        let races = generate_races(&mut rng, sample_drivers(12), &[], 10, now);
+        assert_eq!(races.len(), 10);
+        assert!(races.windows(2).all(|w| w[0].started_at <= w[1].started_at));
+        for race in &races {
+            assert!(
+                race.entries
+                    .iter()
+                    .any(|entry| entry.status == EntryStatus::Finished),
+                "every generated race must have at least one finisher"
+            );
+        }
+    }
+
+    #[test]
+    fn multiclass_race_assigns_class_positions_and_bonuses() {
+        let mut rng = StdRng::seed_from_u64(99);
+        let now = OffsetDateTime::UNIX_EPOCH + time::Duration::days(60);
+        let combo = DemoCombo {
+            combo_id: Some("gt-saloon".into()),
+            track: Track::Bl1,
+            layout: None,
+            laps: 4,
+            baseline_ms: 80_000,
+            vehicles: vec![
+                DemoComboVehicle {
+                    zinc_vehicle_id: Some(1),
+                    vehicle: Vehicle::Fzr,
+                    class: Some("GT".into()),
+                    class_pace: 1000,
+                },
+                DemoComboVehicle {
+                    zinc_vehicle_id: Some(2),
+                    vehicle: Vehicle::Xrg,
+                    class: Some("Saloon".into()),
+                    class_pace: 1055,
+                },
+            ],
+        };
+        let races = generate_races(&mut rng, sample_drivers(16), &[combo], 5, now);
+        assert_eq!(races.len(), 5);
+        for race in &races {
+            assert_eq!(race.combo_id.as_deref(), Some("gt-saloon"));
+            for entry in &race.entries {
+                if entry.finish_position.is_some() {
+                    assert!(entry.class_position.is_some());
+                } else {
+                    assert!(entry.class_position.is_none());
+                }
+            }
+        }
     }
 }

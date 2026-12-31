@@ -1,5 +1,7 @@
 //! Hotlap records, catalogue workflows, validation, and rankings.
 
+#[cfg(feature = "demo")]
+pub mod demo;
 pub mod era_slug;
 pub mod game_version;
 pub mod installation_id;

@@ -9,6 +9,7 @@ bench = false
 doctest = false
 
 [features]
+demo = ["dep:fake"]
 test-support = []
 test-database = []
 
@@ -16,6 +17,7 @@ test-database = []
 anyhow = { workspace = true }
 bytes = { workspace = true }
 celes = { workspace = true }
+fake = { workspace = true, optional = true }
 futures = { workspace = true }
 hex = { workspace = true }
 insim_core = { workspace = true }

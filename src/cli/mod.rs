@@ -6,7 +6,7 @@ use clap::{Parser, Subcommand};
 
 mod badges;
 mod config;
-#[cfg(debug_assertions)]
+#[cfg(feature = "demo")]
 mod demo;
 mod gc;
 mod hotlaps;
@@ -52,7 +52,7 @@ pub(crate) enum Command {
     /// Print the OpenAPI document for the public API to standard output.
     Openapi,
     /// Generate synthetic players and hotlaps for a development database.
-    #[cfg(debug_assertions)]
+    #[cfg(feature = "demo")]
     Demo(demo::DemoArgs),
     /// Inspect and change player account restrictions.
     Players {
@@ -96,7 +96,7 @@ pub(crate) async fn run(args: &Args) -> anyhow::Result<()> {
     match &args.command {
         Command::Seed(options) => seed::run(args, options).await,
         Command::Badges { action } => badges::run(args, action).await,
-        #[cfg(debug_assertions)]
+        #[cfg(feature = "demo")]
         Command::Demo(options) => demo::run(args, options).await,
         Command::GenerateConfig(options) => config::run(options),
         Command::Migrate => migrate::run(args).await,

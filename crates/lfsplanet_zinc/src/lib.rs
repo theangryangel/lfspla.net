@@ -14,6 +14,8 @@
 //!   Drivers keep every car they unlock.
 
 pub mod combo_config;
+#[cfg(feature = "demo")]
+pub mod demo;
 pub mod models;
 pub mod narrative;
 pub mod race_length;
